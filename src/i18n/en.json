@@ -209,12 +209,68 @@
     "spots": "Sunspots",
     "corona": "Corona"
   },
+  "compactObjects": {
+    "presets": {
+      "pulsarLensing": "Pulsar: seeing the far side (1.4 M☉, 12 km)",
+      "whiteDwarf": "White dwarf: a Sun's worth of mass in an Earth-sized ball",
+      "brownDwarf": "Brown dwarf: heat leaking through cloud gaps (infrared)",
+      "gasGiantRing": "Gas giant and its Keplerian rings"
+    },
+    "presetDesc": {
+      "pulsarLensing": "A neutron star bends light so strongly that parts of its far side are visible. Orange areas on the grid would be hidden without gravity.",
+      "whiteDwarf": "Representative values for Sirius B. The wire sphere shows the size of the Earth.",
+      "brownDwarf": "Too light to fuse hydrogen. In infrared, the hot deeper layers shine through gaps in the clouds.",
+      "gasGiantRing": "A Saturn-like planet. Inner ring particles orbit faster than outer ones, and the planet and rings cast shadows on each other."
+    },
+    "body": "Object",
+    "bodies": {
+      "neutron_star": "Neutron star",
+      "white_dwarf": "White dwarf",
+      "brown_dwarf": "Brown dwarf",
+      "gas_giant": "Gas giant"
+    },
+    "bodyDesc": {
+      "neutron_star": "Light paths are integrated in the spacetime outside the star. Drag to orbit, wheel to change the distance (in stellar radii).",
+      "white_dwarf": "A stellar core held up by electron degeneracy pressure. Drag to orbit, wheel to change the distance.",
+      "brown_dwarf": "An object between planets and stars. Cloud patterns are artistic. Drag to orbit, wheel to change the distance.",
+      "gas_giant": "An oblate planet with rings. Drag to orbit, wheel to change the distance."
+    },
+    "observers": {
+      "neutron_star": "Static observer outside the neutron star",
+      "white_dwarf": "Outside the white dwarf",
+      "brown_dwarf": "Outside the brown dwarf",
+      "gas_giant": "Outside the gas giant"
+    },
+    "regimes": {
+      "planet": "Planetary mass (no fusion)",
+      "deuterium": "Brown dwarf (deuterium fusion only)",
+      "star": "Star (hydrogen fusion)"
+    },
+    "mass": "Mass",
+    "massValue": "{value} M☉",
+    "radius": "Radius",
+    "radiusValue": "{value} km",
+    "spin": "Spin frequency (logarithmic)",
+    "spinValue": "{value} Hz",
+    "magneticTilt": "Magnetic axis tilt",
+    "tiltValue": "{value}°",
+    "grid": "Latitude/longitude grid",
+    "gridNote": "Lines every 30°. The equator is orange and the prime meridian green. Orange shading marks the region that would be hidden without light bending.",
+    "sound": "Sound",
+    "pulseSound": "Pulse sound",
+    "volume": "Volume",
+    "soundNote": "Off by default. The volume follows the beam flux toward you. This is a sonification, not a real sound: no sound travels through space.",
+    "earthCompare": "Compare with Earth's size",
+    "earthNote": "A mass comparable to the Sun's is squeezed into about the size of the Earth.",
+    "ringParticles": "Ring particles",
+    "ringNote": "8,000 ice particles on circular Keplerian orbits. Particle sizes are hugely exaggerated."
+  },
   "capture": {
     "title":"Capture mode (MP4 export)",
     "expand": "Open",
     "collapse": "Close",
     "summary": "Exports a deterministic offline-rendered 1080p MP4 (16:9 or Shorts 9:16).",
-    "unsupportedExperiment": "This experiment does not support capture mode (available in the black hole and Sun experiments).",
+    "unsupportedExperiment": "This experiment does not support capture mode (available in the black hole, Sun and compact object experiments).",
     "supportChecking": "Checking the WebCodecs H.264 encoder…",
     "aspect": "Aspect ratio / resolution",
     "aspect16x9": "16:9 (1920×1080)",
@@ -284,7 +340,16 @@
       "sunTeff": "T_eff = {value} K",
       "sunProbeRadius": "r = {value} R☉",
       "sunProbeTemp": "T = {value} K",
-      "sunWalkSteps": "shown steps = {value}"
+      "sunWalkSteps": "shown steps = {value}",
+      "compactBody": "object: {value}",
+      "nsApparentRadius": "R_app = {value} km",
+      "nsVisibleFraction": "visible surface = {value} %",
+      "nsRedshift": "z = {value}",
+      "nsFlux": "beam flux = {value}",
+      "ggRocheLimit": "Roche limit = {value} R_p",
+      "ggRingInnerPeriod": "inner ring period = {value} h",
+      "bodyTemp": "T = {value} K",
+      "bodyDensity": "mean density = {value} kg/m³"
     }
   },
   "modes": {
@@ -395,7 +460,34 @@
     "solarPhotonDiffusion": "Theory of photon diffusion time (diffusion approximation t ≈ R²/(l c))",
     "solarTableRounded": "The table is a log interpolation of rounded values; mean free path and diffusion time are order-of-magnitude estimates",
     "solarInteriorColors": "Colouring of the cut faces and the convection-cell pattern",
-    "solarWalkExaggerated": "Photon path (step hugely exaggerated and folded into one eighth of the sphere)"
+    "solarWalkExaggerated": "Photon path (step hugely exaggerated and folded into one eighth of the sphere)",
+    "nsPulsarObserved": "Pulsars: periodic pulses from rotating neutron stars",
+    "nsLensing": "Light bending outside the star (null geodesics): the far side is visible and the star looks larger",
+    "nsRedshift": "Surface gravitational redshift 1 + z = 1/√(1 − R_s/R)",
+    "nsSpacetimeApprox": "Non-rotating, spherical spacetime (frame dragging, oblateness and light travel delay ignored)",
+    "nsBeamModel": "Lighthouse model of two beams along a tilted magnetic axis (flux ignores light bending)",
+    "nsCrust": "Crust and magnetised surface pattern",
+    "nsDisplayTemperature": "Visible-light surface colours (display temperatures; a real surface is about 10⁶ K)",
+    "nsBeamAppearance": "Glowing beam volume, glare and beam width",
+    "nsPulseSound": "Pulse sound (sonification of the flux)",
+    "nsSlowMotion": "Rotation shown in slow motion (at most 1.5 turns per second, to avoid flashing)",
+    "wdSiriusB": "Mass, radius, temperature and redshift of Sirius B (representative observed values)",
+    "wdDegenerate": "Surface gravity, mean density and the Chandrasekhar limit",
+    "wdLimb": "Limb darkening of the white dwarf (representative coefficients)",
+    "wdTexture": "Surface pattern and oscillations",
+    "wdEarthCompare": "Earth-sized comparison sphere",
+    "bdBurningLimits": "Mass limits for deuterium (about 13 M_J) and hydrogen (about 80 M_J) fusion",
+    "bdRepresentative": "A representative brown dwarf, each point treated as a blackbody",
+    "bdClouds": "Cloud bands, storms and gaps",
+    "bdExposure": "Visible-light brightness contrast (compressed for display)",
+    "ggSaturnData": "Mass, radius and flattening of Saturn",
+    "ggRingStructure": "Ring radii and the Cassini and Encke gaps",
+    "ggKepler": "Keplerian rotation of the rings Ω = √(GM/r³)",
+    "ggRoche": "Fluid Roche limit (about 2.44 R_p (ρ_p/ρ_s)^(1/3))",
+    "ggRingTransfer": "Ring transparency and shadows (thin uniform layer; particle density chosen as 600 kg/m³)",
+    "ggAtmosphere": "Cloud bands, vortices (a great spot like Jupiter's added for illustration) and atmosphere colour",
+    "ggRingDetail": "Fine ring structure and particle sizes",
+    "ggPlayback": "Playback speed (1 s on screen = 1200 s)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -490,7 +582,41 @@
     "sunDiffusionYears": "Diffusion time through the radiative zone (order of magnitude) [yr]",
     "sunWalkSteps": "Photon steps (as shown)",
     "sunWalkRadius": "Photon distance from centre [R☉]",
-    "sunWalkEscapeSteps": "Steps to escape (as shown)"
+    "sunWalkEscapeSteps": "Steps to escape (as shown)",
+    "nsMassSolar": "Mass M [M☉]",
+    "nsRadiusKmValue": "Radius R [km]",
+    "nsSchwarzschildKm": "Schwarzschild radius R_s [km]",
+    "nsCompactness": "Compactness u = R_s/R",
+    "nsApparentRadiusKm": "Apparent radius R_app [km]",
+    "nsMagnification": "Magnification R_app/R",
+    "nsVisiblePercent": "Visible surface fraction [%]",
+    "nsRedshift": "Surface redshift z",
+    "nsPsiMaxDeg": "Visible angle from the facing point ψ_max [°]",
+    "nsSpinHz": "Spin frequency (actual) [Hz]",
+    "nsDisplaySpinHz": "Spin frequency (as shown) [Hz]",
+    "nsSlowMotion": "Slow-motion factor",
+    "nsSurfaceSpeed": "Equatorial speed v/c",
+    "nsBeamFlux": "Beam flux toward you (0–1)",
+    "nsPhaseDeg": "Rotation phase [°]",
+    "bodyMassSolar": "Mass [M☉]",
+    "bodyRadiusKm": "Radius [km]",
+    "bodyTempK": "Temperature [K]",
+    "bodyDensity": "Mean density [kg/m³]",
+    "bodyGravity": "Surface gravity [m/s²]",
+    "wdRedshift": "Gravitational redshift z",
+    "wdRedshiftVelocity": "Redshift as velocity cz [km/s]",
+    "wdChandrasekhar": "Chandrasekhar limit [M☉]",
+    "wdEarthRatio": "Radius relative to Earth",
+    "bdMassJupiter": "Mass [M_J]",
+    "bdRadiusJupiter": "Radius [R_J]",
+    "bdRegime": "Class",
+    "ggMassEarth": "Mass [M⊕]",
+    "ggFlattening": "Flattening f",
+    "ggRocheRp": "Fluid Roche limit [R_p]",
+    "ggRingInnerPeriodH": "Inner ring edge period [h]",
+    "ggRingOuterPeriodH": "Outer ring edge period [h]",
+    "ggParticleCount": "Ring particles shown",
+    "ggTimeScale": "Time scale (seconds per second on screen)"
   },
   "experiments": {
     "phase0Spike": {
@@ -509,7 +635,12 @@
       "title": "Phase 2: The Sun (a star)",
       "units": "Lengths in R☉ = 695,700 km / physical quantities in SI (K, kg/m³, Pa)"
     },
+    "compactObjects": {
+      "title": "Phase 2: Compact objects and a gas giant",
+      "units": "Physical quantities in km, K, Hz and SI / drawing unit = the object's radius (ray tracer: R_s = 1)"
+    },
     "selector": {
+      "compactObjects": "Phase 2: Compact objects & gas giant",
       "sunShowcase": "Phase 2: The Sun (a star)",
       "kerrBh": "Phase 2: Kerr black hole",
       "bhShowcase": "Phase 1: Black hole",

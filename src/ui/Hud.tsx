@@ -12,18 +12,20 @@ import {
 import { LANGUAGES, useI18n, type TranslateFn } from '../i18n';
 import { isCaptureActive, type CaptureController } from '../core/captureController';
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
+import { CompactControls } from './CompactControls';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
 import { KerrControls } from './KerrControls';
 import { Panel, SubHeading, ToggleButton } from './primitives';
 import { SunControls } from './SunControls';
 import { useTelemetry } from './useTelemetry';
 
-export type ExperimentId = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'phase0-spike';
-export const EXPERIMENT_IDS: readonly ExperimentId[] = ['bh-showcase', 'kerr-bh', 'sun-showcase', 'phase0-spike'];
+export type ExperimentId = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'phase0-spike';
+export const EXPERIMENT_IDS: readonly ExperimentId[] = ['bh-showcase', 'kerr-bh', 'sun-showcase', 'compact-objects', 'phase0-spike'];
 const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
   'bh-showcase': 'experiments.selector.bhShowcase',
   'kerr-bh': 'experiments.selector.kerrBh',
   'sun-showcase': 'experiments.selector.sunShowcase',
+  'compact-objects': 'experiments.selector.compactObjects',
   'phase0-spike': 'experiments.selector.phase0',
 };
 
@@ -88,6 +90,10 @@ const EMPHASIZED_KEYS = new Set([
   'sunProbeLayer',
   'sunProbeTempK',
   'sunDiffusionYears',
+  'nsApparentRadiusKm',
+  'nsVisiblePercent',
+  'nsRedshift',
+  'nsBeamFlux',
 ]);
 
 function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
@@ -512,6 +518,8 @@ export function Hud({
             <KerrControls tel={tel} t={t} send={send} />
           ) : activeId === 'sun-showcase' ? (
             <SunControls tel={tel} t={t} send={send} />
+          ) : activeId === 'compact-objects' ? (
+            <CompactControls tel={tel} t={t} send={send} />
           ) : (
             <BhShowcaseControls tel={tel} t={t} send={send} />
           )}

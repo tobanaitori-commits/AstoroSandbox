@@ -213,6 +213,15 @@ describe('evaluateCameraPath: view modes', () => {
     expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
   });
 
+  it('compact-objects views: accepted, and never blended with each other', () => {
+    for (const v of ['neutron_star', 'white_dwarf', 'brown_dwarf', 'gas_giant'] as const) expect(CAMERA_VIEWS).toContain(v);
+    const frames = [kf(0, { view: 'neutron_star', distance: 5 }), kf(2, { view: 'gas_giant', distance: 8 })];
+    const mid = evaluateCameraPath(frames, 1)!;
+    expect(mid.view).toBe('neutron_star');
+    expect(mid.distance).toBeCloseTo(5, 12);
+    expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
+  });
+
   it('JSON round-trips every view mode', () => {
     const frames: CameraKeyframe[] = CAMERA_VIEWS.map((view, i) => ({
       timeSec: i * 1.5,

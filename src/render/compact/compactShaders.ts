@@ -1,0 +1,341 @@
+/**
+ * 白色矮星・褐色矮星・ガス惑星とリングの GLSL ES 3.00（THREE.GLSL3）。
+ *
+ * 座標系・単位系：長さは天体の（赤道）半径 = 1。天体中心が原点、自転軸 +y、環は y = 0 面。
+ * 経度 φ は x = sin φ, z = cos φ。uTime は表示時間 [s]。温度は K。
+ * 出力は HDR リニア（uEncodeLdr > 0.5 のときだけ c/(1+c) に符号化, HdrPostPipeline の LDR 代替パス）。
+ * 可視光以外の帯域は無彩色の強度を出力し、色は HdrPostPipeline の偽色ランプが付ける。
+ *
+ * 出典・区分：
+ *   - 黒体の色と帯域ごとの輝度比：Planck の法則 [ESTABLISHED / APPROXIMATION]（単一温度の黒体とみなす）
+ *   - 白色矮星の周縁減光：2 次則の代表的な係数 [APPROXIMATION]。表面の模様は演出 [ILLUSTRATIVE]
+ *   - 褐色矮星の雲・渦・雲の裂け目、可視光の露出圧縮：演出 [ILLUSTRATIVE]
+ *   - ガス惑星の帯・渦・大気の縁の色：演出 [ILLUSTRATIVE]
+ *   - 環の区分と光学的厚さ：src/physics/compactCatalog.ts RING_SEGMENTS [OBSERVED の代表値]。微細構造は演出
+ *   - 環の透過と影：一様な薄い層の exp(−τ/|cos|)（多重散乱を無視）[APPROXIMATION]
+ *   - 環の粒子：円ケプラー軌道 φ(t) = φ₀ + Ω₁ a^(−3/2) t [ESTABLISHED]。大きさは誇張 [ILLUSTRATIVE]
+ */
+import { RING_SEGMENTS } from '../../physics/compactCatalog';
+import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
+
+const f = (v: number) => v.toFixed(8);
+
+const HEADER = /* glsl */ `
+precision highp float;
+precision highp int;
+precision highp sampler3D;
+${GLSL_P1_COMMON}
+uniform float uTime;
+uniform float uEncodeLdr;
+uniform int uBand;
+uniform float uBandTheta;
+layout(location = 0) out highp vec4 fragColor;
+
+vec4 compactOutput(vec3 c, float a) {
+  c = max(c, vec3(0.0));
+  if (uEncodeLdr > 0.5) c = c / (1.0 + c);
+  return vec4(c, a);
+}
+
+// +y まわりの回転（経度が a だけ増える）
+vec3 rotY(vec3 v, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+`;
+
+/** 帯状ジェットの差動回転を有限に保つ 2 位相ブレンド（uTime のみで決まるので撮影で再現できる） */
+const FLOW = /* glsl */ `
+const float FLOW_PERIOD = 40.0;
+// x：位相 0 の経過時間、y：位相 1 の経過時間、z：位相 1 の重み
+vec3 flowPhases() {
+  float a = fract(uTime / FLOW_PERIOD);
+  float b = fract(uTime / FLOW_PERIOD + 0.5);
+  return vec3((a - 0.5) * FLOW_PERIOD, (b - 0.5) * FLOW_PERIOD, abs(2.0 * a - 1.0));
+}
+`;
+
+const RING_TAU = /* glsl */ `
+float ringTauBase(float r) {
+  if (r < ${f(RING_SEGMENTS[0].inner)}) return 0.0;
+${RING_SEGMENTS.map((s) => `  if (r < ${f(s.outer)}) return ${f(s.tau)};`).join('\n')}
+  return 0.0;
+}
+// detail：微細構造の強さ（遠方ではエイリアスを避けて 0 に近づける）
+float ringTau(float r, float detail) {
+  float fine = p1Noise(vec3(r * 3.7, 0.13, 0.71)) - 0.5;
+  float finer = p1Noise(vec3(r * 17.3, 0.57, 0.29)) - 0.5;
+  return ringTauBase(r) * clamp(1.0 + detail * (1.1 * fine + 0.9 * finer), 0.15, 2.0);
+}
+`;
+
+/** 扁平楕円体（赤道半径 1、極半径 b）が p から太陽方向 l を遮るか。0：影、1：日向 */
+const PLANET_SHADOW = /* glsl */ `
+float planetShadow(vec3 p, vec3 l, float b) {
+  vec3 o = vec3(p.x, p.y / b, p.z);
+  vec3 d = vec3(l.x, l.y / b, l.z);
+  float A = dot(d, d);
+  float B = dot(o, d);
+  float disc = B * B - A * (dot(o, o) - 1.0);
+  if (disc <= 0.0 || B > 0.0) return 1.0;
+  return 1.0 - smoothstep(0.0, 0.012 * A, disc);
+}
+`;
+
+export const bodyVertex = /* glsl */ `
+out vec3 vObj;
+out vec3 vWorld;
+void main() {
+  vObj = position;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+export const whiteDwarfFragment = /* glsl */ `
+${HEADER}
+uniform float uTempK;
+in vec3 vObj;
+in vec3 vWorld;
+void main() {
+  vec3 n = normalize(vObj);
+  float mu = clamp(dot(n, normalize(cameraPosition - vWorld)), 0.0, 1.0);
+  float limb = 1.0 - 0.3 * (1.0 - mu) - 0.1 * (1.0 - mu) * (1.0 - mu);
+  vec3 p = rotY(n, -0.05 * uTime);
+  // 星震と対流の模様（温度の揺らぎ ±2%、演出）
+  float cells = p1FbmRot(p * 5.0 + vec3(0.011, 0.017, 0.007) * uTime, 4) - 0.5;
+  float seis = sin(9.0 * p.y + 1.7 * uTime) * sin(7.0 * atan(p.x, p.z + 1e-7) - 1.1 * uTime) * (1.0 - p.y * p.y);
+  float dT = 0.05 * cells + 0.006 * seis;
+  float T = uTempK * (1.0 + dT);
+
+  vec3 col = vec3(0.0);
+  if (uBand == 0) {
+    col = p1BlackbodyChroma(T) * (1.0 + 3.0 * dT) * 0.85 * limb;
+  } else if (uBand != 3) {
+    col = vec3(p1PlanckRatio(uBandTheta, T, uTempK) * 0.8 * limb);
+  }
+  fragColor = compactOutput(col, 1.0);
+}
+`;
+
+export const brownDwarfFragment = /* glsl */ `
+${HEADER}
+${FLOW}
+uniform float uTempK;
+in vec3 vObj;
+in vec3 vWorld;
+
+// c を中心に、距離に応じて c 軸まわりにねじる（渦嵐）
+vec3 vortex(vec3 p, vec3 c, float size, float strength) {
+  float d = acos(clamp(dot(p, c), -1.0, 1.0)) / size;
+  if (d > 2.5) return p;
+  float a = strength * exp(-d * d);
+  return p * cos(a) + cross(c, p) * sin(a) + c * dot(c, p) * (1.0 - cos(a));
+}
+
+// 雲の裂け目の深さ [0,1]
+float cloudHoles(vec3 n, float tau) {
+  float lat = asin(clamp(n.y, -1.0, 1.0));
+  vec3 p = rotY(n, -(0.16 * uTime + 0.045 * cos(7.0 * lat) * tau));
+  p = vortex(p, normalize(vec3(0.35, -0.38, 0.86)), 0.26, 3.2 + 0.12 * tau);
+  p = vortex(p, normalize(vec3(-0.82, 0.45, -0.35)), 0.18, -2.8 - 0.12 * tau);
+  float warp = p1FbmRot(p * 1.6 + vec3(4.2, 1.1, 0.3), 4) - 0.5;
+  float y = p.y + 0.16 * warp;
+  float belts = p1Noise(vec3(y * 1.35, 0.27, 0.61)) - 0.5;
+  float fine = p1Fbm(vec3(p.x * 1.4, y * 4.5, p.z * 1.4), 5) - 0.5;
+  return smoothstep(-0.08, 0.34, 1.1 * belts + 1.5 * fine);
+}
+
+void main() {
+  vec3 n = normalize(vObj);
+  float mu = clamp(dot(n, normalize(cameraPosition - vWorld)), 0.0, 1.0);
+  vec3 ph = flowPhases();
+  float hole = mix(cloudHoles(n, ph.x), cloudHoles(n, ph.y), ph.z);
+  float T = uTempK * mix(0.76, 1.27, hole);
+  float limb = 0.45 + 0.55 * mu;
+
+  vec3 col = vec3(0.0);
+  if (uBand == 0) {
+    float ratio = p1BlackbodyFull(T).a / max(p1BlackbodyFull(uTempK).a, 1e-12);
+    col = p1BlackbodyChroma(T) * pow(max(ratio, 1e-6), 0.3) * 0.17 * limb;
+  } else if (uBand == 4) {
+    col = vec3(p1PlanckRatio(uBandTheta, T, uTempK) * 0.4 * limb);
+  } else if (uBand != 3) {
+    col = vec3(pow(max(p1PlanckRatio(uBandTheta, T, uTempK), 1e-6), 0.3) * 0.08 * limb);
+  }
+  fragColor = compactOutput(col, 1.0);
+}
+`;
+
+export const gasGiantFragment = /* glsl */ `
+${HEADER}
+${FLOW}
+${RING_TAU}
+uniform float uOblate;     // 極半径 / 赤道半径
+uniform float uSpinRate;   // 表示上の自転角速度 [rad/s]
+uniform vec3 uSunDir;
+in vec3 vObj;
+in vec3 vWorld;
+
+// 高気圧の渦。sense = +1：外から見て反時計回り。戻り値は渦の内側の度合い
+float spot(inout float lat, inout float lon, float lat0, float lon0, vec2 radii, float sense, float tau) {
+  float dl = mod(lon - lon0 + P1_PI, P1_TWO_PI) - P1_PI;
+  vec2 q = vec2(dl * cos(lat0), lat - lat0) / radii;
+  float d2 = dot(q, q);
+  if (d2 > 6.0) return 0.0;
+  float a = -sense * (2.6 + 0.22 * tau) * exp(-0.9 * d2);
+  q = mat2(cos(a), sin(a), -sin(a), cos(a)) * q;
+  lat = lat0 + q.y * radii.y;
+  lon = lon0 + q.x * radii.x / cos(lat0);
+  return exp(-d2 * d2 * 1.4);
+}
+
+// x：帯の明暗 [0,1]、y：大渦、z：小渦
+vec3 atmosphere(vec3 n, float tau) {
+  float lat = asin(clamp(n.y, -1.0, 1.0));
+  // 自転する系の経度
+  float lon = atan(n.x, n.z + 1e-7) - uSpinRate * uTime;
+  // 渦は帯のジェットに流されない
+  float s1 = spot(lat, lon, -0.39, 0.5, vec2(0.23, 0.12), 1.0, tau);
+  float s2 = spot(lat, lon, 0.62, 3.2, vec2(0.12, 0.07), -1.0, tau);
+  lon -= 0.03 * cos(13.0 * lat) * tau * (1.0 - max(s1, s2));
+  vec3 p = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+  float warp = p1FbmRot(p * 2.3 + vec3(1.7, 5.2, 0.4), 4) - 0.5;
+  float turb = p1Fbm(vec3(p.x * 2.5, p.y * 9.0, p.z * 2.5), 5) - 0.5;
+  float y = lat + 0.07 * warp + 0.05 * turb;
+  float z = 0.5 + 0.26 * sin(17.0 * y) + 1.1 * (p1Noise(vec3(y * 1.9, 0.41, 0.17)) - 0.5) + 0.35 * turb;
+  return vec3(clamp(z, 0.0, 1.0), s1, s2);
+}
+
+void main() {
+  vec3 n = normalize(vObj);
+  vec3 N = normalize(vec3(vObj.x, vObj.y / uOblate, vObj.z));
+  vec3 V = normalize(cameraPosition - vWorld);
+  float mu = clamp(dot(N, V), 0.0, 1.0);
+  float mu0 = dot(N, uSunDir);
+
+  vec3 ph = flowPhases();
+  vec3 a = mix(atmosphere(n, ph.x), atmosphere(n, ph.y), ph.z);
+  vec3 albedo = mix(vec3(0.52, 0.36, 0.21), vec3(0.93, 0.83, 0.60), a.x);
+  albedo = mix(albedo, vec3(0.78, 0.66, 0.46), 0.35 * smoothstep(0.7, 1.0, a.x));
+  albedo = mix(albedo, vec3(0.34, 0.38, 0.42), smoothstep(0.78, 0.97, abs(n.y)));
+  albedo = mix(albedo, vec3(0.74, 0.32, 0.17), a.y);
+  albedo = mix(albedo, vec3(0.97, 0.94, 0.84), a.z);
+
+  // 環の影：太陽方向の直線が y = 0 面と交わる半径
+  float ringLight = 1.0;
+  if (abs(uSunDir.y) > 1e-3) {
+    float s = -vWorld.y / uSunDir.y;
+    if (s > 0.0) ringLight = exp(-ringTau(length(vWorld.xz + s * uSunDir.xz), 0.5) / abs(uSunDir.y));
+  }
+  float day = smoothstep(-0.04, 0.12, mu0) * (0.18 + 0.82 * max(mu0, 0.0));
+  float limb = 0.55 + 0.45 * mu;
+  float light = day * limb * ringLight;
+
+  vec3 col = vec3(0.0);
+  if (uBand == 0) {
+    col = albedo * (1.15 * light + 0.006);
+    float rim = pow(1.0 - mu, 3.0) * smoothstep(-0.15, 0.4, mu0);
+    col += vec3(0.20, 0.38, 0.75) * rim * 0.55;
+  } else if (uBand == 4) {
+    // 赤外線：雲の薄い暗帯ほど深部の熱が漏れる（演出）。夜側も光る
+    col = vec3((0.08 + 0.42 * (1.0 - a.x) + 0.3 * a.y) * (0.5 + 0.5 * mu) + 0.18 * light);
+  } else if (uBand != 3) {
+    float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    float haze = uBand == 2 ? 1.0 - 0.6 * smoothstep(0.7, 0.97, abs(n.y)) : 1.0;
+    col = vec3(lum * light * haze);
+  }
+  fragColor = compactOutput(col, 1.0);
+}
+`;
+
+export const ringFragment = /* glsl */ `
+${HEADER}
+${RING_TAU}
+${PLANET_SHADOW}
+uniform float uOblate;
+uniform vec3 uSunDir;
+in vec3 vObj;
+in vec3 vWorld;
+void main() {
+  float r = length(vWorld.xz);
+  float detail = 1.0 - smoothstep(0.004, 0.02, fwidth(r));
+  float tau = ringTau(r, detail);
+  if (tau <= 0.0) discard;
+  vec3 V = normalize(cameraPosition - vWorld);
+  float alpha = clamp(1.0 - exp(-tau / max(abs(V.y), 0.08)), 0.0, 0.97);
+  bool litSide = V.y * uSunDir.y > 0.0;
+  float scatter = litSide ? 0.25 + 0.75 * (1.0 - exp(-1.6 * tau)) : 0.05 + 0.9 * tau * exp(-1.7 * tau);
+  float light = scatter * planetShadow(vWorld, uSunDir, uOblate) + 0.012;
+
+  vec3 col = vec3(0.0);
+  if (uBand == 0) {
+    float t = p1Noise(vec3(r * 2.3, 0.77, 0.33));
+    vec3 tint = mix(vec3(0.55, 0.46, 0.38), vec3(0.92, 0.84, 0.70), smoothstep(1.45, 1.65, r));
+    tint = mix(tint, vec3(0.74, 0.73, 0.70), smoothstep(1.98, 2.05, r));
+    col = tint * (0.8 + 0.4 * t) * light;
+  } else if (uBand != 3) {
+    col = vec3((uBand == 4 ? 0.35 : 0.55) * light);
+  }
+  fragColor = compactOutput(col, alpha);
+}
+`;
+
+export const particleVertex = /* glsl */ `
+${PLANET_SHADOW}
+in vec4 aOrbit;          // (軌道半径 [R_p], 初期位相, 高さ, 大きさ)
+uniform float uTime;
+uniform float uOmega1;   // r = 1 R_p のケプラー角速度（表示時間あたり）[rad/s]
+uniform float uOblate;
+uniform vec3 uSunDir;
+out float vLight;
+void main() {
+  float a = aOrbit.x;
+  float phi = aOrbit.y + uOmega1 * pow(a, -1.5) * uTime;
+  vec3 center = vec3(a * sin(phi), aOrbit.z, a * cos(phi));
+  vec3 p = center + position * aOrbit.w;
+  float diffuse = 0.3 + 0.7 * abs(dot(normalize(position), uSunDir));
+  vLight = diffuse * planetShadow(center, uSunDir, uOblate) + 0.015;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`;
+
+export const particleFragment = /* glsl */ `
+precision highp float;
+precision highp int;
+uniform float uEncodeLdr;
+uniform int uBand;
+in float vLight;
+layout(location = 0) out highp vec4 fragColor;
+void main() {
+  vec3 c = uBand == 0 ? vec3(0.95, 0.91, 0.84) * vLight : vec3(uBand == 3 ? 0.0 : 0.6 * vLight);
+  if (uEncodeLdr > 0.5) c = c / (1.0 + c);
+  fragColor = vec4(c, 1.0);
+}
+`;
+
+/** 地球の大きさの比較用ワイヤー球 [ILLUSTRATIVE] */
+export const wireVertex = /* glsl */ `
+in float aAccent;
+out float vAccent;
+void main() {
+  vAccent = aAccent;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const wireFragment = /* glsl */ `
+precision highp float;
+precision highp int;
+uniform float uEncodeLdr;
+uniform int uBand;
+in float vAccent;
+layout(location = 0) out highp vec4 fragColor;
+void main() {
+  vec3 c = uBand == 0 ? mix(vec3(0.10, 0.45, 0.35), vec3(0.55, 1.0, 0.55), vAccent) : vec3(mix(0.2, 0.6, vAccent));
+  if (uEncodeLdr > 0.5) c = c / (1.0 + c);
+  fragColor = vec4(c, 1.0);
+}
+`;

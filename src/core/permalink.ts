@@ -3,7 +3,10 @@
  *
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
- * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - compact-objects：preset / view（neutron_star | white_dwarf | brown_dwarf | gas_giant）/ ms（質量 [M☉]）/ rkm（半径 [km]）/
+ *           hz（自転 [Hz]）/ mtilt（磁軸の傾き [deg]）/ grid / earth / ring / band / tm。数値は範囲へクランプする。
+ *           パルス音の ON/OFF は共有しない（開いた直後は常に OFF）。
  * - sun-showcase：preset / view（overview | photosphere | interior）/ probe（深さプローブ [R_sun], 0〜1）/ band / tm /
  *           spots / corona。例：?exp=sun-showcase&preset=solar-interior-walk&view=interior&probe=0.713&band=visible&tm=scientific
  * - kerr-bh：preset / obs（zamo | prograde）/ chi / tilt [deg] / r（順行軌道半径 [r_g = GM/c²]）/ jet / disk / mass / band / tm。
@@ -53,16 +56,44 @@ import {
   type SunPresetId,
   type SunViewMode,
 } from '../experiments/sun-showcase/params';
+import {
+  COMPACT_BODIES,
+  COMPACT_PRESET_IDS,
+  DEFAULT_COMPACT_PRESET_ID,
+  MAGNETIC_TILT_RANGE,
+  NS_MASS_RANGE,
+  NS_RADIUS_RANGE,
+  SPIN_RANGE,
+  clampTo,
+  compactPresetById,
+  compactPresetToConfig,
+  type CompactBodyId,
+  type CompactPresetId,
+  type NumberRange,
+} from '../experiments/compact-objects/params';
 import { clampSpin } from '../physics/kerr';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
 import type { ToneMappingMode } from '../render/post/postMath';
 
-export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'phase0-spike';
-export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = ['bh-showcase', 'kerr-bh', 'sun-showcase', 'phase0-spike'];
+export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'phase0-spike';
+export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
+  'bh-showcase',
+  'kerr-bh',
+  'sun-showcase',
+  'compact-objects',
+  'phase0-spike',
+];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId | SunPresetId;
+  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId;
+  /** compact-objects の中性子星パラメータと表示切替 */
+  nsMass?: number;
+  nsRadiusKm?: number;
+  spinHz?: number;
+  magneticTiltDeg?: number;
+  earth?: boolean;
+  ring?: boolean;
   /** sun-showcase の深さプローブ [R_sun] */
   probe?: number;
   spots?: boolean;
@@ -74,7 +105,7 @@ export interface PermalinkState {
   /** kerr-bh の順行軌道半径 [r_g] */
   r?: number;
   jet?: boolean;
-  view?: ViewMode | SunViewMode;
+  view?: ViewMode | SunViewMode | CompactBodyId;
   mass?: MassPreset;
   band?: ObservationBand;
   tm?: ToneMappingMode;
@@ -217,6 +248,65 @@ function sunConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── compact-objects ─────────────────────────────
+
+const COMPACT_NUMBERS: readonly { field: 'nsMass' | 'nsRadiusKm' | 'spinHz' | 'magneticTiltDeg'; query: string; range: NumberRange }[] = [
+  { field: 'nsMass', query: 'ms', range: NS_MASS_RANGE },
+  { field: 'nsRadiusKm', query: 'rkm', range: NS_RADIUS_RANGE },
+  { field: 'spinHz', query: 'hz', range: SPIN_RANGE },
+  { field: 'magneticTiltDeg', query: 'mtilt', range: MAGNETIC_TILT_RANGE },
+];
+
+/** 値の集まり（クエリ or telemetry().state）から compact-objects の状態を検証して取り出す */
+function compactState(get: (key: string) => unknown, fromQuery: boolean): PermalinkState {
+  const out: PermalinkState = { exp: 'compact-objects' };
+  const preset = oneOf(COMPACT_PRESET_IDS, get('preset'));
+  const view = oneOf(COMPACT_BODIES, get('view'));
+  const band = oneOf(BANDS, get('band'));
+  const tm = oneOf(TONE_MAPS, get(fromQuery ? 'tm' : 'toneMapping'));
+  if (preset) out.preset = preset;
+  if (view) out.view = view;
+  for (const { field, query, range } of COMPACT_NUMBERS) {
+    const raw = get(fromQuery ? query : field);
+    if (raw === null || raw === undefined || String(raw).trim() === '') continue;
+    const n = Number(raw);
+    if (Number.isFinite(n)) out[field] = roundRadius(clampTo(range, n));
+  }
+  const bool = (v: unknown) => (typeof v === 'boolean' ? v : typeof v === 'string' ? parseBool(v) : undefined);
+  const grid = bool(get('grid'));
+  const earth = bool(get(fromQuery ? 'earth' : 'earthCompare'));
+  const ring = bool(get(fromQuery ? 'ring' : 'ringParticles'));
+  if (grid !== undefined) out.grid = grid;
+  if (earth !== undefined) out.earth = earth;
+  if (ring !== undefined) out.ring = ring;
+  if (band) out.band = band;
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function compactConfig(s: PermalinkState): PresetConfig {
+  const base = compactPresetById(s.preset ?? DEFAULT_COMPACT_PRESET_ID) ?? compactPresetById(DEFAULT_COMPACT_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...compactPresetToConfig(base) };
+  const view = oneOf(COMPACT_BODIES, s.view);
+  if (view && view !== base.params.view) {
+    c.view = view;
+    // プリセットのカメラは元の天体専用
+    delete c.cameraDistance;
+    delete c.elevationDeg;
+    delete c.yawDeg;
+  }
+  for (const { field } of COMPACT_NUMBERS) {
+    const v = s[field];
+    if (v !== undefined) c[field] = v;
+  }
+  if (s.grid !== undefined) c.grid = s.grid;
+  if (s.earth !== undefined) c.earthCompare = s.earth;
+  if (s.ring !== undefined) c.ringParticles = s.ring;
+  if (s.band) c.band = s.band;
+  if (s.tm) c.toneMapping = s.tm;
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -249,6 +339,18 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.tm) parts.push(['tm', s.tm]);
     if (s.spots !== undefined) parts.push(['spots', s.spots ? '1' : '0']);
     if (s.corona !== undefined) parts.push(['corona', s.corona ? '1' : '0']);
+  } else if (s.exp === 'compact-objects') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.view) parts.push(['view', s.view]);
+    for (const { field, query } of COMPACT_NUMBERS) {
+      const v = s[field];
+      if (v !== undefined && Number.isFinite(v)) parts.push([query, String(roundRadius(v))]);
+    }
+    if (s.grid !== undefined) parts.push(['grid', s.grid ? '1' : '0']);
+    if (s.earth !== undefined) parts.push(['earth', s.earth ? '1' : '0']);
+    if (s.ring !== undefined) parts.push(['ring', s.ring ? '1' : '0']);
+    if (s.band) parts.push(['band', s.band]);
+    if (s.tm) parts.push(['tm', s.tm]);
   }
   return `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
@@ -270,6 +372,7 @@ export function decodePermalink(search: string): PermalinkState {
   const out: PermalinkState = { exp };
   if (exp === 'kerr-bh') return decodeKerr(params);
   if (exp === 'sun-showcase') return decodeSun(params);
+  if (exp === 'compact-objects') return compactState((k) => params.get(k), true);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -305,6 +408,7 @@ export function decodePermalink(search: string): PermalinkState {
 export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undefined {
   if (s.exp === 'kerr-bh') return kerrConfig(s);
   if (s.exp === 'sun-showcase') return sunConfig(s);
+  if (s.exp === 'compact-objects') return compactConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -329,6 +433,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
 export function permalinkFromState(exp: PermalinkExperiment, state: Record<string, TelemetryValue>): PermalinkState {
   if (exp === 'kerr-bh') return kerrFromState(state);
   if (exp === 'sun-showcase') return sunFromState(state);
+  if (exp === 'compact-objects') return compactState((k) => state[k], false);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

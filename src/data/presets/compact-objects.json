@@ -1,0 +1,86 @@
+{
+  "experiment": "compact-objects",
+  "defaultPreset": "pulsar-lensing",
+  "presets": [
+    {
+      "id": "pulsar-lensing",
+      "titleKey": "compactObjects.presets.pulsarLensing",
+      "descKey": "compactObjects.presetDesc.pulsarLensing",
+      "params": {
+        "view": "neutron_star",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "nsMass": 1.4,
+        "nsRadiusKm": 12,
+        "spinHz": 30,
+        "magneticTiltDeg": 80,
+        "grid": true,
+        "earthCompare": false,
+        "ringParticles": true,
+        "cameraDistance": 5.5,
+        "elevationDeg": 8,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "white-dwarf",
+      "titleKey": "compactObjects.presets.whiteDwarf",
+      "descKey": "compactObjects.presetDesc.whiteDwarf",
+      "params": {
+        "view": "white_dwarf",
+        "band": "visible",
+        "toneMapping": "scientific",
+        "nsMass": 1.4,
+        "nsRadiusKm": 12,
+        "spinHz": 30,
+        "magneticTiltDeg": 80,
+        "grid": false,
+        "earthCompare": true,
+        "ringParticles": true,
+        "cameraDistance": 4.2,
+        "elevationDeg": 18,
+        "yawDeg": 20
+      }
+    },
+    {
+      "id": "brown-dwarf",
+      "titleKey": "compactObjects.presets.brownDwarf",
+      "descKey": "compactObjects.presetDesc.brownDwarf",
+      "params": {
+        "view": "brown_dwarf",
+        "band": "ir",
+        "toneMapping": "cinematic",
+        "nsMass": 1.4,
+        "nsRadiusKm": 12,
+        "spinHz": 30,
+        "magneticTiltDeg": 80,
+        "grid": false,
+        "earthCompare": false,
+        "ringParticles": true,
+        "cameraDistance": 3.8,
+        "elevationDeg": 10,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "gas-giant-ring",
+      "titleKey": "compactObjects.presets.gasGiantRing",
+      "descKey": "compactObjects.presetDesc.gasGiantRing",
+      "params": {
+        "view": "gas_giant",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "nsMass": 1.4,
+        "nsRadiusKm": 12,
+        "spinHz": 30,
+        "magneticTiltDeg": 80,
+        "grid": false,
+        "earthCompare": false,
+        "ringParticles": true,
+        "cameraDistance": 6.8,
+        "elevationDeg": 18,
+        "yawDeg": 30
+      }
+    }
+  ]
+}

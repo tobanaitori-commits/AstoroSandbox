@@ -209,12 +209,68 @@
     "spots": "黒点",
     "corona": "コロナ"
   },
+  "compactObjects": {
+    "presets": {
+      "pulsarLensing": "パルサー：裏側が見える（1.4 M☉・12 km）",
+      "whiteDwarf": "白色矮星：太陽ほどの質量を地球サイズに",
+      "brownDwarf": "褐色矮星：雲の裂け目から漏れる熱（赤外線）",
+      "gasGiantRing": "ガス惑星とケプラー回転するリング"
+    },
+    "presetDesc": {
+      "pulsarLensing": "中性子星は光を強く曲げるため、裏側の一部まで見えます。グリッドの橙色の部分は、重力がなければ隠れて見えない領域です。",
+      "whiteDwarf": "シリウス B の代表値です。ワイヤーの球は地球の大きさを示します。",
+      "brownDwarf": "水素の核融合を起こすには軽すぎる天体です。赤外線では、雲の切れ目から高温の深い層が光って見えます。",
+      "gasGiantRing": "土星型の惑星です。リングの粒子は内側ほど速く回り、惑星とリングは互いに影を落とします。"
+    },
+    "body": "天体",
+    "bodies": {
+      "neutron_star": "中性子星",
+      "white_dwarf": "白色矮星",
+      "brown_dwarf": "褐色矮星",
+      "gas_giant": "ガス惑星"
+    },
+    "bodyDesc": {
+      "neutron_star": "星の外側の時空で光の経路を積分して描きます。ドラッグで周回、ホイールで距離（星の半径が単位）を変えます。",
+      "white_dwarf": "電子の縮退圧で支えられた恒星の中心核です。ドラッグで周回、ホイールで距離を変えます。",
+      "brown_dwarf": "惑星と恒星の中間の天体です。雲の模様は演出です。ドラッグで周回、ホイールで距離を変えます。",
+      "gas_giant": "扁平な惑星とリングです。ドラッグで周回、ホイールで距離を変えます。"
+    },
+    "observers": {
+      "neutron_star": "中性子星の外の静止観測者",
+      "white_dwarf": "白色矮星の外",
+      "brown_dwarf": "褐色矮星の外",
+      "gas_giant": "ガス惑星の外"
+    },
+    "regimes": {
+      "planet": "惑星質量（核融合なし）",
+      "deuterium": "褐色矮星（重水素の核融合のみ）",
+      "star": "恒星（水素の核融合）"
+    },
+    "mass": "質量",
+    "massValue": "{value} M☉",
+    "radius": "半径",
+    "radiusValue": "{value} km",
+    "spin": "自転周波数（対数）",
+    "spinValue": "{value} Hz",
+    "magneticTilt": "磁軸の傾き",
+    "tiltValue": "{value}°",
+    "grid": "緯度・経度グリッド",
+    "gridNote": "30° ごとの線です。赤道は橙、本初子午線は緑。橙色に塗った部分は、光が曲がらなければ見えない領域です。",
+    "sound": "音",
+    "pulseSound": "パルス音",
+    "volume": "音量",
+    "soundNote": "初期状態は OFF です。音量はこちらへ向くビームの強さに連動します。データを音にしたもので、実際の音ではありません（宇宙空間を音は伝わりません）。",
+    "earthCompare": "地球の大きさと比較",
+    "earthNote": "太陽と同程度の質量が、地球くらいの大きさに押し込められています。",
+    "ringParticles": "リングの粒子",
+    "ringNote": "8,000 個の氷の粒子が円形のケプラー軌道を回ります。粒子の大きさは大幅に誇張しています。"
+  },
   "capture": {
     "title":"撮影モード（MP4 書き出し）",
     "expand": "開く",
     "collapse": "閉じる",
     "summary": "1080p（16:9 / Shorts 9:16）の決定的オフライン描画で MP4 を書き出します。",
-    "unsupportedExperiment": "この実験は撮影モードに対応していません（ブラックホールと太陽の実験で利用できます）。",
+    "unsupportedExperiment": "この実験は撮影モードに対応していません（ブラックホール・太陽・コンパクト天体の実験で利用できます）。",
     "supportChecking": "WebCodecs の H.264 エンコーダを確認中…",
     "aspect": "アスペクト比・解像度",
     "aspect16x9": "16:9（1920×1080）",
@@ -284,7 +340,16 @@
       "sunTeff": "T_eff = {value} K",
       "sunProbeRadius": "r = {value} R☉",
       "sunProbeTemp": "T = {value} K",
-      "sunWalkSteps": "表示上の歩数 = {value}"
+      "sunWalkSteps": "表示上の歩数 = {value}",
+      "compactBody": "天体：{value}",
+      "nsApparentRadius": "R_app = {value} km",
+      "nsVisibleFraction": "見える表面 = {value} %",
+      "nsRedshift": "z = {value}",
+      "nsFlux": "ビームの強さ = {value}",
+      "ggRocheLimit": "ロッシュ限界 = {value} R_p",
+      "ggRingInnerPeriod": "環の内縁の周期 = {value} h",
+      "bodyTemp": "T = {value} K",
+      "bodyDensity": "平均密度 = {value} kg/m³"
     }
   },
   "modes": {
@@ -395,7 +460,34 @@
     "solarPhotonDiffusion": "光子の拡散時間の理論（拡散近似 t ≈ R²/(l c)）",
     "solarTableRounded": "表は丸めた代表値の対数補間。平均自由行程と拡散時間は桁の見積もり",
     "solarInteriorColors": "断面の色分けと対流セルの模様",
-    "solarWalkExaggerated": "光子の軌跡（歩幅を大幅に誇張し、8 分の 1 の領域に折り返して表示）"
+    "solarWalkExaggerated": "光子の軌跡（歩幅を大幅に誇張し、8 分の 1 の領域に折り返して表示）",
+    "nsPulsarObserved": "パルサー：自転する中性子星からの周期的なパルス",
+    "nsLensing": "星の外の光の曲がり（null 測地線）：裏側が見え、星は大きく見える",
+    "nsRedshift": "表面の重力赤方偏移 1 + z = 1/√(1 − R_s/R)",
+    "nsSpacetimeApprox": "自転しない球対称の時空（慣性系の引きずり・扁平・光の到達時間差を無視）",
+    "nsBeamModel": "傾いた磁軸に沿う 2 本のビームの灯台モデル（受かる強さの計算は光の曲がりを無視）",
+    "nsCrust": "地殻と磁化した表面の模様",
+    "nsDisplayTemperature": "可視光の表面の色（表示温度。実際の表面は約 10⁶ K）",
+    "nsBeamAppearance": "光るビームの体積・まぶしさ・ビームの太さ",
+    "nsPulseSound": "パルス音（受かる強さを音にしたもの）",
+    "nsSlowMotion": "自転はスロー再生（点滅を避けるため毎秒 1.5 回転以下）",
+    "wdSiriusB": "シリウス B の質量・半径・温度・赤方偏移（観測の代表値）",
+    "wdDegenerate": "表面重力・平均密度・チャンドラセカール限界",
+    "wdLimb": "白色矮星の周縁減光（代表的な係数）",
+    "wdTexture": "表面の模様と振動",
+    "wdEarthCompare": "地球の大きさの比較球",
+    "bdBurningLimits": "重水素（約 13 M_J）と水素（約 80 M_J）の核融合が起きる質量の境界",
+    "bdRepresentative": "代表的な褐色矮星。各点を黒体とみなす",
+    "bdClouds": "雲の帯・嵐・裂け目",
+    "bdExposure": "可視光の明暗差（表示のために圧縮）",
+    "ggSaturnData": "土星の質量・半径・扁平率",
+    "ggRingStructure": "環の半径とカッシーニ・エンケの空隙",
+    "ggKepler": "環のケプラー回転 Ω = √(GM/r³)",
+    "ggRoche": "流体のロッシュ限界（約 2.44 R_p (ρ_p/ρ_s)^(1/3)）",
+    "ggRingTransfer": "環の透け方と影（一様な薄い層。粒子の密度は 600 kg/m³ を採用）",
+    "ggAtmosphere": "雲の帯・渦（木星の大赤斑のような渦を演出として追加）・大気の色",
+    "ggRingDetail": "環の微細構造と粒子の大きさ",
+    "ggPlayback": "再生速度（画面の 1 秒 = 1200 秒）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -490,7 +582,41 @@
     "sunDiffusionYears": "拡散で放射層を抜ける時間（桁の目安）[年]",
     "sunWalkSteps": "光子の歩数（表示上）",
     "sunWalkRadius": "光子の中心からの距離 [R☉]",
-    "sunWalkEscapeSteps": "脱出までの歩数（表示上）"
+    "sunWalkEscapeSteps": "脱出までの歩数（表示上）",
+    "nsMassSolar": "質量 M [M☉]",
+    "nsRadiusKmValue": "半径 R [km]",
+    "nsSchwarzschildKm": "シュワルツシルト半径 R_s [km]",
+    "nsCompactness": "コンパクトさ u = R_s/R",
+    "nsApparentRadiusKm": "見かけの半径 R_app [km]",
+    "nsMagnification": "拡大率 R_app/R",
+    "nsVisiblePercent": "見える表面の割合 [%]",
+    "nsRedshift": "表面の赤方偏移 z",
+    "nsPsiMaxDeg": "正面から見える限界の角 ψ_max [°]",
+    "nsSpinHz": "自転周波数（実際）[Hz]",
+    "nsDisplaySpinHz": "自転周波数（表示上）[Hz]",
+    "nsSlowMotion": "スロー再生の倍率",
+    "nsSurfaceSpeed": "赤道の速度 v/c",
+    "nsBeamFlux": "こちらへ向くビームの強さ（0〜1）",
+    "nsPhaseDeg": "自転位相 [°]",
+    "bodyMassSolar": "質量 [M☉]",
+    "bodyRadiusKm": "半径 [km]",
+    "bodyTempK": "温度 [K]",
+    "bodyDensity": "平均密度 [kg/m³]",
+    "bodyGravity": "表面重力 [m/s²]",
+    "wdRedshift": "重力赤方偏移 z",
+    "wdRedshiftVelocity": "赤方偏移の速度換算 cz [km/s]",
+    "wdChandrasekhar": "チャンドラセカール限界 [M☉]",
+    "wdEarthRatio": "地球半径との比",
+    "bdMassJupiter": "質量 [M_J]",
+    "bdRadiusJupiter": "半径 [R_J]",
+    "bdRegime": "分類",
+    "ggMassEarth": "質量 [M⊕]",
+    "ggFlattening": "扁平率 f",
+    "ggRocheRp": "流体ロッシュ限界 [R_p]",
+    "ggRingInnerPeriodH": "環の内縁の公転周期 [h]",
+    "ggRingOuterPeriodH": "環の外縁の公転周期 [h]",
+    "ggParticleCount": "表示中の環の粒子数",
+    "ggTimeScale": "時間の倍率（画面 1 秒あたりの秒数）"
   },
   "experiments": {
     "phase0Spike": {
@@ -509,7 +635,12 @@
       "title": "Phase 2：太陽（恒星）",
       "units": "長さ R☉ = 695,700 km ／ 物理量は SI（K, kg/m³, Pa）"
     },
+    "compactObjects": {
+      "title": "Phase 2：コンパクト天体とガス惑星",
+      "units": "物理量は km・K・Hz・SI ／ 描画の単位長は天体の半径（レイトレーサーは R_s = 1）"
+    },
     "selector": {
+      "compactObjects": "Phase 2：コンパクト天体とガス惑星",
       "sunShowcase": "Phase 2：太陽（恒星）",
       "kerrBh": "Phase 2：カー・ブラックホール",
       "bhShowcase": "Phase 1：ブラックホール",
