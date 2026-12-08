@@ -22,18 +22,21 @@
   - 動的解像度（目標 `33.3 ms`, 下限 `0.40x`）、JSON プリセット 3 種、URL パーマリンク共有
   - 地表視点の大気シンチレーション（Kasten & Young エアマス・Young 1967 指数則に基づく星の瞬き、`scintillation.ts`）
   - 単体テスト **9 ファイル・141 テスト全 PASS**
+- [x] **Phase 1 — Milestone 1C：撮影モード（決定的オフライン描画＋1080p MP4 書き出し）**（実装完了・**実機での書き出し／再生確認待ち**：下記 §4）
+  - [x] `TimeController` 2 段構成 `(epoch, offset)`（`10⁹` 年スケールでも ms 分解能維持）＋ 決定的時刻 `t = k / fps`・固定シード（mulberry32）（`src/core/timeController.ts`）
+  - [x] `CameraPath` キーフレーム記録・削除・全消去・JSON 往復・Catmull-Rom（非一様ノット）補間・最短角 `yaw`・視点モード切替はステップ（`src/core/cameraPath.ts`）、リアルタイムのパスプレビュー
+  - [x] オフライン HDR マルチサンプル蓄積（TAA 不使用、Halton(2,3) ×2/4/8、`RGBA16F` ping-pong を遅延確保）＋ Ultra 以上の高ステップ品質、横帯分割＋WebGL2 フェンス待ち＋マクロタスク・イールドによる Windows TDR 対策
+  - [x] WebCodecs `VideoEncoder`（H.264 High→Main→Baseline 自動選択）＋ `mp4-muxer`（MIT, 遅延読み込み）による **1080p（16:9 / 9:16）MP4 書き出し** ＋ 字幕用数値オーバーレイ・HUD 自動非表示・キャンセル・非対応ブラウザ警告（`src/core/captureRecorder.ts`, `captureController.ts`, `src/ui/CapturePanel.tsx`）
+  - [x] [`adr/0005-mp4-muxer-and-offline-capture.md`](./adr/0005-mp4-muxer-and-offline-capture.md) 作成、[`lessons/bh-showcase.md`](./lessons/bh-showcase.md) §7 追記
+  - 単体テスト **13 ファイル・197 テスト全 PASS**（1C 追加：`timeController` 16・`cameraPath` 17・`captureRecorder` 17・`offlineAccumulation` 6）
+  - ※ 1C 完了後から `SPEC §15 ルール 7`（実験完成時の短尺 MP4 書き出し確認）を適用
 
 ---
 
 ## 2. 進行中 / 次の実装タスク
 
-- [ ] **Phase 1 — Milestone 1C：撮影モード（決定的オフライン描画＋1080p MP4 書き出し）** *(午前 2:42 JST 自動起動予定)*
-  - [ ] `TimeController` 2 段構成 `(epoch, offset)`（`10⁹` 年スケールでも ms 分解能維持）＋ 決定的時刻 `t = k / fps`・固定シード
-  - [ ] `CameraPath` キーフレーム記録・再生・Catmull-Rom 補間・最短角 `yaw` ラップ
-  - [ ] オフライン HDR マルチサンプル蓄積（TAA 無効化、Windows GPU TDR 防止のイールド制御）
-  - [ ] WebCodecs `VideoEncoder` ＋ `mp4-muxer`（MIT）による **1080p（16:9 / 9:16）MP4 書き出し** ＋ 字幕用数値オーバーレイ
-  - [ ] [`adr/0005-mp4-muxer-and-offline-capture.md`](./adr/0005-mp4-muxer-and-offline-capture.md) 作成、[`lessons/bh-showcase.md`](./lessons/bh-showcase.md) 追記
-  - ※ 1C 完了後から `SPEC §15 ルール 7`（実験完成時の短尺 MP4 書き出し確認）を適用
+- [ ] **Milestone 1C 受け入れ確認（実機）**：Chrome / Edge で 16:9 と 9:16 の 1080p 短尺クリップ（例：3 秒・30 fps・×4）を書き出し、再生できること・同一設定で同じ映像になること（デコード後フレームの一致）を確認し、ADR 0005 §7 に記録する。
+- [ ] 次フェーズ（Phase 2）着手前に `CLAUDE.md` の「現在の作業対象」を更新する。
 
 ---
 
@@ -57,7 +60,9 @@
 |---|---|---|---|
 | **高** | **実機ネイティブブラウザでの p95 フレーム時間計測** | これまで内蔵 WebView 上の仮想描画でのみ計測済み。開発者の実機（単体 GPU / 統合 GPU）で Phase 0 方式 B（60fps 目標）および Phase 1A/1B（統合 GPU Low `p95 ≤ 33.3 ms`）を実測し、[`adr/0001`](./adr/0001-compositing.md) §6.2 と [`adr/0004`](./adr/0004-horizon-interior-split-view-dynamic-resolution.md) §6 に記入する。 | 未計測（ユーザー実機確認待ち） |
 | **中** | **Hipparcos 星表カタログ＋DNGR ray differential 導入** | [`adr/0003-star-catalog-and-ray-differential.md`](./adr/0003-star-catalog-and-ray-differential.md) に基づき 1C 以降で導入。`[OBSERVED]` 星表・ESA クレジット表記・空間索引の実装が必要。 | 1C 以降へ延期中 |
-| **中** | **バンドルチャンクの 500 kB 警告解消** | `vite build` でメインバンドル `index.js`（Three.js 等を含む）が `~771 kB` となり Vite が警告を出している。`vite.config.ts` の `manualChunks` で `three` / `react` を分割する（後続で整理可）。 | 未着手（動作支障なし） |
+| **中** | **バンドルチャンクの 500 kB 警告解消** | `vite build` でメインバンドル `index.js`（Three.js 等を含む）が `~808 kB`（1C 後。`mp4-muxer` は別チャンク 31 kB に遅延読み込み済み）となり Vite が警告を出している。`vite.config.ts` の `manualChunks` で `three` / `react` を分割する（後続で整理可）。 | 未着手（動作支障なし） |
 | **中** | **参照画像比較手順（`docs/verification.md`）と Playwright 画像回帰テスト** | `SPEC §10.6`：EHT / James et al. (2015) / NASA SVS 等との目視比較手順の文書化、および Phase 1B 以降の画像回帰テスト整備。 | 未着手 |
-| **低** | **`mp4-muxer` → `mediabunny` 移行の将来再評価** | `npm install mp4-muxer` 時に非推奨通知（`superseded by Mediabunny`）あり。1C では MIT ライセンス・軽量性の面で `mp4-muxer` を使う方針だが、将来音声（Web Audio ソニフィケーション）も MP4 へ混載したくなった際に再評価する。 | 1C ADR で記録予定 |
+| **高** | **撮影モードの実機確認（1C 受け入れ基準）** | 16:9 / 9:16 の 1080p MP4 が実機ブラウザで書き出せて再生できること。Vitest はエンコーダのモックによる契約テストのみ。あわせて 1 帯（240 行）あたりの GPU 時間を計測し、統合 GPU で TDR 余裕があるか確認（必要なら帯の行数を自動調整）。 | 未確認（ユーザー実機確認待ち） |
+| **低** | **`mp4-muxer` → `mediabunny` 移行の将来再評価** | `npm install mp4-muxer` 時に非推奨通知（`superseded by Mediabunny`）あり。1C では MIT ライセンス・軽量性の面で `mp4-muxer` を使う方針だが、将来音声（Web Audio ソニフィケーション）も MP4 へ混載したくなった際に再評価する。 | ADR 0005 §1 に記録済み |
+| **低** | **撮影モードの拡張** | 4K、被写界深度・モーションブラー、音声トラック、2 次元タイル分割、カメラパスの JSON ファイル保存／読み込み UI（`serializeCameraPath` / `parseCameraPath` は実装済み）。 | 後続フェーズ |
 | **低** | **公開前ライセンス・名称・アクセシビリティ総点検** | `SPEC §16`：`LICENSE` ファイル配置（MIT 等）、使用データのクレジット、`AstroSandbox` 名称・パッケージ重複確認、WCAG 2.3.1 点滅配慮／`prefers-reduced-motion` の最終点検。 | 公開前チェック |
