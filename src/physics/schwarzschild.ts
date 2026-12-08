@@ -282,9 +282,12 @@ export const C_SI = 299_792_458;
 export const GM_SUN_SI = 1.3271244e20;
 const H_SI = 6.62607015e-34; // プランク定数（SI 定義値）
 const KB_SI = 1.380649e-23; // ボルツマン定数（SI 定義値）
-const SIGMA_SB_SI = 5.670374419e-8; // シュテファン＝ボルツマン定数（CODATA 2018）
-const PROTON_MASS_SI = 1.67262192369e-27; // CODATA 2018
-const THOMSON_SI = 6.6524587321e-29; // トムソン散乱断面積（CODATA 2018）
+/** シュテファン＝ボルツマン定数（CODATA 2018）。カー時空モジュール（kerr.ts）と共有 */
+export const SIGMA_SB_SI = 5.670374419e-8;
+/** 陽子質量（CODATA 2018） */
+export const PROTON_MASS_SI = 1.67262192369e-27;
+/** トムソン散乱断面積（CODATA 2018） */
+export const THOMSON_SI = 6.6524587321e-29;
 
 /** R_s = 2GM/c² [km] */
 export function schwarzschildRadiusKm(massSolar: number): number {
