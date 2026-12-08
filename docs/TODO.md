@@ -35,11 +35,13 @@
 
 ## 2. 進行中 / 次の実装タスク
 
-- [ ] **Phase 2 — Milestone 2A（進行中）：事前 ADR 0006 ＋ カー時空レイトレーサー＆相対論的ジェット**
-  - [ ] 事前 ADR 0006（`M = 1`, 無次元スピン `χ`, Phase 1 `R_s = 1` との境界規約）
-  - [ ] §10.2 物理・保存量テスト先行（`tests/kerrPhysics.test.ts`）＋ `src/physics/kerr.ts` / `kerrGeodesic.ts`
-  - [ ] デカルト Kerr–Schild レイトレーサー（D 字型シャドウ・フレームドラッギング・歳差・Blandford–Znajek 準拠ジェット）
-  - [ ] `kerr-bh` 実験モジュール・JSON プリセット 3 種・撮影モード対応（1080p MP4 書き出し検証）
+- [ ] **Phase 2 — Milestone 2A：事前 ADR 0006 ＋ カー時空レイトレーサー＆相対論的ジェット**（実装完了・**実機でのシェーダー／表示／MP4 確認待ち**：下記 §4）
+  - [x] 事前 ADR 0006（`M = 1`, 無次元スピン `χ`, Phase 1 `R_s = 1` との境界規約）
+  - [x] §10.2 物理・保存量テスト先行（`tests/kerrPhysics.test.ts`）＋ `src/physics/kerr.ts` / `kerrGeodesic.ts`
+  - [x] デカルト Kerr–Schild レイトレーサー（`src/render/raytracer/kerrRaytracer.ts`：D 字型シャドウ・フレームドラッギング・歳差・Blandford–Znajek 準拠ジェット）
+  - [x] `kerr-bh` 実験モジュール・JSON プリセット 3 種・URL 共有・撮影モード対応、解説 [`lessons/kerr-bh.md`](./lessons/kerr-bh.md)
+  - [ ] ブラウザでコンソール／シェーダーエラー 0 の確認と、短尺 1080p MP4 書き出し（受け入れ基準）
+  - 単体テスト **15 ファイル・247 テスト全 PASS**
 
 ---
 
@@ -63,6 +65,7 @@
 | **中** | **バンドルチャンクの 500 kB 警告解消** | `vite build` でメインバンドル `index.js`（Three.js 等を含む）が `~808 kB`（1C 後。`mp4-muxer` は別チャンク 31 kB に遅延読み込み済み）となり Vite が警告を出している。`vite.config.ts` の `manualChunks` で `three` / `react` を分割する（後続で整理可）。 | 未着手（動作支障なし） |
 | **中** | **参照画像比較手順（`docs/verification.md`）と Playwright 画像回帰テスト** | `SPEC §10.6`：EHT / James et al. (2015) / NASA SVS 等との目視比較手順の文書化、および Phase 1B 以降の画像回帰テスト整備。 | 未着手 |
 | **高** | **撮影モードの実機確認（1C 受け入れ基準）** | 16:9 / 9:16 の 1080p MP4 が実機ブラウザで書き出せて再生できること。Vitest はエンコーダのモックによる契約テストのみ。あわせて 1 帯（240 行）あたりの GPU 時間を計測し、統合 GPU で TDR 余裕があるか確認（必要なら帯の行数を自動調整）。 | 未確認（ユーザー実機確認待ち） |
+| **高** | **`kerr-bh` の実機確認（2A 受け入れ基準）** | GLSL は一度もコンパイル・表示していない。3 プリセットでコンソール／シェーダーエラー 0、影の向き（順行側が平ら）、ジェットの明るさと色、円盤の明るさ・露出、歳差を目視確認し、必要なら演出係数（`JET_EMISSION`・表示温度・露出）を調整。16:9 / 9:16 の短尺 1080p MP4 を書き出して再生し、p95 フレーム時間と 1 帯（120 行）の GPU 時間を記録する。 | 未確認（ユーザー実機確認待ち） |
 | **低** | **`mp4-muxer` → `mediabunny` 移行の将来再評価** | `npm install mp4-muxer` 時に非推奨通知（`superseded by Mediabunny`）あり。1C では MIT ライセンス・軽量性の面で `mp4-muxer` を使う方針だが、将来音声（Web Audio ソニフィケーション）も MP4 へ混載したくなった際に再評価する。 | ADR 0005 §1 に記録済み |
 | **低** | **撮影モードの拡張** | 4K、被写界深度・モーションブラー、音声トラック、2 次元タイル分割、カメラパスの JSON ファイル保存／読み込み UI（`serializeCameraPath` / `parseCameraPath` は実装済み）。 | 後続フェーズ |
 | **低** | **公開前ライセンス・名称・アクセシビリティ総点検** | `SPEC §16`：`LICENSE` ファイル配置（MIT 等）、使用データのクレジット、`AstroSandbox` 名称・パッケージ重複確認、WCAG 2.3.1 点滅配慮／`prefers-reduced-motion` の最終点検。 | 公開前チェック |
