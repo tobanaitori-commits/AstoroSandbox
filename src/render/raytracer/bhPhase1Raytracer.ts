@@ -579,8 +579,22 @@ export class BhPhase1Raytracer {
    * 呼び出し前に、その半分の観測者の uniform（uObsPos, uObsU/Ex/Ey/Ez, uAspect, uInsideMode 等）を設定しておくこと。
    */
   renderViewport(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, x: number, y: number, width: number, height: number): void {
-    target.viewport.set(x, y, width, height);
-    target.scissor.set(x, y, width, height);
+    this.renderRegion(renderer, target, { x, y, width, height }, { x, y, width, height });
+  }
+
+  /**
+   * 撮影モード（1C）：viewport（NDC の写像を決める矩形）は変えずに、scissor の矩形（横帯ストリップ）だけを描く。
+   * 1 回のドローコールの GPU 時間を分割して Windows の TDR（既定 2 秒）を避けるため。scissor は導関数
+   * （dFdx/dFdy：光線微分のフットプリント）の計算に影響しないので、帯の境目に継ぎ目は出ない。
+   */
+  renderRegion(
+    renderer: THREE.WebGLRenderer,
+    target: THREE.WebGLRenderTarget,
+    viewport: { x: number; y: number; width: number; height: number },
+    scissor: { x: number; y: number; width: number; height: number },
+  ): void {
+    target.viewport.set(viewport.x, viewport.y, viewport.width, viewport.height);
+    target.scissor.set(scissor.x, scissor.y, scissor.width, scissor.height);
     target.scissorTest = true;
     renderer.setRenderTarget(target);
     renderer.render(this.scene, this.camera);

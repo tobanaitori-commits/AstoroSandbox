@@ -1,4 +1,5 @@
-import type { PerspectiveCamera, WebGLRenderer } from 'three';
+import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from 'three';
+import type { CameraKeyframe } from './cameraPath';
 import type { OrbitCameraRig } from './cameraRig';
 
 /**
@@ -90,6 +91,10 @@ export interface EngineTelemetry {
   contextLost: boolean;
   /** 動的解像度が有効か（SPEC §2：目標 33.3 ms を保つよう renderScale を 0.40x〜品質上限で自動調整） */
   dynamicResolution: boolean;
+  /** 読み込み中の実験が撮影モード（オフライン描画・カメラキーフレーム）に対応しているか（Milestone 1C） */
+  captureSupported: boolean;
+  /** カメラパスをリアルタイムでプレビュー再生中か */
+  pathPreviewing: boolean;
 }
 
 /** UI → Core Engine のコマンド（React state を物理ループから参照しないための唯一の経路） */
@@ -97,7 +102,47 @@ export type EngineCommand =
   | { type: 'setQuality'; quality: QualityPreset }
   | { type: 'setDynamicResolution'; enabled: boolean }
   | { type: 'resetCamera' }
+  /** カメラパスのリアルタイム・プレビュー（null で停止） */
+  | { type: 'previewCameraPath'; keyframes: readonly CameraKeyframe[] | null }
   | { type: 'experiment'; name: string; value?: string | number | boolean };
+
+/**
+ * 撮影モードの決定的時刻（SPEC §9.2）。EngineContext.capture が存在する間、実験は壁時計ではなく
+ * timeSec = frameIndex / fps でのみ状態を進める。
+ */
+export interface CaptureClock {
+  frameIndex: number;
+  fps: number;
+  /** 映像時刻 [s]（厳密に frameIndex / fps） */
+  timeSec: number;
+  /** 乱数シード（uint32） */
+  seed: number;
+}
+
+/** renderOfflineFrame へのオプション（決定的マルチサンプル蓄積, SPEC §9.1） */
+export interface OfflineRenderOptions {
+  /** 出力解像度 [px]（1080p：1920×1080 または 1080×1920） */
+  width: number;
+  height: number;
+  /** サブピクセル・サンプル数（Halton(2,3) ジッタ） */
+  samplesPerFrame: number;
+  frameIndex: number;
+  /** 固定シードから決めた uFrame のオフセット */
+  seedOffset: number;
+  /** トーンマップ済み LDR（RGBA8）の出力先。実験はここへ最終フレームを書く。 */
+  outTarget: WebGLRenderTarget;
+  /** GPU 完了待ち＋マクロタスクへのイールド（Windows TDR 対策。ストリップ・サンプルごとに呼ぶ） */
+  yieldToBrowser: () => Promise<void>;
+  /** キャンセルされていれば CaptureCancelledError を投げる */
+  throwIfCancelled: () => void;
+}
+
+/** 字幕用数値オーバーレイ（時刻・固有時間・r・β・dτ/dt・BH 質量など）。key は i18n 'capture.subtitle.<key>' */
+export interface CaptureSubtitleData {
+  items: { key: string; value: TelemetryValue }[];
+  /** 現在のシーンに含まれる信頼度バッジの種類（重複なし） */
+  badges: ConfidenceBadge[];
+}
 
 /** 実験モジュールに渡されるエンジンのコンテキスト */
 export interface EngineContext {
@@ -111,8 +156,10 @@ export interface EngineContext {
   /** 描画バッファの実ピクセル数 */
   drawingBufferWidth: number;
   drawingBufferHeight: number;
-  /** 実時間の経過秒 */
+  /** 実時間の経過秒（撮影中は決定的な映像時刻 k / fps） */
   elapsedSeconds: number;
+  /** 撮影モード中のみ設定される決定的時刻（壁時計に依存しない） */
+  capture?: CaptureClock;
 }
 
 /** 実験モジュール（SPEC §6 準拠。Phase 0 では render / handleCommand を拡張点として追加） */
@@ -133,4 +180,18 @@ export interface ExperimentModule {
   handleCommand?(ctx: EngineContext, command: EngineCommand): void;
   /** 品質プリセット・解像度の変更通知 */
   onResize?(ctx: EngineContext): void;
+
+  // ── 撮影モード（Milestone 1C, SPEC §9.2）。すべて任意：未実装の実験は撮影非対応として扱う ──
+  /** 撮影開始：実験の時計を決定的な起点（t = 0）へリセットし、リアルタイム状態を退避する */
+  beginCapture?(ctx: EngineContext): void;
+  /** 撮影終了（成功・キャンセル・失敗のいずれでも呼ばれる）：退避したリアルタイム状態へ戻す */
+  endCapture?(ctx: EngineContext): void;
+  /** 決定的マルチサンプル HDR 蓄積でフレームを描き、options.outTarget へトーンマップ済み LDR を書く（step の後に呼ばれる） */
+  renderOfflineFrame?(ctx: EngineContext, options: OfflineRenderOptions): Promise<void>;
+  /** 現在のカメラリグ＋視点状態をキーフレームとして取得 */
+  captureCameraSnapshot?(ctx: EngineContext): CameraKeyframe;
+  /** キーフレーム（補間済み）をカメラリグ＋視点状態へ適用 */
+  applyCameraKeyframe?(ctx: EngineContext, frame: CameraKeyframe): void;
+  /** 字幕用数値オーバーレイの値 */
+  subtitleOverlayData?(): CaptureSubtitleData;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CaptureController } from './core/captureController';
 import { CoreEngine, WebGL2UnavailableError } from './core/engine';
 import { decodePermalink, permalinkToPresetConfig } from './core/permalink';
 import type { ExperimentModule, PresetConfig } from './core/types';
@@ -40,6 +41,17 @@ function Laboratory() {
   const [experimentId, setExperimentId] = useState<ExperimentId>(INITIAL.id);
   const [loading, setLoading] = useState(true);
   const [initError, setInitError] = useState<InitError | null>(null);
+  // 撮影モード（Milestone 1C）：エンジンと同じ寿命のコントローラ（React の外の状態）
+  const [capture, setCapture] = useState<CaptureController | null>(null);
+  useEffect(() => {
+    if (!engine) return;
+    const c = new CaptureController(engine);
+    setCapture(c);
+    return () => {
+      c.dispose();
+      setCapture(null);
+    };
+  }, [engine]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -89,7 +101,7 @@ function Laboratory() {
   return (
     <div className="relative h-full w-full overflow-hidden bg-black font-mono-num">
       <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
-      <Hud engine={engine} experimentId={experimentId} onSelectExperiment={selectExperiment} />
+      <Hud engine={engine} capture={capture} experimentId={experimentId} onSelectExperiment={selectExperiment} />
       {(loading || initError) && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded border border-slate-700 bg-slate-950/90 px-4 py-3 text-sm text-slate-200">

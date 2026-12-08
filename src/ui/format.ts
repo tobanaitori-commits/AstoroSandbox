@@ -1,4 +1,19 @@
 import type { TelemetryValue } from '../core/types';
+import type { TranslateFn } from '../i18n';
+
+/**
+ * 実験が出す文字列値のうち '@' で始まるものは i18n キー（'@key|name=value|…' で差し込み値を渡せる）。
+ * 例：'@bhShowcase.undefinedInside.clock'、'@bhShowcase.blueshiftDiverged|max=1000'
+ */
+export function translateTelemetryString(v: string, t: TranslateFn): string {
+  const [key, ...pairs] = v.slice(1).split('|');
+  const vars: Record<string, string> = {};
+  for (const p of pairs) {
+    const i = p.indexOf('=');
+    if (i > 0) vars[p.slice(0, i)] = p.slice(i + 1);
+  }
+  return t(key, vars);
+}
 
 /** 計測器表示用の数値フォーマット（極端なスケールは指数表記） */
 export function formatNumber(v: number): string {

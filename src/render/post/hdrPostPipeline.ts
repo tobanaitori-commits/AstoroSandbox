@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { QualityPreset } from '../../core/types';
+import { onlineAverageWeight } from './offlineAccumulation';
 import { TONE_MAPPING_INDEX, haltonJitterSequence, type ToneMappingMode } from './postMath';
 
 /**
@@ -91,6 +92,19 @@ void main() {
   float wc = uAlpha / (1.0 + luma(cur));
   float wh = (1.0 - uAlpha) / (1.0 + luma(hist));
   fragColor = vec4((cur * wc + hist * wh) / (wc + wh), 1.0);
+}
+`;
+
+// 撮影モード（1C）：決定的マルチサンプルのオンライン平均 acc ← mix(acc, sample, 1/(s+1))（offlineAccumulation.ts と同一式）
+const accumFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uSample;
+uniform sampler2D uPrev;
+uniform float uWeight;
+void main() {
+  vec3 s = max(texture(uSample, vUv).rgb, vec3(0.0));
+  vec3 p = texture(uPrev, vUv).rgb;
+  fragColor = vec4(mix(p, s, uWeight), 1.0);
 }
 `;
 
@@ -295,6 +309,11 @@ export class HdrPostPipeline {
   private readonly downMat: THREE.ShaderMaterial;
   private readonly upMat: THREE.ShaderMaterial;
   private readonly compositeMat: THREE.ShaderMaterial;
+  private readonly accumMat: THREE.ShaderMaterial;
+  /** 撮影モードの蓄積バッファ（ping-pong）。撮影開始時に遅延確保し、releaseOffline() で解放（リアルタイムのメモリを増やさない） */
+  private accum: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null = null;
+  private accumRead = 0;
+  private readonly rtType: THREE.TextureDataType;
   private width = 0;
   private height = 0;
   private quality: PostQuality = POST_QUALITY.high;
@@ -309,6 +328,7 @@ export class HdrPostPipeline {
     const gl = renderer.getContext();
     this.supportsFloat = gl.getExtension('EXT_color_buffer_float') !== null || gl.getExtension('EXT_color_buffer_half_float') !== null;
     const type = this.supportsFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    this.rtType = type;
     const rt = (depth: boolean) =>
       new THREE.WebGLRenderTarget(1, 1, {
         type,
@@ -356,6 +376,11 @@ export class HdrPostPipeline {
       uFrame: { value: 0 },
       uBand: { value: 0 },
       uToneMap: { value: 0 },
+    });
+    this.accumMat = makeMaterial(accumFrag, {
+      uSample: { value: null },
+      uPrev: { value: null },
+      uWeight: { value: 1 },
     });
     this.quad = new THREE.Mesh(geometry, this.compositeMat);
     this.quad.frustumCulled = false;
@@ -435,6 +460,72 @@ export class HdrPostPipeline {
       resolved = write.texture;
     }
 
+    // 2) ブルーム → 3) 合成（画面へ）
+    this.bloomAndComposite(renderer, resolved, null, this.frameIndex);
+    this.frameIndex++;
+  }
+
+  // ── 撮影モード（Milestone 1C, SPEC §9.1）：TAA を使わない決定的マルチサンプル蓄積 ──────────────
+
+  /**
+   * オフライン・フレームの開始。蓄積バッファ（sceneTarget と同じ形式・解像度：RGBA16F、非対応端末は RGBA8）を
+   * 必要なら確保する。各サンプルは sceneTarget に描いてから accumulateSample(renderer, s) を呼ぶ。
+   */
+  beginOfflineFrame(): void {
+    const w = this.width;
+    const h = this.height;
+    if (!this.accum || this.accum[0].width !== w || this.accum[0].height !== h) {
+      this.accum?.forEach((t) => t.dispose());
+      const make = () =>
+        new THREE.WebGLRenderTarget(w, h, {
+          type: this.rtType,
+          format: THREE.RGBAFormat,
+          minFilter: THREE.NearestFilter,
+          magFilter: THREE.NearestFilter,
+          depthBuffer: false,
+          generateMipmaps: false,
+        });
+      this.accum = [make(), make()];
+    }
+    this.accumRead = 0;
+  }
+
+  /** sceneTarget に描いたサンプル s（0 始まり）を重み 1/(s+1) で蓄積バッファへ平均（s = 0 は上書き） */
+  accumulateSample(renderer: THREE.WebGLRenderer, s: number): void {
+    if (!this.accum) throw new Error('beginOfflineFrame() has not been called');
+    const read = this.accum[this.accumRead];
+    const write = this.accum[1 - this.accumRead];
+    const u = this.accumMat.uniforms;
+    u.uSample.value = this.sceneTarget.texture;
+    u.uPrev.value = read.texture;
+    u.uWeight.value = onlineAverageWeight(s);
+    this.pass(renderer, this.accumMat, write);
+    this.accumRead = 1 - this.accumRead;
+  }
+
+  /**
+   * 蓄積結果にブルーム（品質プリセットの段数、撮影時は Ultra で 5 段）→ 露出 → トーンマップ（映像 ACES / 科学 Neutral）
+   * → 観測波長 LUT → sRGB → ディザを掛けて outTarget（RGBA8）へ描く。ディザのシードはフレーム番号（決定的）。
+   */
+  finishOfflineFrame(renderer: THREE.WebGLRenderer, outTarget: THREE.WebGLRenderTarget, frameIndex: number): void {
+    if (!this.accum) throw new Error('beginOfflineFrame() has not been called');
+    this.bloomAndComposite(renderer, this.accum[this.accumRead].texture, outTarget, frameIndex);
+    renderer.setRenderTarget(null);
+  }
+
+  /** 撮影終了：蓄積バッファを解放し、TAA 履歴を捨てる（解像度が戻るため） */
+  releaseOffline(): void {
+    this.accum?.forEach((t) => t.dispose());
+    this.accum = null;
+    this.resetHistory();
+  }
+
+  private bloomAndComposite(
+    renderer: THREE.WebGLRenderer,
+    resolved: THREE.Texture,
+    target: THREE.WebGLRenderTarget | null,
+    ditherFrame: number,
+  ): void {
     // 2) ブルーム
     const levels = this.bloomLevels;
     if (levels > 0 && this.down.length === levels) {
@@ -481,17 +572,18 @@ export class HdrPostPipeline {
     cu.uVignette.value = this.vignette;
     cu.uBand.value = this.band;
     cu.uToneMap.value = TONE_MAPPING_INDEX[this.toneMapping];
-    cu.uFrame.value = this.frameIndex;
-    this.pass(renderer, this.compositeMat, null);
-    this.frameIndex++;
+    cu.uFrame.value = ditherFrame;
+    this.pass(renderer, this.compositeMat, target);
   }
 
   dispose(): void {
     this.sceneTarget.dispose();
     this.history?.forEach((t) => t.dispose());
+    this.accum?.forEach((t) => t.dispose());
+    this.accum = null;
     for (const t of [...this.down, ...this.up]) t.dispose();
     this.quad.geometry.dispose();
-    for (const m of [this.taaMat, this.downMat, this.upMat, this.compositeMat]) m.dispose();
+    for (const m of [this.taaMat, this.downMat, this.upMat, this.compositeMat, this.accumMat]) m.dispose();
   }
 
   private pass(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {

@@ -1,9 +1,15 @@
 import * as THREE from 'three';
+import { evaluateCameraPath, type CameraKeyframe } from './cameraPath';
 import { OrbitCameraRig } from './cameraRig';
 import { DynamicResolutionController } from './dynamicResolution';
+import type { Float64Vec3 } from './floatingOrigin';
+import { nextMacrotask, waitForGpu } from './gpuYield';
 import { TelemetryStore } from './telemetryStore';
+import { TimeController } from './timeController';
 import {
   renderScaleForQuality,
+  type CaptureClock,
+  type CaptureSubtitleData,
   type EngineCommand,
   type EngineContext,
   type EngineTelemetry,
@@ -12,6 +18,29 @@ import {
   type QualityPreset,
   type TelemetryFrame,
 } from './types';
+
+/** 撮影セッション（CoreEngine.runOffline）の設定 */
+export interface OfflineSessionOptions {
+  width: number;
+  height: number;
+  fps: number;
+  seed: number;
+  samplesPerFrame: number;
+  cancel: { throwIfCancelled(): void };
+}
+
+/** 撮影セッション中に使える API。renderFrame は k = 0, 1, 2, … の順に呼ぶこと（落下は dt = 1/fps で逐次積分するため）。 */
+export interface OfflineSessionApi {
+  readonly width: number;
+  readonly height: number;
+  /**
+   * フレーム k（映像時刻 k / fps）を描き、上から下への行順の RGBA8（sRGB 済み）を返す。
+   * 戻り値のバッファは次の renderFrame で上書きされる（すぐに消費すること）。
+   */
+  renderFrame(k: number, keyframe: CameraKeyframe | null): Promise<Uint8ClampedArray>;
+  /** 直前に描いたフレームの字幕用数値 */
+  subtitleData(): CaptureSubtitleData | null;
+}
 
 const EMPTY_FRAME: TelemetryFrame = { values: {}, badges: [] };
 
@@ -32,6 +61,8 @@ export function initialEngineTelemetry(): EngineTelemetry {
     error: null,
     contextLost: false,
     dynamicResolution: false,
+    captureSupported: false,
+    pathPreviewing: false,
   };
 }
 
@@ -71,6 +102,14 @@ export class CoreEngine {
   /** 動的解像度（SPEC §2）。既定は OFF。ON の間は品質プリセットの倍率を上限として段階的に増減する。 */
   private dynamicResolution = false;
   private readonly dynRes = new DynamicResolutionController({ targetMs: 33.3, minScale: 0.4 });
+  /** 時間制御（SPEC §5.2）：リアルタイムでは実時間で進み、撮影中は決定的時刻 t = k / fps（固定シード）に切り替わる */
+  readonly time = new TimeController();
+  /** カメラパスのリアルタイム・プレビュー（映像時刻 t は実時間で進める） */
+  private pathPreview: { frames: CameraKeyframe[]; t: number; end: number } | null = null;
+  /** 撮影セッション中（rAF ループは停止している） */
+  private offlineActive = false;
+  /** 撮影中にコンテキスト喪失→復帰した（撮影は中断させる） */
+  private offlineAborted = false;
 
   // 計測
   private frameTimeEma = 16.7;
@@ -191,10 +230,12 @@ export class CoreEngine {
     this.lastFrameTime = now;
 
     this.processCommands();
+    this.time.advanceRealtime(dt);
     if (this.dynamicResolution) {
       const s = this.dynRes.update(frameMs);
       if (s !== this.renderScale) this.setRenderScale(s);
     }
+    this.updatePathPreview(dt);
     this.rig.applyTo(this.camera);
 
     const ctx = this.context;
@@ -241,8 +282,199 @@ export class CoreEngine {
       error,
       contextLost: false,
       dynamicResolution: this.dynamicResolution,
+      captureSupported: this.captureSupported,
+      pathPreviewing: this.pathPreview !== null,
     });
   };
+
+  // ── 撮影モード（Milestone 1C, SPEC §9.2）──────────────────────────────────
+
+  /** 読み込み中の実験が撮影（オフライン描画＋カメラキーフレーム）に対応しているか */
+  get captureSupported(): boolean {
+    const m = this.module;
+    return !!m && typeof m.renderOfflineFrame === 'function' && typeof m.applyCameraKeyframe === 'function' && typeof m.captureCameraSnapshot === 'function';
+  }
+
+  get experimentId(): string | null {
+    return this.module?.id ?? null;
+  }
+
+  get isOfflineActive(): boolean {
+    return this.offlineActive;
+  }
+
+  /** 現在のカメラリグ＋視点状態をキーフレームとして取得（読み取りのみ。撮影非対応の実験では null） */
+  snapshotCamera(): CameraKeyframe | null {
+    const m = this.module;
+    if (!m?.captureCameraSnapshot) return null;
+    return m.captureCameraSnapshot(this.context);
+  }
+
+  /** リアルタイムループ（rAF）を一時停止（撮影中に rAF と GPU を取り合わないため） */
+  pauseLoop(): void {
+    this.running = false;
+    cancelAnimationFrame(this.rafId);
+  }
+
+  /** 一時停止したループを再開（経過時間の起点 startTime は保つ） */
+  resumeLoop(): void {
+    if (this.running || this.disposed || this.contextLost) return;
+    this.running = true;
+    this.lastFrameTime = -1;
+    this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  /**
+   * 撮影セッション。リアルタイムループを止め、TimeController を決定的モード（t = k / fps, 固定シード）へ切り替え、
+   * オフライン出力ターゲット（RGBA8, width×height）を確保してから body を実行する。
+   * 終了時（成功・キャンセル・例外のいずれでも）は実験の状態・カメラリグ（向き・距離・制限）・カメラのアスペクト比を
+   * 撮影前に戻し、一時ターゲットを解放してリアルタイムループを再開する。表示中のキャンバスの解像度は変更しない。
+   */
+  async runOffline<T>(opts: OfflineSessionOptions, body: (api: OfflineSessionApi) => Promise<T>): Promise<T> {
+    const mod = this.module;
+    if (!mod || !this.captureSupported) throw new Error('capture-unsupported');
+    if (this.offlineActive) throw new Error('capture-busy');
+    if (this.contextLost || this.disposed) throw new Error('context-lost');
+    const { width, height, fps, seed, samplesPerFrame, cancel } = opts;
+
+    this.offlineActive = true;
+    this.offlineAborted = false;
+    const wasRunning = this.running;
+    this.pauseLoop();
+    this.pathPreview = null;
+    // 撮影前に溜まっていた UI コマンドは先に反映しておく（撮影中は処理しない）
+    this.processCommands();
+
+    const rig = this.rig;
+    const rigBackup = {
+      target: [rig.target[0], rig.target[1], rig.target[2]] as Float64Vec3,
+      yaw: rig.yaw,
+      pitch: rig.pitch,
+      distance: rig.distance,
+      minDistance: rig.minDistance,
+      maxDistance: rig.maxDistance,
+    };
+    const aspectBackup = this.camera.aspect;
+    const outTarget = new THREE.WebGLRenderTarget(width, height, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthBuffer: false,
+      generateMipmaps: false,
+    });
+    const raw = new Uint8Array(width * height * 4);
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const yieldToBrowser = async () => {
+      await waitForGpu(gl);
+      await nextMacrotask();
+    };
+
+    this.time.setDeterministic(fps, seed);
+    // ボリューム開始位置・ディザの決定的オフセット（固定シードの最初の乱数）
+    const seedOffset = Math.floor(this.time.random() * 64);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+
+    let began = false;
+    try {
+      mod.beginCapture?.(this.offlineContext(width, height, { frameIndex: 0, fps, timeSec: 0, seed }));
+      began = true;
+      const api: OfflineSessionApi = {
+        width,
+        height,
+        renderFrame: async (k, keyframe) => {
+          cancel.throwIfCancelled();
+          if (this.disposed || this.contextLost || this.offlineAborted || this.module !== mod) throw new Error('context-lost');
+          this.time.setFrame(k);
+          const capture: CaptureClock = { frameIndex: k, fps, timeSec: this.time.frameTime(k), seed };
+          const ctx = this.offlineContext(width, height, capture);
+          if (keyframe) mod.applyCameraKeyframe?.(ctx, keyframe);
+          this.rig.applyTo(this.camera);
+          mod.step(ctx, k === 0 ? 0 : 1 / fps);
+          await mod.renderOfflineFrame!(ctx, {
+            width,
+            height,
+            samplesPerFrame,
+            frameIndex: k,
+            seedOffset,
+            outTarget,
+            yieldToBrowser,
+            throwIfCancelled: () => cancel.throwIfCancelled(),
+          });
+          if (this.contextLost || this.offlineAborted) throw new Error('context-lost');
+          await waitForGpu(gl);
+          await this.readPixels(outTarget, width, height, raw);
+          // WebGL は下の行から → 2D キャンバス（ImageData）は上の行から
+          const row = width * 4;
+          for (let y = 0; y < height; y++) pixels.set(raw.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+          return pixels;
+        },
+        subtitleData: () => mod.subtitleOverlayData?.() ?? null,
+      };
+      return await body(api);
+    } finally {
+      if (began) {
+        try {
+          mod.endCapture?.(this.context);
+        } catch {
+          // 破棄済みモジュール（コンテキスト復帰後）でも復帰処理を続ける
+        }
+      }
+      outTarget.dispose();
+      this.time.setRealtime();
+      rig.target = rigBackup.target;
+      rig.yaw = rigBackup.yaw;
+      rig.pitch = rigBackup.pitch;
+      rig.setLimits(rigBackup.minDistance, rigBackup.maxDistance);
+      rig.distance = rigBackup.distance;
+      this.camera.aspect = aspectBackup;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setRenderTarget(null);
+      this.offlineActive = false;
+      if ((wasRunning || this.offlineAborted) && !this.disposed && !this.contextLost) this.resumeLoop();
+      this.offlineAborted = false;
+    }
+  }
+
+  private offlineContext(width: number, height: number, capture: CaptureClock): EngineContext {
+    return {
+      renderer: this.renderer,
+      camera: this.camera,
+      cameraRig: this.rig,
+      quality: this.quality,
+      renderScale: 1,
+      drawingBufferWidth: width,
+      drawingBufferHeight: height,
+      elapsedSeconds: capture.timeSec,
+      capture,
+    };
+  }
+
+  private async readPixels(target: THREE.WebGLRenderTarget, width: number, height: number, out: Uint8Array): Promise<void> {
+    const r = this.renderer as THREE.WebGLRenderer & { readRenderTargetPixelsAsync?: THREE.WebGLRenderer['readRenderTargetPixelsAsync'] };
+    if (typeof r.readRenderTargetPixelsAsync === 'function') {
+      await r.readRenderTargetPixelsAsync(target, 0, 0, width, height, out);
+    } else {
+      this.renderer.readRenderTargetPixels(target, 0, 0, width, height, out);
+    }
+  }
+
+  /** カメラパスのプレビュー：実時間で映像時刻を進め、補間したキーフレームを実験へ適用 */
+  private updatePathPreview(dt: number): void {
+    const p = this.pathPreview;
+    if (!p) return;
+    const m = this.module;
+    if (!m?.applyCameraKeyframe) {
+      this.pathPreview = null;
+      return;
+    }
+    p.t = Math.min(p.t + dt, p.end);
+    const k = evaluateCameraPath(p.frames, p.t);
+    if (k) m.applyCameraKeyframe(this.context, k);
+    if (p.t >= p.end) this.pathPreview = null;
+  }
 
   /**
    * WebGL コンテキスト喪失と復帰（SPEC §2）。
@@ -272,7 +504,9 @@ export class CoreEngine {
       this.contextLost = false;
       this.renderer.setPixelRatio(this.renderScale);
       this.handleResize();
-      this.start();
+      // 撮影中なら撮影を中断させ、ループの再開は runOffline の終了処理に任せる（rAF と撮影を競合させない）
+      if (this.offlineActive) this.offlineAborted = true;
+      else this.start();
       if (factory) {
         this.loadExperiment(factory, preset).catch((err: unknown) => {
           this.store.publish({ ...this.store.getLatest(), error: err instanceof Error ? err.message : String(err) });
@@ -300,6 +534,12 @@ export class CoreEngine {
           this.dynRes.reset();
           this.setRenderScale(this.dynRes.scale);
           break;
+        case 'previewCameraPath': {
+          const frames = cmd.keyframes ? [...cmd.keyframes] : [];
+          this.pathPreview =
+            frames.length > 0 && this.module?.applyCameraKeyframe ? { frames, t: 0, end: frames[frames.length - 1].timeSec } : null;
+          break;
+        }
         default:
           this.module?.handleCommand?.(this.context, cmd);
       }

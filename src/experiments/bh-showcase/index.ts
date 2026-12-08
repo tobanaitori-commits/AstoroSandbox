@@ -9,15 +9,19 @@ import {
   vec3Sub,
   type Float64Vec3,
 } from '../../core/floatingOrigin';
-import type {
-  BadgeEntry,
-  EngineCommand,
-  EngineContext,
-  ExperimentModule,
-  PresetConfig,
-  QualityPreset,
-  TelemetryFrame,
-  TelemetryValue,
+import type { CameraKeyframe } from '../../core/cameraPath';
+import {
+  CONFIDENCE_BADGES,
+  type BadgeEntry,
+  type CaptureSubtitleData,
+  type EngineCommand,
+  type EngineContext,
+  type ExperimentModule,
+  type OfflineRenderOptions,
+  type PresetConfig,
+  type QualityPreset,
+  type TelemetryFrame,
+  type TelemetryValue,
 } from '../../core/types';
 import { blackbodyLinearRgb } from '../../physics/blackbody';
 import {
@@ -60,6 +64,13 @@ import {
   type Vec4,
 } from '../../physics/schwarzschild';
 import { BAND_INDEX, HdrPostPipeline, OBSERVATION_BANDS, type ObservationBand } from '../../render/post/hdrPostPipeline';
+import {
+  OFFLINE_RAY_QUALITY,
+  OFFLINE_TILE_ROWS,
+  offlineFrameSeed,
+  offlineSampleJitter,
+  stripTiles,
+} from '../../render/post/offlineAccumulation';
 import { TONE_MAPPING_MODES, type ToneMappingMode } from '../../render/post/postMath';
 import { BhPhase1Raytracer } from '../../render/raytracer/bhPhase1Raytracer';
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
@@ -246,6 +257,22 @@ class BhShowcaseExperiment implements ExperimentModule {
   /** 今フレームの視点（split では [ホバリング, 自由落下]） */
   private observers: ObserverView[] = [];
 
+  // 撮影モード（1C）
+  /** 撮影開始前のリアルタイム状態（endCapture で戻す） */
+  private realtimeBackup: {
+    view: ViewMode;
+    simTime: number;
+    properTime: number;
+    fall: FreeFallState;
+    hoverTau: number;
+    fallPlaying: boolean;
+    singularity: boolean;
+    infallStart: number;
+    splitStart: number;
+  } | null = null;
+  /** 俯瞰・地表の撮影時刻の起点：simTime = sim + SIM_SPEED·(t − tVideo)。視点切替時に張り直す。 */
+  private captureBase: { sim: number; tVideo: number } | null = null;
+
   // テレメトリ用（step で更新）
   private obsPos: Float64Vec3 = vec3(0, 0, 30);
   private obsTetrad: Tetrad | null = null;
@@ -384,6 +411,8 @@ class BhShowcaseExperiment implements ExperimentModule {
     const u = rt.uniforms;
 
     // ── 時間：俯瞰・地表は一定倍率、落下・分割は落下者の半径に応じた可変倍率（PG 座標時 T）──
+    // 撮影中（ctx.capture）は壁時計を使わず、映像時刻 t = k / fps（dt = 1/fps 固定）だけで決定的に進める（SPEC §9.2）。
+    let simDt = 0;
     if (this.isFallView) {
       const rate = this.fallPlaying && !this.singularity ? FALL_PLAYBACK * this.fall.r ** 1.5 : 0;
       this.playbackRate = rate;
@@ -399,8 +428,16 @@ class BhShowcaseExperiment implements ExperimentModule {
           this.fallPlaying = false;
         }
       }
+    } else if (ctx.capture) {
+      // 起点からの絶対計算（フレームごとの加算誤差を溜めない）：T = T₀ + SIM_SPEED·(t − t₀)
+      if (!this.captureBase) this.captureBase = { sim: this.simTime, tVideo: ctx.capture.timeSec - dt };
+      const next = this.captureBase.sim + SIM_SPEED * (ctx.capture.timeSec - this.captureBase.tVideo);
+      simDt = next - this.simTime;
+      this.simTime = next;
+      this.playbackRate = SIM_SPEED;
     } else {
-      this.simTime += dt * SIM_SPEED;
+      simDt = dt * SIM_SPEED;
+      this.simTime += simDt;
       this.playbackRate = SIM_SPEED;
     }
     const T = this.simTime;
@@ -505,7 +542,7 @@ class BhShowcaseExperiment implements ExperimentModule {
 
     // 観測者の固有時間：俯瞰・地表は dτ = dT / u^T（r 一定の観測者では dT = dt）、落下はサイクロイドの閉形式
     if (this.isFallView) this.properTime = this.fall.tau;
-    else this.properTime += (dt * SIM_SPEED) / main.tetrad.u[0];
+    else this.properTime += simDt / main.tetrad.u[0];
     this.obsPos = main.pos;
     this.obsTetrad = main.tetrad;
 
@@ -524,7 +561,8 @@ class BhShowcaseExperiment implements ExperimentModule {
     }
 
     // ── 共通 uniform（観測者ごとの uniform は render で applyObserver が設定する）──
-    const q = QUALITY[ctx.quality];
+    // 撮影時はリアルタイムの制限を緩めた高ステップ品質（Ultra 以上）
+    const q: RayQuality = ctx.capture ? OFFLINE_RAY_QUALITY : QUALITY[ctx.quality];
     u.uMaxSteps.value = q.maxSteps;
     u.uStepScale.value = q.stepScale;
     u.uVolumeStep.value = q.volumeStep;
@@ -620,13 +658,7 @@ class BhShowcaseExperiment implements ExperimentModule {
     const j = post.beginFrame();
     rt.uniforms.uFrame.value = post.frame;
     rt.uniforms.uEncodeLdr.value = post.encodeLdr ? 1 : 0;
-    post.exposure = BAND_EXPOSURE[this.band] * (this.diskEnabled || this.band !== 'visible' ? 1 : 2.2);
-    post.band = BAND_INDEX[this.band];
-    post.toneMapping = this.toneMapping;
-    post.bloomStrength = 0.4;
-    post.bloomThreshold = 0.9;
-    post.bloomKnee = 0.6;
-    post.vignette = 0.3;
+    this.configurePost(post);
     const W = post.sceneTarget.width;
     const H = post.sceneTarget.height;
     const jitter = rt.uniforms.uJitterNdc.value as THREE.Vector2;
@@ -646,8 +678,193 @@ class BhShowcaseExperiment implements ExperimentModule {
     post.render(ctx.renderer, this.motion);
   }
 
+  /** 露出・帯域・トーンマップ・ブルームの設定（リアルタイムと撮影で共通） */
+  private configurePost(post: HdrPostPipeline): void {
+    post.exposure = BAND_EXPOSURE[this.band] * (this.diskEnabled || this.band !== 'visible' ? 1 : 2.2);
+    post.band = BAND_INDEX[this.band];
+    post.toneMapping = this.toneMapping;
+    post.bloomStrength = 0.4;
+    post.bloomThreshold = 0.9;
+    post.bloomKnee = 0.6;
+    post.vignette = 0.3;
+  }
+
   onResize(): void {
     this.post?.resetHistory();
+  }
+
+  // ── 撮影モード（Milestone 1C, SPEC §9.2）──────────────────────────────────
+
+  beginCapture(): void {
+    this.realtimeBackup = {
+      view: this.view,
+      simTime: this.simTime,
+      properTime: this.properTime,
+      fall: this.fall,
+      hoverTau: this.hoverTau,
+      fallPlaying: this.fallPlaying,
+      singularity: this.singularity,
+      infallStart: this.infallStart,
+      splitStart: this.splitStart,
+    };
+    // 決定的な起点：座標時 T = 0（惑星の公転位相 = PLANET_PHASE0）、固有時間 0、落下は r₀ から静止解放し直す
+    this.simTime = 0;
+    this.properTime = 0;
+    this.captureBase = { sim: 0, tVideo: 0 };
+    this.restartFall();
+    this.prevFwd = null;
+    this.prevPos = null;
+  }
+
+  endCapture(): void {
+    const b = this.realtimeBackup;
+    this.realtimeBackup = null;
+    this.captureBase = null;
+    if (b) {
+      // カメラリグ（向き・距離・制限）はエンジンが撮影前の値に戻す
+      this.view = b.view;
+      this.simTime = b.simTime;
+      this.properTime = b.properTime;
+      this.fall = b.fall;
+      this.hoverTau = b.hoverTau;
+      this.fallPlaying = b.fallPlaying;
+      this.singularity = b.singularity;
+      this.infallStart = b.infallStart;
+      this.splitStart = b.splitStart;
+    }
+    this.post?.releaseOffline();
+    this.prevFwd = null;
+    this.prevPos = null;
+  }
+
+  captureCameraSnapshot(ctx: EngineContext): CameraKeyframe {
+    const rig = ctx.cameraRig;
+    const k: CameraKeyframe = {
+      timeSec: 0,
+      view: this.view,
+      distance: rig.distance,
+      yaw: rig.yaw,
+      pitch: rig.pitch,
+      target: [rig.target[0], rig.target[1], rig.target[2]],
+      position: this.view === 'overview' ? rig.position() : [this.obsPos[0], this.obsPos[1], this.obsPos[2]],
+      fovDeg: this.view === 'overview' ? OVERVIEW_FOV_DEG : rig.distance,
+    };
+    if (this.isFallView) k.startRadius = this.startRadius;
+    return k;
+  }
+
+  /**
+   * 補間済みキーフレームを適用。視点モードが変わるときだけ視点を切り替え（落下はリスタート）、落下開始半径も
+   * 変わったときだけリスタートする（カメラパスは区間内で startRadius を保持するので毎フレームは再始動しない）。
+   */
+  applyCameraKeyframe(ctx: EngineContext, f: CameraKeyframe): void {
+    if (f.view !== this.view && (VIEWS as readonly string[]).includes(f.view)) {
+      this.view = f.view;
+      if (this.isFallView) this.restartFall();
+      this.activateCamera(ctx);
+      this.captureBase = null;
+    }
+    if (this.isFallView && f.startRadius !== undefined && Number.isFinite(f.startRadius)) {
+      const r = clampStartRadius(this.view === 'split' ? 'split' : 'infall', f.startRadius);
+      if (Math.abs(r - this.startRadius) > 1e-9 * r) {
+        this.setStartRadius(r);
+        this.restartFall();
+      }
+    }
+    const rig = ctx.cameraRig;
+    if (this.view === 'overview' && f.target) rig.target = [f.target[0], f.target[1], f.target[2]];
+    rig.yaw = f.yaw;
+    const lim = Math.PI / 2 - 1e-3;
+    rig.pitch = Math.max(-lim, Math.min(lim, f.pitch));
+    rig.distance = Math.max(rig.minDistance, Math.min(rig.maxDistance, f.distance));
+  }
+
+  /**
+   * 決定的マルチサンプル HDR 蓄積（TAA 不使用, SPEC §9.1）。
+   *   サンプル s = 0..N−1：Halton(2,3) ジッタ＋決定的 uFrame でシーン（split は左右 2 観測者）を横帯ごとに sceneTarget へ描き、
+   *   帯ごとに GPU 完了待ち＋イールド（TDR 対策）→ 蓄積バッファへオンライン平均。
+   *   最後にブルーム（Ultra：5 段）＋トーンマップ＋観測波長 LUT を掛けて options.outTarget へ。
+   * 物理状態（惑星位相・落下・tBack 用の uTime・瞬きの uRealTime）は直前の step() が t = k / fps で決めたものを使う。
+   */
+  async renderOfflineFrame(ctx: EngineContext, o: OfflineRenderOptions): Promise<void> {
+    const rt = this.raytracer;
+    const post = this.post;
+    if (!rt || !post || this.observers.length === 0) throw new Error('bh-showcase: not ready for offline rendering');
+    const renderer = ctx.renderer;
+    this.skyCube?.ensureBaked(renderer, BAND_INDEX[this.band], BAND_THETA[this.band]);
+    post.setQuality('ultra');
+    post.setSize(o.width, o.height);
+    this.configurePost(post);
+    rt.uniforms.uEncodeLdr.value = post.encodeLdr ? 1 : 0;
+
+    const W = o.width;
+    const H = o.height;
+    const half = Math.floor(W / 2);
+    const regions =
+      this.view === 'split' && this.observers.length === 2
+        ? [
+            { obs: this.observers[0], x: 0, w: half },
+            { obs: this.observers[1], x: half, w: W - half },
+          ]
+        : [{ obs: this.observers[0], x: 0, w: W }];
+    const strips = stripTiles(H, OFFLINE_TILE_ROWS);
+    const jitter = rt.uniforms.uJitterNdc.value as THREE.Vector2;
+
+    post.beginOfflineFrame();
+    for (let s = 0; s < o.samplesPerFrame; s++) {
+      o.throwIfCancelled();
+      const [jx, jy] = offlineSampleJitter(s);
+      rt.uniforms.uFrame.value = offlineFrameSeed(o.seedOffset, o.frameIndex, o.samplesPerFrame, s);
+      for (const reg of regions) {
+        // ピクセル単位のジッタ → その領域の NDC（領域幅 w の NDC 1 単位 = w/2 px）
+        jitter.set((2 * jx) / reg.w, (2 * jy) / H);
+        this.applyObserver(reg.obs, reg.w / Math.max(H, 1), H);
+        for (const strip of strips) {
+          rt.renderRegion(
+            renderer,
+            post.sceneTarget,
+            { x: reg.x, y: 0, width: reg.w, height: H },
+            { x: reg.x, y: strip.y, width: reg.w, height: strip.height },
+          );
+          renderer.setRenderTarget(null);
+          await o.yieldToBrowser();
+          o.throwIfCancelled();
+        }
+      }
+      post.accumulateSample(renderer, s);
+    }
+    post.finishOfflineFrame(renderer, o.outTarget, o.frameIndex);
+  }
+
+  /** 字幕用数値オーバーレイ（座標時・固有時間・r・β・dτ/dt・BH 質量、分割時は両者の固有時間差） */
+  subtitleOverlayData(): CaptureSubtitleData {
+    const frame = this.telemetry();
+    const v = frame.values;
+    const items: CaptureSubtitleData['items'] = [];
+    const push = (key: string, value: TelemetryValue | undefined) => {
+      if (value !== undefined) items.push({ key, value });
+    };
+    if (this.isFallView) {
+      push('coordTimePg', v.coordTimePgS);
+      push('properTime', v.fallProperTimeS);
+      push('radius', v.fallRadiusRs);
+      if (v.localBeta !== undefined) push('beta', v.localBeta);
+      else push('betaRaindrop', v.localBetaRaindrop);
+      push('clockRate', v.fallClockRate);
+      if (this.view === 'split') {
+        push('hoverProperTime', v.hoverProperTimeS);
+        push('properTimeDifference', v.properTimeDifferenceS);
+      }
+    } else {
+      push('coordTime', v.coordTimeS);
+      push('properTime', v.properTimeS);
+      push('radius', v.cameraRadiusRs);
+      push('beta', v.localBeta);
+      push('clockRate', v.clockRate);
+    }
+    push('mass', v.blackHoleMassSolar);
+    const present = new Set(frame.badges.map((b) => b.badge));
+    return { items, badges: CONFIDENCE_BADGES.filter((b) => present.has(b)) };
   }
 
   telemetry(): TelemetryFrame {

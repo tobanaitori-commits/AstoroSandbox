@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CoreEngine } from '../core/engine';
 import { buildShareUrl, permalinkFromState } from '../core/permalink';
 import type { ConfidenceBadge, EngineTelemetry, QualityPreset, TelemetryValue } from '../core/types';
@@ -10,7 +10,10 @@ import {
   radiusToLogSlider,
 } from '../experiments/bh-showcase/params';
 import { LANGUAGES, useI18n, type TranslateFn } from '../i18n';
-import { formatNumber, formatValue } from './format';
+import { isCaptureActive, type CaptureController } from '../core/captureController';
+import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
+import { formatNumber, formatValue, translateTelemetryString } from './format';
+import { Panel, SubHeading, ToggleButton } from './primitives';
 import { useTelemetry } from './useTelemetry';
 
 export type ExperimentId = 'bh-showcase' | 'phase0-spike';
@@ -47,50 +50,6 @@ export function BadgeChip({ badge, t }: { badge: ConfidenceBadge; t: TranslateFn
   );
 }
 
-function Panel({
-  title,
-  children,
-  className = '',
-  action,
-}: {
-  title: string;
-  children: ReactNode;
-  className?: string;
-  action?: ReactNode;
-}) {
-  return (
-    <section
-      className={`pointer-events-auto rounded-md border border-slate-700/70 bg-slate-950/80 p-3 shadow-lg backdrop-blur-sm ${className}`}
-    >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function ToggleButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded border px-2 py-1 text-left text-xs transition-colors ${
-        active
-          ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100'
-          : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function SubHeading({ children }: { children: ReactNode }) {
-  return <h3 className="mb-1 mt-3 text-[10px] uppercase tracking-wider text-slate-500 first:mt-0">{children}</h3>;
-}
-
 function Row({ label, value, emphasize = false }: { label: string; value: string; emphasize?: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-4 text-xs">
@@ -98,20 +57,6 @@ function Row({ label, value, emphasize = false }: { label: string; value: string
       <span className={`font-mono-num ${emphasize ? 'text-cyan-200' : 'text-slate-100'}`}>{value}</span>
     </div>
   );
-}
-
-/**
- * 実験が出す文字列値のうち '@' で始まるものは i18n キー（'@key|name=value|…' で差し込み値を渡せる）。
- * 例：'@bhShowcase.undefinedInside.clock'、'@bhShowcase.blueshiftDiverged|max=1000'
- */
-function translateTelemetryString(v: string, t: TranslateFn): string {
-  const [key, ...pairs] = v.slice(1).split('|');
-  const vars: Record<string, string> = {};
-  for (const p of pairs) {
-    const i = p.indexOf('=');
-    if (i > 0) vars[p.slice(0, i)] = p.slice(i + 1);
-  }
-  return t(key, vars);
 }
 
 function experimentValueText(key: string, v: TelemetryValue, t: TranslateFn): string {
@@ -456,16 +401,21 @@ function SingularityBanner({ t }: { t: TranslateFn }) {
 
 export function Hud({
   engine,
+  capture = null,
   experimentId,
   onSelectExperiment,
 }: {
   engine: CoreEngine | null;
+  /** 撮影モード（Milestone 1C）。null なら撮影パネルを出さない */
+  capture?: CaptureController | null;
   experimentId: ExperimentId;
   onSelectExperiment: (id: ExperimentId) => void;
 }) {
   const { t, lang, setLang } = useI18n();
   const tel = useTelemetry(engine?.store ?? null);
   const [visible, setVisible] = useState(true);
+  const captureState = useCaptureState(capture);
+  const capturing = capture !== null && isCaptureActive(captureState.phase);
 
   // H キーで HUD の表示／非表示（撮影・鑑賞用）
   useEffect(() => {
@@ -494,6 +444,15 @@ export function Hud({
       {!isPhase0 && tel.experiment.state?.singularity === true && <SingularityBanner t={t} />}
     </>
   );
+
+  // 書き出し中（HUD 非表示設定）：HUD を隠し、進捗とキャンセルだけを出す（書き出す映像はオフライン描画なので HUD は映らない）
+  if (capturing && capture && (captureState.settings.hideHud || !visible)) {
+    return (
+      <div className="pointer-events-none absolute inset-0">
+        <CaptureOverlay controller={capture} state={captureState} t={t} />
+      </div>
+    );
+  }
 
   if (!visible) {
     return (
@@ -569,6 +528,8 @@ export function Hud({
             </div>
             <ShareButton tel={tel} experimentId={activeId as ExperimentId} t={t} />
           </Panel>
+
+          {capture && <CapturePanel controller={capture} tel={tel} t={t} />}
         </div>
 
         {/* 左下：信頼度バッジ */}
