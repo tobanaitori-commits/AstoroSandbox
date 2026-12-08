@@ -65,8 +65,9 @@
 
 ## 3. Phase 3 以降のロードマップ（SPEC §11）
 
-- [ ] **Phase 3 事前 ADR**：大規模 GPU パーティクル・N 体・TDE に向けて WebGPU へ移行するか判断
-- [ ] **Phase 3：彗星看板シーンと多体系**（地球、彗星尾・SL9・チェリャビンスク・適応/シンプレクティック N 体＋1PN/2.5PN・TDE）
+- [x] **Phase 3 事前 ADR**：[`adr/0008-webgl2-vs-webgpu-for-phase3.md`](./adr/0008-webgl2-vs-webgpu-for-phase3.md)（Phase 3 は WebGL2 継続＋CPU `float64`＋`InstancedMesh` を採択、WebGPU compute は v2 以降へ延期）
+- [ ] **Phase 3 — Milestone 3A：地球軌道描画・彗星看板シーン・SL9 潮汐分裂・チェリャビンスク大気突入**（地球・イオン/ダスト尾・地表見上げ視点・SL9・チェリャビンスク＋自動時間スケール切替）
+- [ ] **Phase 3 — Milestone 3B：多体系 N 体（1PN/2.5PN・重力波チャープ音）・複数 BH レンズ・TDE**（適応 DP / 4 次吉田分離・水星近日点・重力波チャープ音・TDE）
 - [ ] **Phase 4：超新星と恒星進化**（SN 1987A、Ia 型、Core 共通の遅延時刻描画、MIST 進化トラック＋HR 図）
 - [ ] **Phase 5：理論ラボ**（通過可能ワームホール、ワームホール・タイムマシン）
 
