@@ -1,0 +1,63 @@
+# AstroSandbox ToDo・残課題リスト
+
+ユーザー・Antigravity・Claude Code で共有する進捗および残課題の一元管理リストです。
+仕様の正本は [`SPEC.md`](../SPEC.md)（v3.1）であり、ここにない優先度低下候補は [`docs/backlog.md`](./backlog.md) を参照してください。
+
+---
+
+## 1. 完了済みマイルストーン
+
+- [x] **Phase 0：技術スパイク**（条件付き完了：実機 p95 計測待ち）
+  - 合成方式 A / B / C 比較と **方式 B 採択**（[`adr/0001-compositing.md`](./adr/0001-compositing.md)）
+  - Floating Origin（`float64`＋カメラ相対 `float32`）＋対数深度バッファ検証（12 km 中性子星と 10 AU 先の 1,000 R☉ 赤色超巨星）
+  - `requestAnimationFrame` と React HUD（10〜15Hz 間引き）分離
+- [x] **Phase 1 — Milestone 1A：シネマティック描画基盤＋PG 座標 BH＋降着円盤＋惑星地表視点**
+  - HDR（`RGBA16F`）＋ TAA（Halton ジッタ＋YCoCg クランプ）＋ 5 段多重ブルーム ＋ トーンマッピング切替（映像 ACES / 科学 Khronos PBR Neutral）＋ 観測波長 LUT（[`adr/0002-pg-raytracer-and-hdr-pipeline.md`](./adr/0002-pg-raytracer-and-hdr-pipeline.md)）
+  - Painlevé–Gullstrand 座標レイトレーサー（放射時刻 `T_emit` 参照、観測者 4 元速度）、Page & Thorne (1974) 閉形式のボリューム降着円盤、事前ベイク HDR 天の川キューブマップ
+  - 基準プリセット（`10⁸ M☉`, 円盤 `3〜8.5 R_s`, 惑星 `r = 10 R_s`, 傾斜 `10°`）＋ 一人称「惑星の地表から見上げる」視点
+  - 5 種信頼度バッジ（`[ILLUSTRATIVE]` 追加）、`WebGL` コンテキスト喪失復帰、GitHub Actions CI（[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)）
+- [x] **Phase 1 — Milestone 1B：地平面貫通・自由落下と内部・画面分割比較・動的解像度・URL 共有**
+  - 非規格化 `(E_∞, q)` PG 測地線による地平面通過〜内部描画、特異点手前 `r = 0.12 R_s` 停止、静止解放落下（サイクロイド）テトラッド（[`adr/0004-horizon-interior-split-view-dynamic-resolution.md`](./adr/0004-horizon-interior-split-view-dynamic-resolution.md)）
+  - ホバリング vs 自由落下 画面分割比較、`r ≤ 1` 雨滴系自動切替、青方偏移クランプ（`> 1000x`）
+  - 動的解像度（目標 `33.3 ms`, 下限 `0.40x`）、JSON プリセット 3 種、URL パーマリンク共有
+  - 地表視点の大気シンチレーション（Kasten & Young エアマス・Young 1967 指数則に基づく星の瞬き、`scintillation.ts`）
+  - 単体テスト **9 ファイル・141 テスト全 PASS**
+
+---
+
+## 2. 進行中 / 次の実装タスク
+
+- [ ] **Phase 1 — Milestone 1C：撮影モード（決定的オフライン描画＋1080p MP4 書き出し）** *(午前 2:42 JST 自動起動予定)*
+  - [ ] `TimeController` 2 段構成 `(epoch, offset)`（`10⁹` 年スケールでも ms 分解能維持）＋ 決定的時刻 `t = k / fps`・固定シード
+  - [ ] `CameraPath` キーフレーム記録・再生・Catmull-Rom 補間・最短角 `yaw` ラップ
+  - [ ] オフライン HDR マルチサンプル蓄積（TAA 無効化、Windows GPU TDR 防止のイールド制御）
+  - [ ] WebCodecs `VideoEncoder` ＋ `mp4-muxer`（MIT）による **1080p（16:9 / 9:16）MP4 書き出し** ＋ 字幕用数値オーバーレイ
+  - [ ] [`adr/0005-mp4-muxer-and-offline-capture.md`](./adr/0005-mp4-muxer-and-offline-capture.md) 作成、[`lessons/bh-showcase.md`](./lessons/bh-showcase.md) 追記
+  - ※ 1C 完了後から `SPEC §15 ルール 7`（実験完成時の短尺 MP4 書き出し確認）を適用
+
+---
+
+## 3. Phase 2 以降のロードマップ（SPEC §11）
+
+- [ ] **Phase 2 事前 ADR**：単位系を `M = 1`（`R_s = 2`）および無次元スピン表記 `χ` へ移行するか判断（[`SPEC.md` §7](../SPEC.md#7-単位系スケール数値精度)）
+- [ ] **Phase 2：恒星看板シーンとカー時空**
+  - カー時空レイトレーサー（スピン、フレームドラッギング、円盤・ジェット歳差、Blandford–Znajek 準拠の相対論的ジェット演出、極端な時間遅延、§10.2 テスト）
+  - 太陽（恒星）シーン：粒状斑・黒体色・コロナ・光球視点（プロミネンス、スピキュール、波長切替）・内部可視化（標準太陽モデル・光子ランダムウォーク）
+  - 中性子星（表面レンズ＋パルサー音）・白色矮星・褐色矮星・ガス惑星
+- [ ] **Phase 3 事前 ADR**：大規模 GPU パーティクル・N 体・TDE に向けて WebGPU へ移行するか判断
+- [ ] **Phase 3：彗星看板シーンと多体系**（地球、彗星尾・SL9・チェリャビンスク・適応/シンプレクティック N 体＋1PN/2.5PN・TDE）
+- [ ] **Phase 4：超新星と恒星進化**（SN 1987A、Ia 型、Core 共通の遅延時刻描画、MIST 進化トラック＋HR 図）
+- [ ] **Phase 5：理論ラボ**（通過可能ワームホール、ワームホール・タイムマシン）
+
+---
+
+## 4. 未完了の横断的残課題・負債リスト
+
+| 優先度 | 項目 | 詳細・参照 | 状態 |
+|---|---|---|---|
+| **高** | **実機ネイティブブラウザでの p95 フレーム時間計測** | これまで内蔵 WebView 上の仮想描画でのみ計測済み。開発者の実機（単体 GPU / 統合 GPU）で Phase 0 方式 B（60fps 目標）および Phase 1A/1B（統合 GPU Low `p95 ≤ 33.3 ms`）を実測し、[`adr/0001`](./adr/0001-compositing.md) §6.2 と [`adr/0004`](./adr/0004-horizon-interior-split-view-dynamic-resolution.md) §6 に記入する。 | 未計測（ユーザー実機確認待ち） |
+| **中** | **Hipparcos 星表カタログ＋DNGR ray differential 導入** | [`adr/0003-star-catalog-and-ray-differential.md`](./adr/0003-star-catalog-and-ray-differential.md) に基づき 1C 以降で導入。`[OBSERVED]` 星表・ESA クレジット表記・空間索引の実装が必要。 | 1C 以降へ延期中 |
+| **中** | **バンドルチャンクの 500 kB 警告解消** | `vite build` でメインバンドル `index.js`（Three.js 等を含む）が `~771 kB` となり Vite が警告を出している。`vite.config.ts` の `manualChunks` で `three` / `react` を分割する（後続で整理可）。 | 未着手（動作支障なし） |
+| **中** | **参照画像比較手順（`docs/verification.md`）と Playwright 画像回帰テスト** | `SPEC §10.6`：EHT / James et al. (2015) / NASA SVS 等との目視比較手順の文書化、および Phase 1B 以降の画像回帰テスト整備。 | 未着手 |
+| **低** | **`mp4-muxer` → `mediabunny` 移行の将来再評価** | `npm install mp4-muxer` 時に非推奨通知（`superseded by Mediabunny`）あり。1C では MIT ライセンス・軽量性の面で `mp4-muxer` を使う方針だが、将来音声（Web Audio ソニフィケーション）も MP4 へ混載したくなった際に再評価する。 | 1C ADR で記録予定 |
+| **低** | **公開前ライセンス・名称・アクセシビリティ総点検** | `SPEC §16`：`LICENSE` ファイル配置（MIT 等）、使用データのクレジット、`AstroSandbox` 名称・パッケージ重複確認、WCAG 2.3.1 点滅配慮／`prefers-reduced-motion` の最終点検。 | 公開前チェック |
