@@ -1,6 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CoreEngine } from '../core/engine';
+import { buildShareUrl, permalinkFromState } from '../core/permalink';
 import type { ConfidenceBadge, EngineTelemetry, QualityPreset, TelemetryValue } from '../core/types';
+import {
+  BH_PRESETS,
+  INFALL_START_RANGE,
+  SPLIT_START_RANGE,
+  logSliderToRadius,
+  radiusToLogSlider,
+} from '../experiments/bh-showcase/params';
 import { LANGUAGES, useI18n, type TranslateFn } from '../i18n';
 import { formatNumber, formatValue } from './format';
 import { useTelemetry } from './useTelemetry';
@@ -15,7 +23,9 @@ const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
 const SPIKE_MODES = ['A', 'B', 'C', 'scale'] as const;
 const QUALITIES: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
 const PRESETS = ['nearNeutronStar', 'intermediate', 'nearSupergiant'] as const;
-const BH_VIEWS = ['overview', 'surface'] as const;
+const BH_VIEWS = ['overview', 'surface', 'infall', 'split'] as const;
+/** 対数スライダーの分解能 */
+const SLIDER_STEPS = 1000;
 const BH_MASSES = ['stellar', 'sgrA', 'supermassive'] as const;
 const BH_BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -90,8 +100,23 @@ function Row({ label, value, emphasize = false }: { label: string; value: string
   );
 }
 
+/**
+ * 実験が出す文字列値のうち '@' で始まるものは i18n キー（'@key|name=value|…' で差し込み値を渡せる）。
+ * 例：'@bhShowcase.undefinedInside.clock'、'@bhShowcase.blueshiftDiverged|max=1000'
+ */
+function translateTelemetryString(v: string, t: TranslateFn): string {
+  const [key, ...pairs] = v.slice(1).split('|');
+  const vars: Record<string, string> = {};
+  for (const p of pairs) {
+    const i = p.indexOf('=');
+    if (i > 0) vars[p.slice(0, i)] = p.slice(i + 1);
+  }
+  return t(key, vars);
+}
+
 function experimentValueText(key: string, v: TelemetryValue, t: TranslateFn): string {
   if (typeof v === 'string') {
+    if (v.startsWith('@')) return translateTelemetryString(v, t);
     if (key === 'spikeMode') return t(`modes.${v}`);
     if (key === 'displayMode') return t(`scaleDisplay.${v}`);
     if (key === 'cameraPreset') return t(`presets.${v}`);
@@ -100,7 +125,16 @@ function experimentValueText(key: string, v: TelemetryValue, t: TranslateFn): st
   return formatValue(v);
 }
 
-const EMPHASIZED_KEYS = new Set(['clockRate', 'localBeta', 'gForward']);
+const EMPHASIZED_KEYS = new Set([
+  'clockRate',
+  'localBeta',
+  'localBetaRaindrop',
+  'gForward',
+  'fallRadiusRs',
+  'fallProperTimeS',
+  'hoverProperTimeS',
+  'properTimeDifferenceS',
+]);
 
 function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   const entries = Object.entries(tel.experiment.values).filter(([k]) => k !== 'spikeMode');
@@ -195,16 +229,82 @@ function Phase0Controls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn
 }
 
 /** Phase 1 ブラックホール実験の操作パネル（状態は実験の telemetry().state から読む） */
+/** 落下・分割の操作（再生／一時停止／リスタート、開始半径の対数スライダー） */
+function FallControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+  const s = tel.experiment.state ?? {};
+  const range = s.view === 'split' ? SPLIT_START_RANGE : INFALL_START_RANGE;
+  const r0 = typeof s.startRadius === 'number' ? s.startRadius : range.default;
+  const playing = s.fallPlaying === true;
+  const singularity = s.singularity === true;
+  // ドラッグ中はローカルの値を表示（エンジンの状態は 10〜15Hz でしか届かないため）
+  const [dragValue, setDragValue] = useState<number | null>(null);
+  const shown = dragValue ?? r0;
+  return (
+    <>
+      <SubHeading>{t('hud.fallControls')}</SubHeading>
+      <div className="flex flex-wrap gap-1">
+        <ToggleButton active={playing} onClick={() => send('fallPlay', !playing)}>
+          {t(playing ? 'hud.pause' : 'hud.play')}
+        </ToggleButton>
+        <ToggleButton active={false} onClick={() => send('fallRestart')}>
+          {t('hud.restart')}
+        </ToggleButton>
+      </div>
+      {singularity && <p className="mt-1 text-[11px] leading-snug text-amber-300">{t('bhShowcase.singularityShort')}</p>}
+      <label className="mt-2 block text-[11px] text-slate-400">
+        <span className="flex justify-between gap-2">
+          <span>{t('hud.startRadius')}</span>
+          <span className="font-mono-num text-slate-100">{t('hud.startRadiusValue', { value: shown.toFixed(3) })}</span>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={SLIDER_STEPS}
+          step={1}
+          value={Math.round(radiusToLogSlider(range, shown) * SLIDER_STEPS)}
+          aria-label={t('hud.startRadius')}
+          className="mt-1 w-full accent-cyan-400"
+          onChange={(e) => {
+            const r = logSliderToRadius(range, Number(e.target.value) / SLIDER_STEPS);
+            setDragValue(r);
+            send('startRadius', r);
+          }}
+          onPointerUp={() => setDragValue(null)}
+          onKeyUp={() => setDragValue(null)}
+          onBlur={() => setDragValue(null)}
+        />
+        <span className="flex justify-between font-mono-num text-[10px] text-slate-500">
+          <span>{range.min}</span>
+          <span>{range.max}</span>
+        </span>
+      </label>
+    </>
+  );
+}
+
 function BhShowcaseControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
-  const view = s.view === 'surface' ? 'surface' : 'overview';
+  const view = (BH_VIEWS as readonly string[]).includes(s.view as string) ? (s.view as (typeof BH_VIEWS)[number]) : 'overview';
   const band = typeof s.band === 'string' ? s.band : 'visible';
   const disk = s.disk !== false;
   const grid = s.showGrid === true;
   const toneMapping = s.toneMapping === 'scientific' ? 'scientific' : 'cinematic';
+  const preset = typeof s.preset === 'string' ? s.preset : '';
+  const presetEntry = BH_PRESETS.find((p) => p.id === preset);
+  const fallView = view === 'infall' || view === 'split';
   return (
     <Panel title={t('experiments.bhShowcase.title')}>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.bhShowcase.units')}</p>
+      <SubHeading>{t('hud.presets')}</SubHeading>
+      <div className="flex flex-col gap-1">
+        {BH_PRESETS.map((p) => (
+          <ToggleButton key={p.id} active={preset === p.id} onClick={() => send('preset', p.id)}>
+            {t(p.titleKey)}
+          </ToggleButton>
+        ))}
+      </div>
+      {presetEntry && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(presetEntry.descKey)}</p>}
+
       <SubHeading>{t('hud.view')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BH_VIEWS.map((v) => (
@@ -215,6 +315,8 @@ function BhShowcaseControls({ tel, t, send }: { tel: EngineTelemetry; t: Transla
       </div>
       <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`bhShowcase.viewDesc.${view}`)}</p>
 
+      {fallView && <FallControls tel={tel} t={t} send={send} />}
+
       <SubHeading>{t('hud.blackHoleMass')}</SubHeading>
       <div className="flex flex-col gap-1">
         {BH_MASSES.map((m) => (
@@ -223,6 +325,7 @@ function BhShowcaseControls({ tel, t, send }: { tel: EngineTelemetry; t: Transla
           </ToggleButton>
         ))}
       </div>
+      {fallView && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('bhShowcase.massHintFall')}</p>}
 
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -258,6 +361,99 @@ function BhShowcaseControls({ tel, t, send }: { tel: EngineTelemetry; t: Transla
   );
 }
 
+/** 現在の実験状態から共有 URL（パーマリンク）を作ってクリップボードへコピー（コピー完了のフィードバック付き） */
+function ShareButton({ tel, experimentId, t }: { tel: EngineTelemetry; experimentId: ExperimentId; t: TranslateFn }) {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [url, setUrl] = useState('');
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const copy = () => {
+    const shareUrl = buildShareUrl(
+      `${window.location.origin}${window.location.pathname}`,
+      permalinkFromState(experimentId, tel.experiment.state ?? {}),
+    );
+    setUrl(shareUrl);
+    const done = (s: 'copied' | 'failed') => {
+      setStatus(s);
+      window.clearTimeout(timer.current);
+      if (s === 'copied') timer.current = window.setTimeout(() => setStatus('idle'), 2000);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(
+        () => done('copied'),
+        () => done('failed'),
+      );
+    } else {
+      done('failed');
+    }
+  };
+  return (
+    <div className="mt-2">
+      <ToggleButton active={status === 'copied'} onClick={copy}>
+        {t(status === 'copied' ? 'hud.shareCopied' : 'hud.shareUrl')}
+      </ToggleButton>
+      <span role="status" className="sr-only">
+        {status === 'copied' ? t('hud.shareCopied') : ''}
+      </span>
+      {status === 'failed' && (
+        <div className="mt-1 text-[11px] leading-snug text-amber-300">
+          <p>{t('hud.shareFailed')}</p>
+          <input
+            readOnly
+            value={url}
+            aria-label={t('hud.shareUrl')}
+            onFocus={(e) => e.currentTarget.select()}
+            className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono-num text-[10px] text-slate-200"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function num(v: TelemetryValue | undefined): string {
+  return typeof v === 'number' ? formatNumber(v) : typeof v === 'string' ? v : '—';
+}
+
+/** 画面分割：中央の仕切り線と、画面上部の左右ラベル（ホバリング vs 自由落下の比較値） */
+function SplitOverlay({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
+  const v = tel.experiment.values;
+  const text = (x: TelemetryValue | undefined) => (typeof x === 'string' && x.startsWith('@') ? translateTelemetryString(x, t) : num(x));
+  const inside = tel.experiment.state?.insideHorizon === true;
+  const beta = v.localBetaRaindrop ?? v.localBeta;
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-200/60 shadow-[0_0_6px_rgba(0,0,0,0.9)]" />
+      <div className="absolute right-1/2 top-3 mr-3 max-w-[18rem] rounded border border-sky-400/50 bg-slate-950/75 px-2 py-1 text-right text-[11px] leading-snug text-slate-200">
+        <div className="font-semibold text-sky-200">{t('bhShowcase.split.leftTitle')}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.radius', { r: num(v.hoverRadiusRs) })}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.tau', { tau: num(v.hoverProperTimeS) })}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.blueshift', { g: text(v.hoverBlueshift) })}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.accel', { a: num(v.hoverAccelG) })}</div>
+      </div>
+      <div className="absolute left-1/2 top-3 ml-3 max-w-[18rem] rounded border border-amber-400/50 bg-slate-950/75 px-2 py-1 text-[11px] leading-snug text-slate-200">
+        <div className="font-semibold text-amber-200">{t('bhShowcase.split.rightTitle')}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.radius', { r: num(v.fallRadiusRs) })}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.tau', { tau: num(v.fallProperTimeS) })}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.beta', { beta: num(beta), frame: text(v.betaReference) })}</div>
+        {inside && <div className="text-amber-300">{t('bhShowcase.split.inside')}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** 特異点の手前で自動停止したときのバナー（SPEC §3） */
+function SingularityBanner({ t }: { t: TranslateFn }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-1/3 flex justify-center px-4">
+      <div role="alert" className="max-w-lg rounded-md border border-amber-400/70 bg-slate-950/90 px-4 py-3 text-center shadow-lg">
+        <p className="text-sm font-semibold text-amber-200">{t('bhShowcase.singularityTitle')}</p>
+        <p className="mt-1 text-xs leading-snug text-slate-300">{t('bhShowcase.singularityBody')}</p>
+      </div>
+    </div>
+  );
+}
+
 export function Hud({
   engine,
   experimentId,
@@ -289,11 +485,20 @@ export function Hud({
   const values = tel.experiment.values;
   const scaleMode = isPhase0 && values.spikeMode === 'scale';
   const display = values.displayMode === 'exaggerated' ? 'exaggerated' : 'real';
-  const surface = tel.experiment.state?.view === 'surface';
+  const bhView = isPhase0 ? null : tel.experiment.state?.view;
+  // 地表・落下・分割はいずれも「ドラッグ：視線、ホイール：視野角」
+  const surface = bhView === 'surface' || bhView === 'infall' || bhView === 'split';
+  const overlays = (
+    <>
+      {bhView === 'split' && <SplitOverlay tel={tel} t={t} />}
+      {!isPhase0 && tel.experiment.state?.singularity === true && <SingularityBanner t={t} />}
+    </>
+  );
 
   if (!visible) {
     return (
       <div className="pointer-events-none absolute inset-0 p-3">
+        {overlays}
         <button
           type="button"
           onClick={() => setVisible(true)}
@@ -307,6 +512,7 @@ export function Hud({
 
   return (
     <div className="pointer-events-none absolute inset-0 flex justify-between gap-3 p-3 text-slate-200">
+      {overlays}
       {/* 左列：操作パネル（スクロール可）＋ 信頼度バッジ（重なり防止） */}
       <div className="pointer-events-none flex h-full max-w-[24rem] flex-col justify-between gap-3 overflow-hidden">
         <div className="pointer-events-none flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
@@ -352,6 +558,16 @@ export function Hud({
                 {t('hud.resetCamera')}
               </ToggleButton>
             </div>
+            <div className="mt-2">
+              <ToggleButton
+                active={tel.dynamicResolution}
+                onClick={() => engine?.dispatch({ type: 'setDynamicResolution', enabled: !tel.dynamicResolution })}
+              >
+                {`${t('hud.dynamicResolution')}: ${t(tel.dynamicResolution ? 'hud.enabled' : 'hud.disabled')}`}
+              </ToggleButton>
+              <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('hud.dynamicResolutionDesc')}</p>
+            </div>
+            <ShareButton tel={tel} experimentId={activeId as ExperimentId} t={t} />
           </Panel>
         </div>
 

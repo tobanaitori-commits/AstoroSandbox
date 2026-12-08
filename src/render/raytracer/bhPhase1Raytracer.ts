@@ -10,14 +10,16 @@ import { GLSL_SKYFIELD } from './skyfield';
  * 座標系：PG デカルト (T, x, y, z)、BH 中心が原点、単位 R_s = 1, c = 1。
  *   ds² = −dT² + |dx − v dT|²,  v = −r^{−3/2} x（Hamilton & Lisle, Am. J. Phys. 76, 519 (2008)）
  * 光線：ハミルトン方程式 H = ½ g^μν p_μ p_ν = 0 を逆向きに RK4 積分（式の導出と CPU 参照実装は
- *   src/physics/pgGeodesic.ts、テストは tests/schwarzschildPhysics.test.ts）。
- *     dx/dλ = q − v(1 + v·q),  dq/dλ = −(1 + v·q) r^{−3/2} [q − 1.5 (x·q) x / r²],  dT/dλ = −(1 + v·q)
- *   地平面 r = 1 で正則なので、Milestone 1B（地平面の内側の観測者）でもこの積分器をそのまま使える。
+ *   src/physics/pgGeodesic.ts、テストは tests/schwarzschildPhysics.test.ts）。Milestone 1B から非規格化 (E_∞, q) 形式：
+ *     a = E_∞ + v·q,  dx/dλ = q − a v,  dq/dλ = −a r^{−3/2} [q − 1.5 (x·q) x / r²],  dT/dλ = −a
+ *   q = −k_spatial（E_∞ で割らない）。E_∞ = 1 で 1A の式と同一、地平面内側の E_∞ ≤ 0 の方向でもゼロ除算がない。
+ *   地平面 r = 1 で正則なので、地平面の内側の観測者（自由落下）も同じ積分器で描く（uInsideMode で捕獲判定を切替）。
  *   r_obs > 1 ではシュワルツシルト座標の測地線と同じ光線経路になる（座標変換は T の再定義のみ）。
  * 観測者：CPU（src/physics/schwarzschild.ts）で作ったテトラッド（u, e_x, e_y, e_z）を uniform で受け取り、
  *   観測者系の方向 d から k = u − d^i e_i（E_obs = 1）を作る → 光行差・ドップラー・重力シフトがすべて厳密に入る。
- *   E_∞ = −k_T、g_obs = 1/E_∞（無限遠の静止光源に対する周波数比）。
- * 放射体との周波数比：g = (k·u_obs)/(k·u_emit) = g_obs / (u_e^T (1 + Ω q·(n × x)))（円運動の放射体）。
+ *   E_∞ = −k_T、g_obs = 1/E_∞（無限遠の静止光源に対する周波数比）。E_∞ ≤ 0 の光線は無限遠から来ないので暗黒。
+ * 放射体との周波数比：g = (k·u_obs)/(k·u_emit) = 1 / (u_e^T (E_∞ + Ω q·(n × x)))（円運動の放射体）。
+ * 画面分割（1B）：renderViewport で sceneTarget の左右半分に別の観測者を描き、ポストプロセス（TAA・ブルーム）は 1 回だけ通す。
  * 光の到達時間：dT/dλ を積分し、円盤の乱流パターン・惑星の位置を遅延時刻 T_now − ΔT で評価する。
  *
  * 円盤の温度の動径分布：Page & Thorne (1974) のシュワルツシルト閉形式 T ∝ F_PT(r)^{1/4}（p1PageThorneFlux、CPU 版と同一式）。
@@ -111,15 +113,20 @@ uniform vec3 uBhDirLocal;
 uniform vec3 uAtmoTau;
 uniform vec3 uDiskLightAtmo;
 
+// 観測者が地平面の内側・近傍にいるとき 1（Milestone 1B）。捕獲判定を r < 0.08 ＋ |q| の発散に切り替える。
+uniform float uInsideMode;
+
 const int MAX_STEPS_CAP = 800;
 
-// PG ハミルトン方程式の右辺（src/physics/pgGeodesic.ts pgRayDerivatives と同一）
-void pgDeriv(vec3 x, vec3 q, out vec3 dx, out vec3 dq, out float a) {
+// PG ハミルトン方程式の右辺：非規格化 (E_∞, q) 形式（src/physics/pgGeodesic.ts pgRayDerivatives と同一）
+//   a = E_∞ + v·q,  dx = q − a v,  dq = −a r^{−3/2} (q − 1.5 (x·q) x / r²)
+// E_∞ = 1 で 1A の規格化形式と同一。E_∞ ≤ 0（地平面内側の一部の方向）でもゼロ除算がない。
+void pgDeriv(vec3 x, vec3 q, float eInf, out vec3 dx, out vec3 dq, out float a) {
   float r2 = dot(x, x);
   float r = sqrt(r2);
   float rm32 = 1.0 / (r * sqrt(r));
   vec3 v = -rm32 * x;
-  a = 1.0 + dot(v, q);
+  a = eInf + dot(v, q);
   dx = q - v * a;
   dq = -a * rm32 * (q - (1.5 * dot(x, q) / r2) * x);
 }
@@ -160,7 +167,7 @@ float diskTurbulence(float lr, float phiC, float yh, float seed) {
   return p1Fbm(p, uFbmOctaves);
 }
 
-void diskSample(vec3 ps, vec3 q, float tRet, float L, float gObs, inout vec3 col, inout float trans) {
+void diskSample(vec3 ps, vec3 q, float tRet, float L, float eInf, inout vec3 col, inout float trans) {
   float r = length(ps);
   float H = diskHalfThickness(r);
   float y = ps.y;
@@ -195,10 +202,11 @@ void diskSample(vec3 ps, vec3 q, float tRet, float L, float gObs, inout vec3 col
   // 乱流による ±の揺らぎ（0.82 + 0.3c + 0.25hot）は演出 [ILLUSTRATIVE]。
   float tShape = pow(p1PageThorneFlux(r) / uDiskFluxPeak, 0.25) * (0.82 + 0.3 * c + 0.25 * hot);
 
-  // 周波数比 g = g_obs / (u^T (1 + Ω q·(ŷ × x)))、u^T = 1/√(1 − 1.5/r)
+  // 周波数比 g = E_obs / E_emit = 1 / (−k·u_e) = 1 / (u^T (E_∞ + Ω q·(ŷ × x)))、u^T = 1/√(1 − 1.5/r)
+  // （非規格化 q なので E_∞ で割らない。E_∞ = 1 では 1A の g_obs / (u^T(1 + …)) と同一）
   float ut = 1.0 / sqrt(max(1.0 - 1.5 / rr, 1e-3));
-  float eEmit = ut * (1.0 + Om * dot(q, vec3(ps.z, 0.0, -ps.x)));
-  float g = gObs / max(eEmit, 1e-3);
+  float eEmit = ut * (eInf + Om * dot(q, vec3(ps.z, 0.0, -ps.x)));
+  float g = 1.0 / max(eEmit, 1e-6);
 
   if (uBand == 0) {
     // 観測系の源関数 = 黒体 B_ν(ν; gT)（I_ν/ν³ 不変量による厳密な変換）
@@ -219,7 +227,7 @@ void diskSample(vec3 ps, vec3 q, float tRet, float L, float gObs, inout vec3 col
 }
 
 // ───────── 惑星（俯瞰モード） ─────────
-vec3 planetShade(vec3 hit, vec3 c, vec3 rayDir, vec3 q, float gObs, float tRet) {
+vec3 planetShade(vec3 hit, vec3 c, vec3 rayDir, vec3 q, float eInf, float tRet) {
   vec3 n = normalize(hit - c);
   vec3 rp = normalize(c);
   vec3 tp = cross(uPlanetN, rp);
@@ -252,7 +260,7 @@ vec3 planetShade(vec3 hit, vec3 c, vec3 rayDir, vec3 q, float gObs, float tRet) 
   // 惑星表面の運動による周波数比（剛体的に BH まわりを Ω_p で回転）。反射光の明るさを g³ で補正 [APPROXIMATION]
   float R = max(length(c), 1.6);
   float ut = 1.0 / sqrt(max(1.0 - 1.5 / R, 1e-3));
-  float g = gObs / max(ut * (1.0 + uPlanetOmega * dot(q, cross(uPlanetN, hit))), 1e-3);
+  float g = 1.0 / max(ut * (eInf + uPlanetOmega * dot(q, cross(uPlanetN, hit))), 1e-6);
   return colr * g * g * g;
 }
 
@@ -307,7 +315,7 @@ void main() {
     isGround = elevA < sky;
   }
 
-  // 光子の 4 元運動量 k = u − d^i e_i（E_obs = 1）→ 添字を下げて E_∞ で規格化
+  // 光子の 4 元運動量 k = u − d^i e_i（E_obs = 1）→ 添字を下げる。地平面内側では E_∞ ≤ 0 があり得るので割らない（1B）。
   vec4 k = uObsU - d.x * uObsEx - d.y * uObsEy - d.z * uObsEz;
   vec3 x = uObsPos;
   float r0 = length(x);
@@ -315,8 +323,10 @@ void main() {
   float kTlow = (-1.0 + dot(v0, v0)) * k.x - dot(v0, k.yzw);
   vec3 kSlow = -v0 * k.x + k.yzw;
   float eInf = -kTlow;
-  vec3 q = -kSlow / max(eInf, 1e-6);
+  vec3 q = -kSlow;
+  // 無限遠の静止光源（星）に対する周波数比。E_∞ ≤ 0 の光線は無限遠から来ない（steps = 0 → 暗黒）。
   float gObs = 1.0 / max(eInf, 1e-6);
+  float qBlowup = 625.0 * max(eInf * eInf, 1.0);
 
   vec3 col = vec3(0.0);
   float trans = 1.0;
@@ -328,12 +338,25 @@ void main() {
   for (int i = 0; i < MAX_STEPS_CAP; i++) {
     if (i >= steps) break;
     float r = length(x);
-    if (r < 1.03 || dot(q, q) > 625.0) { fate = 1; break; }
+    if (uInsideMode < 0.5) {
+      // 外部の観測者：1A の高速判定（地平面の手前 r < 1.03、または |q| の発散 = 過去地平面への漸近）
+      if (r < 1.03 || dot(q, q) > qBlowup) { fate = 1; break; }
+    } else {
+      // 内部・地平面通過中の観測者：r = 1 で止めずに積分（PG は r = 1 で正則）。逆追跡の光線は内部で必ず r が増えるので
+      // r < 0.08 は数値的な保険。暗黒になるのは過去地平面へ漸近する光線（|q| の発散）だけ。
+      if (r < 0.08 || dot(q, q) > qBlowup) { fate = 1; break; }
+    }
     vec3 k1x; vec3 k1q; float a1;
-    pgDeriv(x, q, k1x, k1q, a1);
+    pgDeriv(x, q, eInf, k1x, k1q, a1);
     if (r > uEscapeRadius && dot(x, k1x) > 0.0) { fate = 2; break; }
 
-    float horizonDist = r < 2.2 ? min(max(r - 1.0, 0.008) * 0.4, max(r - 0.6, 0.15)) : max(r - 0.6, 0.15);
+    float horizonDist;
+    if (uInsideMode < 0.5) {
+      horizonDist = r < 2.2 ? min(max(r - 1.0, 0.008) * 0.4, max(r - 0.6, 0.15)) : max(r - 0.6, 0.15);
+    } else {
+      // 地平面通過から内部まで滑らかな刻み（r = 1 で縮めない）
+      horizonDist = r < 1.5 ? max(r * 0.14, 0.008) : max(r - 0.6, 0.15);
+    }
     float stepLen = uStepScale * horizonDist * (1.0 + 0.012 * r);
     if (r > uDiskOuter + 2.5) {
       stepLen *= 1.0 + 0.05 * (r - (uDiskOuter + 2.5));
@@ -360,18 +383,18 @@ void main() {
     if (r <= 12.0) {
       // 強重力場（光子球・ISCO・地平面近傍）は RK4 で厳密に追う
       vec3 k2x; vec3 k2q; float a2;
-      pgDeriv(x + 0.5 * h * k1x, q + 0.5 * h * k1q, k2x, k2q, a2);
+      pgDeriv(x + 0.5 * h * k1x, q + 0.5 * h * k1q, eInf, k2x, k2q, a2);
       vec3 k3x; vec3 k3q; float a3;
-      pgDeriv(x + 0.5 * h * k2x, q + 0.5 * h * k2q, k3x, k3q, a3);
+      pgDeriv(x + 0.5 * h * k2x, q + 0.5 * h * k2q, eInf, k3x, k3q, a3);
       vec3 k4x; vec3 k4q; float a4;
-      pgDeriv(x + h * k3x, q + h * k3q, k4x, k4q, a4);
+      pgDeriv(x + h * k3x, q + h * k3q, eInf, k4x, k4q, a4);
       xn = x + h / 6.0 * (k1x + 2.0 * k2x + 2.0 * k3x + k4x);
       qn = q + h / 6.0 * (k1q + 2.0 * k2q + 2.0 * k3q + k4q);
       dT = h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     } else {
       // 遠方領域は RK2（中点法）で計算量を半減
       vec3 k2x; vec3 k2q; float a2;
-      pgDeriv(x + 0.5 * h * k1x, q + 0.5 * h * k1q, k2x, k2q, a2);
+      pgDeriv(x + 0.5 * h * k1x, q + 0.5 * h * k1q, eInf, k2x, k2q, a2);
       xn = x + h * k2x;
       qn = q + h * k2q;
       dT = h * a2;
@@ -384,7 +407,7 @@ void main() {
       float t = segSphere(x, xn, c, uPlanetRadius);
       if (t >= 0.0) {
         vec3 hit = mix(x, xn, t);
-        col += trans * planetShade(hit, c, normalize(xn - x), q, gObs, uTime - tBack - t * dT);
+        col += trans * planetShade(hit, c, normalize(xn - x), q, eInf, uTime - tBack - t * dT);
         trans = 0.0;
         fate = 3;
         break;
@@ -396,7 +419,7 @@ void main() {
       float fr = fract(ign + float(i) * 0.618034);
       vec3 ps = mix(x, xn, fr);
       vec3 qs = mix(q, qn, fr);
-      diskSample(ps, qs, uTime - tBack - fr * dT, length(xn - x), gObs, col, trans);
+      diskSample(ps, qs, uTime - tBack - fr * dT, length(xn - x), eInf, col, trans);
       volSamples++;
       if (trans < 0.015) { fate = 3; break; }
     }
@@ -408,7 +431,7 @@ void main() {
 
   // 最終方向（脱出方向）と、レンズ込みのピクセルフットプリント（光線微分）
   vec3 dxF; vec3 dqF; float aF;
-  pgDeriv(x, q, dxF, dqF, aF);
+  pgDeriv(x, q, eInf, dxF, dqF, aF);
   vec3 skyDir = normalize(dxF);
   float fp = max(length(dFdx(skyDir)), length(dFdy(skyDir)));
   fp = clamp(fp, uPixelAngle * 0.2, 0.06);
@@ -476,6 +499,7 @@ export class BhPhase1Raytracer {
       uObsEy: v4(),
       uObsEz: v4(),
       uTime: n(0),
+      uInsideMode: n(0),
       uMaxSteps: n(400),
       uStepScale: n(0.05),
       uEscapeRadius: n(400),
@@ -536,6 +560,26 @@ export class BhPhase1Raytracer {
   render(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget): void {
     renderer.setRenderTarget(target);
     renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * レンダーターゲットの一部（ピクセル矩形）だけに描く（画面分割, Milestone 1B）。
+   * 注意：three.js はレンダーターゲットへの描画時、renderer.setViewport / setScissor（既定フレームバッファ用で
+   * pixelRatio が掛かる）ではなく target.viewport / target.scissor / target.scissorTest を setRenderTarget 時に適用する。
+   * そのためターゲット側に（実ピクセル単位で）設定してから描き、描画後は全面・シザー無効に戻す
+   * （ポストプロセスの他のパスや次フレームの全面描画を壊さない）。
+   * 呼び出し前に、その半分の観測者の uniform（uObsPos, uObsU/Ex/Ey/Ez, uAspect, uInsideMode 等）を設定しておくこと。
+   */
+  renderViewport(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, x: number, y: number, width: number, height: number): void {
+    target.viewport.set(x, y, width, height);
+    target.scissor.set(x, y, width, height);
+    target.scissorTest = true;
+    renderer.setRenderTarget(target);
+    renderer.render(this.scene, this.camera);
+    target.viewport.set(0, 0, target.width, target.height);
+    target.scissor.set(0, 0, target.width, target.height);
+    target.scissorTest = false;
+    renderer.setRenderTarget(null);
   }
 
   dispose(): void {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CoreEngine, WebGL2UnavailableError } from './core/engine';
+import { decodePermalink, permalinkToPresetConfig } from './core/permalink';
 import type { ExperimentModule, PresetConfig } from './core/types';
 import { I18nProvider, useI18n } from './i18n';
 import { Hud, type ExperimentId } from './ui/Hud';
@@ -19,13 +20,24 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
   },
 };
 
-const INITIAL_EXPERIMENT: ExperimentId = 'bh-showcase';
+/**
+ * 起動時の実験とプリセット。URL パーマリンク（?exp=…&preset=…&view=…, SPEC §2 / Milestone 1B）があればそれを使い、
+ * 無ければ 1A と同じ既定（bh-showcase の俯瞰・10⁸ M☉）。不正なパラメータは decodePermalink が安全に捨てる。
+ */
+function initialLaunch(): { id: ExperimentId; preset: PresetConfig } {
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+  if (!search || search === '?') return { id: 'bh-showcase', preset: EXPERIMENTS['bh-showcase'].preset };
+  const s = decodePermalink(search);
+  return { id: s.exp, preset: permalinkToPresetConfig(s) ?? EXPERIMENTS[s.exp].preset };
+}
+
+const INITIAL = initialLaunch();
 
 function Laboratory() {
   const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<CoreEngine | null>(null);
-  const [experimentId, setExperimentId] = useState<ExperimentId>(INITIAL_EXPERIMENT);
+  const [experimentId, setExperimentId] = useState<ExperimentId>(INITIAL.id);
   const [loading, setLoading] = useState(true);
   const [initError, setInitError] = useState<InitError | null>(null);
 
@@ -44,9 +56,9 @@ function Laboratory() {
     let cancelled = false;
     setEngine(eng);
     eng.start();
-    const entry = EXPERIMENTS[INITIAL_EXPERIMENT];
+    const entry = EXPERIMENTS[INITIAL.id];
     eng
-      .loadExperiment(entry.factory, entry.preset)
+      .loadExperiment(entry.factory, INITIAL.preset)
       .then(() => {
         if (!cancelled) setLoading(false);
       })

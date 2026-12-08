@@ -53,6 +53,23 @@ import {
 import { covectorFromDirection, integratePgNullGeodesic } from '../src/physics/pgGeodesic';
 import { emissionAngleFromImpactParameter, integratePhotonOrbit } from '../src/physics/schwarzschildPhoton';
 import type { Float64Vec3 } from '../src/core/floatingOrigin';
+import {
+  advanceFreeFallFromRest,
+  betaReferenceFrame,
+  clampedHoverBlueshift,
+  createFreeFallFromRest,
+  freeFallCoordinateTimeAtEta,
+  freeFallEtaAtRadius,
+  freeFallFromRestEnergy,
+  freeFallFromRestFourVelocityT,
+  freeFallFromRestRelativeSpeed,
+  freeFallFromRestTetrad,
+  freeFallSchwarzschildClockRate,
+  lowerIndex,
+  relativeSpeedToRaindrop,
+  relativeSpeedToStatic,
+} from '../src/physics/schwarzschild';
+import { initialRayFromTetrad, pgConstraint, pgEnergy, pgRayDerivatives } from '../src/physics/pgGeodesic';
 
 /** R_s = 1, c = 1（SPEC §7, §10.1） */
 
@@ -652,6 +669,363 @@ describe('SPEC §10.1 PG geodesic conserved quantities (CPU reference)', () => {
       expect(res.maxConstraintError).toBeLessThan(1e-6);
       expect(res.maxEnergyError).toBeLessThan(1e-6);
       expect(res.maxAngularMomentumError).toBeLessThan(1e-6);
+    }
+  });
+});
+
+// ═══════════════════════════ Milestone 1B：地平面貫通・自由落下・ホバリング比較 ═══════════════════════════
+
+/** 結果オブジェクトの数値フィールドに NaN が無いこと */
+function expectNoNaN(obj: Record<string, unknown>): void {
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'number') expect(Number.isNaN(v), k).toBe(false);
+    if (Array.isArray(v)) for (const c of v) expect(Number.isNaN(c as number), k).toBe(false);
+  }
+}
+
+describe('1B: unnormalised (E_∞, q) PG Hamiltonian', () => {
+  it('reduces exactly to the E = 1 form when eInf = 1 and is homogeneous in (E_∞, q)', () => {
+    const x: Float64Vec3 = [3.2, -1.1, 0.7];
+    const q: Float64Vec3 = [0.3, 0.8, -0.2];
+    const d1 = pgRayDerivatives(x, q);
+    const d1b = pgRayDerivatives(x, q, 1);
+    expect(d1b.dx).toEqual(d1.dx);
+    expect(d1b.dq).toEqual(d1.dq);
+    expect(d1b.a).toBe(d1.a);
+    // (E, q) → (sE, sq)：dx → s dx、dq → s² dq（λ の再定義だけで同じ光線）
+    const s = 0.37;
+    const ds = pgRayDerivatives(x, [s * q[0], s * q[1], s * q[2]], s);
+    for (let i = 0; i < 3; i++) {
+      expect(ds.dx[i]).toBeCloseTo(s * d1.dx[i], 14);
+      expect(ds.dq[i]).toBeCloseTo(s * s * d1.dq[i], 14);
+    }
+    // E_∞ ≤ 0 でも右辺は有限
+    for (const e of [0, -0.4]) {
+      const d = pgRayDerivatives([0.5, 0.1, 0], [0.2, 0.3, 0], e);
+      expectNoNaN(d as unknown as Record<string, unknown>);
+    }
+  });
+
+  it('initialRayFromTetrad returns the unnormalised covector q = −k_spatial, E_∞ = −k_T, and the null constraint holds', () => {
+    for (const r of [0.25, 0.5, 1, 3]) {
+      const x: Float64Vec3 = [r, 0, 0];
+      const t = raindropTetrad(x);
+      for (const th of [0, 1.2, 2.5, Math.PI]) {
+        const dir: Float64Vec3 = [Math.cos(th), Math.sin(th), 0];
+        const init = initialRayFromTetrad(x, t, dir);
+        const kl = lowerIndex(x, photonMomentumFromLocalDirection(x, t, dir));
+        expect(init.eInf).toBeCloseTo(-kl[0], 14);
+        expect(init.q[0]).toBeCloseTo(-kl[1], 14);
+        // 雨滴系では E_∞ = 1 + √(1/r) cos θ（cos θ：光源方向と外向き動径のなす角）
+        expect(init.eInf).toBeCloseTo(1 + Math.cos(th) / Math.sqrt(r), 12);
+        expect(Math.abs(pgConstraint(x, init.q, init.eInf))).toBeLessThan(1e-12);
+        expect(pgEnergy(x, init.q)).toBeCloseTo(init.eInf, 12);
+        expect(Number.isNaN(init.gObs)).toBe(false);
+      }
+    }
+  });
+});
+
+describe('1B: horizon-penetrating PG geodesics (observer inside r = 1)', () => {
+  it('outward-looking rays from r_obs = 0.8, 0.5, 0.25 cross r = 1 outward and escape; |k·k|, E, L errors < 1e-6', () => {
+    for (const rObs of [0.8, 0.5, 0.25]) {
+      const x: Float64Vec3 = [rObs * 0.6, rObs * 0.8, 0];
+      const rHat: Float64Vec3 = [0.6, 0.8, 0];
+      const side: Float64Vec3 = [-0.8, 0.6, 0];
+      for (const th of [0, 0.5, 1.0, Math.PI / 2]) {
+        const dir: Float64Vec3 = [
+          Math.cos(th) * rHat[0] + Math.sin(th) * side[0],
+          Math.cos(th) * rHat[1] + Math.sin(th) * side[1],
+          Math.sin(th) * 0,
+        ];
+        const t = raindropTetrad(x);
+        const init = initialRayFromTetrad(x, t, dir);
+        expect(init.eInf).toBeGreaterThan(0);
+        const res = integratePgNullGeodesic(x, null, { stepScale: 0.004, tetrad: t, localDirection: dir });
+        expect(res.fate).toBe('escaped');
+        expect(res.maxConstraintError).toBeLessThan(1e-6);
+        expect(res.maxEnergyError).toBeLessThan(1e-6);
+        expect(res.maxAngularMomentumError).toBeLessThan(1e-6);
+        expect(res.gObs).toBeCloseTo(1 / init.eInf, 12);
+        expectNoNaN(res as unknown as Record<string, unknown>);
+      }
+    }
+  });
+
+  it('critical (E_∞ = 0) and E_∞ < 0 directions are captured safely without NaN or division by zero', () => {
+    for (const rObs of [0.8, 0.5, 0.25]) {
+      const x: Float64Vec3 = [rObs, 0, 0];
+      const t = raindropTetrad(x);
+      // cos θ = −√r で E_∞ = 0（臨界角）、それより内向きで E_∞ < 0
+      const c = -Math.sqrt(rObs);
+      const dirs: Float64Vec3[] = [
+        [c, Math.sqrt(1 - c * c), 0],
+        [-1, 0, 0],
+        [-0.98, 0.15, Math.sqrt(1 - 0.98 * 0.98 - 0.15 * 0.15)],
+      ];
+      for (const dir of dirs) {
+        const res = integratePgNullGeodesic(x, null, { stepScale: 0.01, tetrad: t, localDirection: dir });
+        expect(res.fate).toBe('captured');
+        expectNoNaN(res as unknown as Record<string, unknown>);
+      }
+    }
+  });
+
+  it('E_∞ > 0 but b = L/E_∞ > b_crit from inside: asymptotes to the past horizon → captured (dark), no NaN', () => {
+    const rObs = 0.8;
+    const x: Float64Vec3 = [rObs, 0, 0];
+    const t = raindropTetrad(x);
+    const c = -0.85; // E = 1 − 0.85/√0.8 ≈ 0.05、L = r sin θ ≈ 0.42 → b ≈ 8 > b_crit
+    const dir: Float64Vec3 = [c, Math.sqrt(1 - c * c), 0];
+    const init = initialRayFromTetrad(x, t, dir);
+    expect(init.eInf).toBeGreaterThan(0);
+    const res = integratePgNullGeodesic(x, null, { stepScale: 0.01, tetrad: t, localDirection: dir });
+    expect(res.fate).toBe('captured');
+    expectNoNaN(res as unknown as Record<string, unknown>);
+  });
+
+  it('gObs and the escape direction change continuously across r_obs = 1.10 … 0.90 (no jump at r = 1)', () => {
+    const radii = [1.1, 1.05, 1.0, 0.95, 0.9];
+    const observers: { name: string; tetrad: (x: Float64Vec3) => Tetrad }[] = [
+      { name: 'raindrop', tetrad: (x) => raindropTetrad(x) },
+      { name: 'drop from rest r0 = 3', tetrad: (x) => freeFallFromRestTetrad(x, 3) },
+    ];
+    for (const obs of observers) {
+      for (const th of [0.3, 1.0, 1.6]) {
+        const dir: Float64Vec3 = [Math.cos(th), Math.sin(th), 0];
+        const g: number[] = [];
+        const d: Float64Vec3[] = [];
+        for (const r of radii) {
+          const x: Float64Vec3 = [r, 0, 0];
+          const res = integratePgNullGeodesic(x, null, { stepScale: 0.004, tetrad: obs.tetrad(x), localDirection: dir, escapeRadius: 400 });
+          expect(res.fate, `${obs.name} θ=${th} r=${r}`).toBe('escaped');
+          g.push(res.gObs);
+          d.push(res.finalDirection);
+        }
+        const dg = g.slice(1).map((v, i) => Math.abs(v - g[i]));
+        const dd = d.slice(1).map((v, i) => Math.hypot(v[0] - d[i][0], v[1] - d[i][1], v[2] - d[i][2]));
+        // 中央の 2 区間（1.05→1.00→0.95）が外側の区間（1.10→1.05, 0.95→0.90）に比べて突出しない
+        const outerG = Math.max(dg[0], dg[3]);
+        const outerD = Math.max(dd[0], dd[3]);
+        expect(Math.max(dg[1], dg[2]), `${obs.name} gObs θ=${th}`).toBeLessThan(3 * outerG + 1e-9);
+        expect(Math.max(dd[1], dd[2]), `${obs.name} dir θ=${th}`).toBeLessThan(3 * outerD + 1e-6);
+        expect(Math.max(...dd)).toBeLessThan(0.2);
+      }
+    }
+  });
+});
+
+describe('1B: tetrad of an observer dropped from rest at r₀ (cycloid)', () => {
+  const uT = (r: number, r0: number) =>
+    (1 + 1 / r - 1 / r0) / (Math.sqrt(1 - 1 / r0) + Math.sqrt((1 / r) * (1 / r - 1 / r0)));
+
+  it('closed form u^T (regular at r = 1) and v_rel relative to the raindrop', () => {
+    for (const r0 of [1.05, 2.2, 5, 15]) {
+      for (const r of [r0, (r0 + 1) / 2, 1, 0.5, 0.12]) {
+        expect(freeFallFromRestFourVelocityT(r, r0)).toBeCloseTo(uT(r, r0), 12);
+        const ut = uT(r, r0);
+        const vrel = (Math.sqrt(1 / r) * ut - Math.sqrt(Math.max(0, 1 / r - 1 / r0))) / ut;
+        expect(freeFallFromRestRelativeSpeed(r, r0)).toBeCloseTo(vrel, 12);
+      }
+      // r = r₀ で静止：雨滴系に対して外向きに √(1/r₀)
+      expect(freeFallFromRestRelativeSpeed(r0, r0)).toBeCloseTo(Math.sqrt(1 / r0), 12);
+    }
+    // r₀ → ∞ で雨滴（u^T = 1、相対速度 0）
+    expect(freeFallFromRestFourVelocityT(0.7, Infinity)).toBeCloseTo(1, 14);
+    expect(freeFallFromRestRelativeSpeed(0.7, Infinity)).toBeCloseTo(0, 14);
+  });
+
+  it('is orthonormal (u·u = −1, e_i·e_j = δ_ij) at r = r₀, r = 1, r = 0.5 and r₀ → ∞, with no NaN', () => {
+    for (const r0 of [1.05, 2.2, 5, 15, Infinity]) {
+      for (const r of [Number.isFinite(r0) ? r0 : 7, 1, 0.5]) {
+        const x: Float64Vec3 = [r * 0.48, r * 0.6, r * 0.64];
+        const t = freeFallFromRestTetrad(x, r0);
+        for (const v of [t.u, ...t.e]) for (const c of v) expect(Number.isNaN(c)).toBe(false);
+        expectOrthonormal(x, t, 1e-10);
+        expect(metricDot(x, t.u, t.u)).toBeCloseTo(-1, 12);
+        // 保存エネルギー u_T = −√(1 − 1/r₀)（静止落下の比エネルギー）
+        expect(-lowerIndex(x, t.u)[0]).toBeCloseTo(freeFallFromRestEnergy(r0), 12);
+        // 動径速度 u^r = −√(1/r − 1/r₀)
+        const ur = (t.u[1] * x[0] + t.u[2] * x[1] + t.u[3] * x[2]) / r;
+        expect(ur).toBeCloseTo(-Math.sqrt(Math.max(0, 1 / r - (Number.isFinite(r0) ? 1 / r0 : 0))), 12);
+        expect(t.u[0]).toBeCloseTo(freeFallFromRestFourVelocityT(r, r0), 12);
+      }
+    }
+  });
+
+  it('coincides with the static tetrad at r = r₀ and with the raindrop tetrad for r₀ → ∞', () => {
+    for (const r0 of [1.05, 2.2, 6]) {
+      const x: Float64Vec3 = [0, r0, 0];
+      const a = freeFallFromRestTetrad(x, r0);
+      const b = staticTetrad(x);
+      for (let m = 0; m < 4; m++) {
+        expect(a.u[m]).toBeCloseTo(b.u[m], 10);
+        for (let i = 0; i < 3; i++) expect(a.e[i][m]).toBeCloseTo(b.e[i][m], 10);
+      }
+    }
+    const x: Float64Vec3 = [0.3, 0.2, -0.4];
+    const a = freeFallFromRestTetrad(x, Infinity);
+    const b = raindropTetrad(x);
+    for (let m = 0; m < 4; m++) {
+      expect(a.u[m]).toBeCloseTo(b.u[m], 14);
+      for (let i = 0; i < 3; i++) expect(a.e[i][m]).toBeCloseTo(b.e[i][m], 14);
+    }
+  });
+
+  it('PG time vs Schwarzschild time: dT/dτ = dt/dτ + √(1/r)/(1 − 1/r) dr/dτ (r > 1)', () => {
+    for (const r0 of [2.2, 5]) {
+      for (const r of [r0 * 0.9, 1.6, 1.2]) {
+        const e = Math.sqrt(1 - 1 / r0);
+        const dtdtau = e / (1 - 1 / r);
+        const drdtau = -Math.sqrt(1 / r - 1 / r0);
+        expect(freeFallFromRestFourVelocityT(r, r0)).toBeCloseTo(dtdtau + (Math.sqrt(1 / r) / (1 - 1 / r)) * drdtau, 10);
+        // 静的時計（t）に対する落下者の時計の進み dτ/dt = (1 − 1/r)/ẽ
+        expect(freeFallSchwarzschildClockRate(r, r0)).toBeCloseTo(1 / dtdtau, 12);
+      }
+    }
+    expect(Number.isNaN(freeFallSchwarzschildClockRate(0.8, 3))).toBe(true);
+  });
+});
+
+describe('1B: hover vs free-fall proper time (split-screen acceptance, SPEC §10.1 cycloid)', () => {
+  /** 決定的な疑似乱数（LCG） */
+  function lcg(seed: number) {
+    let s = seed >>> 0;
+    return () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+  /** 独立な参照：dT/dη = u^T(r(η)) · dτ/dη を複合シンプソン則で積分（実装の RK4 とは別手法） */
+  function referenceT(r0: number, eta: number, n = 4000): number {
+    const f = (e: number) => {
+      const r = 0.5 * r0 * (1 + Math.cos(e));
+      const ut = (1 + 1 / r - 1 / r0) / (Math.sqrt(1 - 1 / r0) + Math.sqrt((1 / r) * Math.max(0, 1 / r - 1 / r0)));
+      return ut * 0.5 * r0 ** 1.5 * (1 + Math.cos(e));
+    };
+    const h = eta / n;
+    let s = f(0) + f(eta);
+    for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(i * h);
+    return (s * h) / 3;
+  }
+  function referenceEta(r0: number, T: number, etaMax: number): number {
+    let a = 0;
+    let b = etaMax;
+    for (let i = 0; i < 60; i++) {
+      const m = 0.5 * (a + b);
+      if (referenceT(r0, m) < T) a = m;
+      else b = m;
+    }
+    return 0.5 * (a + b);
+  }
+
+  it('exterior: PG time from MTW eq. (31.10) closed form agrees with the Simpson reference', () => {
+    const r0 = 5;
+    for (const eta of [0.5, 1.2, 1.8]) {
+      const r = dropFromRestRadius(r0, eta);
+      expect(r).toBeGreaterThan(1);
+      const s = Math.sqrt(r0 - 1);
+      const tan = Math.tan(eta / 2);
+      const tSch = Math.log(Math.abs((s + tan) / (s - tan))) + s * (eta + (r0 / 2) * (eta + Math.sin(eta)));
+      const pg = (rr: number) => 2 * Math.sqrt(rr) + Math.log(Math.abs((Math.sqrt(rr) - 1) / (Math.sqrt(rr) + 1)));
+      const T = tSch + pg(r) - pg(r0);
+      expect(referenceT(r0, eta) / T).toBeCloseTo(1, 9);
+      expect(freeFallCoordinateTimeAtEta(r0, eta) / T).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('random coordinate-time steps reproduce τ_hover = √(1 − 1/r₀)ΔT and the cycloid τ_fall (rel. err < 1e-5), through the horizon', () => {
+    for (const r0 of [1.05, 2.2, 5, 15]) {
+      const etaStop = freeFallEtaAtRadius(r0, 0.12);
+      const Tstop = freeFallCoordinateTimeAtEta(r0, etaStop);
+      const Th = freeFallCoordinateTimeAtEta(r0, freeFallEtaAtRadius(r0, 1));
+      // 外部 2 点・地平面の内側 2 点（地平面→r = 0.12 の区間の 50% と 98%）
+      const targets = [0.3 * Th, 0.9 * Th, Th + 0.5 * (Tstop - Th), Th + 0.98 * (Tstop - Th)];
+      for (const [k, Ttarget] of targets.entries()) {
+        const frac = k >= 2 ? 0.98 : 0;
+        const rnd = lcg(Math.round(r0 * 1000 + k * 100));
+        let st = createFreeFallFromRest(r0);
+        let tauHover = 0;
+        let crossed = false;
+        while (st.T < Ttarget - 1e-15) {
+          const dT = Math.min(Ttarget - st.T, (0.002 + 0.05 * rnd()) * r0 ** 1.5);
+          st = advanceFreeFallFromRest(st, dT);
+          tauHover += staticClockRate(r0) * dT;
+          if (st.r <= 1) crossed = true;
+          expect(Number.isNaN(st.r) || Number.isNaN(st.tau) || Number.isNaN(st.eta)).toBe(false);
+        }
+        expect(st.T).toBeCloseTo(Ttarget, 12);
+        const etaRef = referenceEta(r0, Ttarget, etaStop * 1.01);
+        const tauRef = dropFromRestProperTime(r0, etaRef);
+        const rRef = dropFromRestRadius(r0, etaRef);
+        expect(Math.abs(st.tau / tauRef - 1)).toBeLessThan(1e-5);
+        expect(Math.abs(st.r / rRef - 1)).toBeLessThan(1e-5);
+        expect(Math.abs(tauHover / (Math.sqrt(1 - 1 / r0) * Ttarget) - 1)).toBeLessThan(1e-12);
+        // 分割比較の固有時間差 Δτ = τ_hover − τ_fall（受け入れ基準：相対誤差 < 1e-3）
+        const dTauRef = Math.sqrt(1 - 1 / r0) * Ttarget - tauRef;
+        expect(Math.abs((tauHover - st.tau) - dTauRef)).toBeLessThan(1e-3 * Math.max(Math.abs(dTauRef), 1e-3 * tauRef));
+        if (frac === 0.98) expect(crossed).toBe(true);
+      }
+    }
+  });
+
+  it('r₀ = 1 limit: horizon → singularity proper time π/2; state stops at the requested radius', () => {
+    expect(dropFromRestProperTime(1, freeFallEtaAtRadius(1, 0))).toBeCloseTo(Math.PI / 2, 12);
+    const r0 = 2.2;
+    let st = createFreeFallFromRest(r0);
+    const Tstop = freeFallCoordinateTimeAtEta(r0, freeFallEtaAtRadius(r0, 0.12));
+    for (let i = 0; i < 2000 && st.r > 0.12; i++) st = advanceFreeFallFromRest(st, Tstop / 500, 0.12);
+    expect(st.r).toBeCloseTo(0.12, 9);
+    expect(st.tau).toBeCloseTo(dropFromRestProperTime(r0, freeFallEtaAtRadius(r0, 0.12)), 9);
+    // 停止後に進めても特異点へ行かない
+    const st2 = advanceFreeFallFromRest(st, 10, 0.12);
+    expect(st2.r).toBeCloseTo(0.12, 12);
+  });
+});
+
+describe('1B: hovering blueshift clamp and reference frame for β (SPEC §3, §5.2)', () => {
+  it('blueshift 1/√(1 − 1/r) is clamped at the display limit with a divergence flag', () => {
+    const a = clampedHoverBlueshift(2);
+    expect(a.value).toBeCloseTo(Math.SQRT2, 12);
+    expect(a.diverged).toBe(false);
+    expect(a.defined).toBe(true);
+    const b = clampedHoverBlueshift(1 + 1e-7);
+    expect(b.value).toBe(1000);
+    expect(b.diverged).toBe(true);
+    for (const r of [1, 0.5, 0]) {
+      const c = clampedHoverBlueshift(r);
+      expect(c.value).toBe(1000);
+      expect(c.diverged).toBe(true);
+      expect(c.defined).toBe(false);
+    }
+    expect(clampedHoverBlueshift(1.0001, 50).value).toBe(50);
+    expect(clampedHoverBlueshift(1.05).value).toBeCloseTo(1 / Math.sqrt(1 - 1 / 1.05), 12);
+  });
+
+  it('β reference switches from the static frame to the raindrop frame at r ≤ 1', () => {
+    expect(betaReferenceFrame(3)).toBe('static');
+    expect(betaReferenceFrame(1.0001)).toBe('static');
+    expect(betaReferenceFrame(1)).toBe('raindrop');
+    expect(betaReferenceFrame(0.3)).toBe('raindrop');
+  });
+
+  it('relative speeds: static vs raindrop = √(1/r); free-faller vs static → 1 at the horizon; vs raindrop finite inside', () => {
+    for (const r of [1.2, 3, 10]) {
+      const x: Float64Vec3 = [0, 0, r];
+      expect(relativeSpeedToRaindrop(staticTetrad(x), x)).toBeCloseTo(Math.sqrt(1 / r), 12);
+      expect(relativeSpeedToRaindrop(raindropTetrad(x), x)).toBeCloseTo(0, 14);
+      expect(relativeSpeedToStatic(raindropTetrad(x), x)).toBeCloseTo(Math.sqrt(1 / r), 12);
+      // 静止落下者が静止観測者に対して持つ速さ β = u^r̂/u^t̂ = |u^r|/ẽ = √((1/r − 1/r₀)/(1 − 1/r₀))（r₀ = 15）
+      const t = freeFallFromRestTetrad(x, 15);
+      expect(relativeSpeedToStatic(t, x)).toBeCloseTo(Math.sqrt((1 / r - 1 / 15) / (1 - 1 / 15)), 10);
+    }
+    expect(Number.isNaN(relativeSpeedToStatic(raindropTetrad([0.5, 0, 0]), [0.5, 0, 0]))).toBe(true);
+    for (const r of [1, 0.5, 0.15]) {
+      const x: Float64Vec3 = [r, 0, 0];
+      const b = relativeSpeedToRaindrop(freeFallFromRestTetrad(x, 2.2), x);
+      expect(b).toBeCloseTo(Math.abs(freeFallFromRestRelativeSpeed(r, 2.2)), 10);
+      expect(b).toBeGreaterThanOrEqual(0);
+      expect(b).toBeLessThan(1);
     }
   });
 });

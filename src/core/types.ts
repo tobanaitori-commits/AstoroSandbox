@@ -88,11 +88,14 @@ export interface EngineTelemetry {
   error: string | null;
   /** WebGL コンテキスト喪失中（webglcontextlost 〜 webglcontextrestored 後の再初期化完了まで）。SPEC §2 */
   contextLost: boolean;
+  /** 動的解像度が有効か（SPEC §2：目標 33.3 ms を保つよう renderScale を 0.40x〜品質上限で自動調整） */
+  dynamicResolution: boolean;
 }
 
 /** UI → Core Engine のコマンド（React state を物理ループから参照しないための唯一の経路） */
 export type EngineCommand =
   | { type: 'setQuality'; quality: QualityPreset }
+  | { type: 'setDynamicResolution'; enabled: boolean }
   | { type: 'resetCamera' }
   | { type: 'experiment'; name: string; value?: string | number | boolean };
 

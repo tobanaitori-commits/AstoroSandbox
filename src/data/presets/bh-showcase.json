@@ -1,0 +1,50 @@
+{
+  "experiment": "bh-showcase",
+  "version": 1,
+  "defaultPreset": "planet-surface",
+  "presets": [
+    {
+      "id": "planet-surface",
+      "titleKey": "bhShowcase.presets.planetSurface",
+      "descKey": "bhShowcase.presetDesc.planetSurface",
+      "params": {
+        "view": "surface",
+        "mass": "supermassive",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "disk": true,
+        "showGrid": false,
+        "planetOrbitRs": 10
+      }
+    },
+    {
+      "id": "infall-comparison",
+      "titleKey": "bhShowcase.presets.infallComparison",
+      "descKey": "bhShowcase.presetDesc.infallComparison",
+      "params": {
+        "view": "infall",
+        "mass": "stellar",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "disk": true,
+        "showGrid": false,
+        "startRadius": 5.0
+      },
+      "massChoices": ["stellar", "sgrA", "supermassive"]
+    },
+    {
+      "id": "hover-vs-fall",
+      "titleKey": "bhShowcase.presets.hoverVsFall",
+      "descKey": "bhShowcase.presetDesc.hoverVsFall",
+      "params": {
+        "view": "split",
+        "mass": "supermassive",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "disk": true,
+        "showGrid": false,
+        "startRadius": 2.2
+      }
+    }
+  ]
+}

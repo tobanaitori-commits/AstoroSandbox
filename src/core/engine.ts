@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitCameraRig } from './cameraRig';
+import { DynamicResolutionController } from './dynamicResolution';
 import { TelemetryStore } from './telemetryStore';
 import {
   renderScaleForQuality,
@@ -30,6 +31,7 @@ export function initialEngineTelemetry(): EngineTelemetry {
     experiment: EMPTY_FRAME,
     error: null,
     contextLost: false,
+    dynamicResolution: false,
   };
 }
 
@@ -66,6 +68,9 @@ export class CoreEngine {
   private lastFactory: (() => Promise<ExperimentModule>) | null = null;
   private lastPreset: PresetConfig | undefined = undefined;
   private contextLost = false;
+  /** 動的解像度（SPEC §2）。既定は OFF。ON の間は品質プリセットの倍率を上限として段階的に増減する。 */
+  private dynamicResolution = false;
+  private readonly dynRes = new DynamicResolutionController({ targetMs: 33.3, minScale: 0.4 });
 
   // 計測
   private frameTimeEma = 16.7;
@@ -179,12 +184,17 @@ export class CoreEngine {
     const cpuStart = performance.now();
 
     const dt = this.lastFrameTime < 0 ? 1 / 60 : Math.min((now - this.lastFrameTime) / 1000, 0.1);
+    const frameMs = this.lastFrameTime >= 0 ? now - this.lastFrameTime : Number.NaN;
     if (this.lastFrameTime >= 0) {
-      this.frameTimeEma += (now - this.lastFrameTime - this.frameTimeEma) * 0.1;
+      this.frameTimeEma += (frameMs - this.frameTimeEma) * 0.1;
     }
     this.lastFrameTime = now;
 
     this.processCommands();
+    if (this.dynamicResolution) {
+      const s = this.dynRes.update(frameMs);
+      if (s !== this.renderScale) this.setRenderScale(s);
+    }
     this.rig.applyTo(this.camera);
 
     const ctx = this.context;
@@ -230,6 +240,7 @@ export class CoreEngine {
       experiment: this.module ? this.module.telemetry() : EMPTY_FRAME,
       error,
       contextLost: false,
+      dynamicResolution: this.dynamicResolution,
     });
   };
 
@@ -283,6 +294,12 @@ export class CoreEngine {
         case 'setQuality':
           this.applyQuality(cmd.quality);
           break;
+        case 'setDynamicResolution':
+          this.dynamicResolution = cmd.enabled;
+          // ON/OFF どちらでも品質プリセットの倍率から始める（OFF では従来どおり固定倍率）
+          this.dynRes.reset();
+          this.setRenderScale(this.dynRes.scale);
+          break;
         default:
           this.module?.handleCommand?.(this.context, cmd);
       }
@@ -291,8 +308,15 @@ export class CoreEngine {
 
   private applyQuality(q: QualityPreset): void {
     this.quality = q;
-    this.renderScale = renderScaleForQuality(q, window.devicePixelRatio || 1);
-    this.renderer.setPixelRatio(this.renderScale);
+    const maxScale = renderScaleForQuality(q, window.devicePixelRatio || 1);
+    this.dynRes.setMaxScale(maxScale);
+    this.dynRes.reset();
+    this.setRenderScale(maxScale);
+  }
+
+  private setRenderScale(scale: number): void {
+    this.renderScale = scale;
+    this.renderer.setPixelRatio(scale);
     this.handleResize();
   }
 

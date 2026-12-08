@@ -39,16 +39,68 @@
     "toneMapping": "トーンマッピング",
     "hideHud": "HUD を隠す (H)",
     "showHud": "HUD を表示 (H)",
-    "hdrFallback": "この環境は浮動小数点レンダーターゲットに非対応のため、HDR・TAA・ブルームを簡易描画に切り替えています。"
+    "hdrFallback": "この環境は浮動小数点レンダーターゲットに非対応のため、HDR・TAA・ブルームを簡易描画に切り替えています。",
+    "presets": "プリセット",
+    "fallControls": "落下の操作",
+    "play": "再生",
+    "pause": "一時停止",
+    "restart": "リスタート",
+    "startRadius": "開始半径 r₀（対数目盛り）",
+    "startRadiusValue": "r₀ = {value} R_s",
+    "enabled": "ON",
+    "disabled": "OFF",
+    "dynamicResolution": "動的解像度",
+    "dynamicResolutionDesc": "フレーム時間が目標 33.3 ms（30fps）を超え続けると描画解像度を段階的に下げ（下限 0.40x）、余裕があれば品質プリセットの倍率まで戻す。",
+    "shareUrl": "共有 URL をコピー",
+    "shareCopied": "コピーしました ✓",
+    "shareFailed": "クリップボードにコピーできませんでした。下の URL を選択してコピーしてください。"
   },
   "bhShowcase": {
     "views": {
       "overview": "俯瞰（静止観測者）",
-      "surface": "惑星の地表から見上げる"
+      "surface": "惑星の地表から見上げる",
+      "infall": "自由落下（地平面の内側へ）",
+      "split": "ホバリング vs 自由落下（画面分割）"
     },
     "viewDesc": {
       "overview": "BH の外側でホバリングする静止観測者の視点。ドラッグで周囲を回り、ホイールで距離を変える。",
-      "surface": "半径 10 R_s（傾斜 10°）を公転する惑星の地表。降着円盤（3〜8.5 R_s）のすぐ外側。観測者の 4 元速度に公転速度を適用し、光行差・ドップラー・時間の遅れがかかった空を見上げる。"
+      "surface": "半径 10 R_s（傾斜 10°）を公転する惑星の地表。降着円盤（3〜8.5 R_s）のすぐ外側。観測者の 4 元速度に公転速度を適用し、光行差・ドップラー・時間の遅れがかかった空を見上げる。",
+      "infall": "開始半径 r₀ で静止した状態から手を離し、まっすぐ落ちる観測者（サイクロイド軌道）。PG 座標で地平面を連続に通過し、特異点の手前 r = 0.12 R_s で自動停止する。ドラッグで視線、ホイールで視野角。上（外側）を向くと、内部からも外の星空が見える。",
+      "split": "左：r₀ に静止し続ける（ロケットで踏ん張る）観測者。右：同じ r₀ から同時に手を離した自由落下者。同じ PG 座標時 T で両者の固有時間・青方偏移・速度を比べる。r₀ を 1.05 R_s に近づけると、ホバリング側の時計の遅れ・青方偏移・必要な加速度が急増する。"
+    },
+    "presets": {
+      "planetSurface": "惑星から見上げる（10⁸ M☉, r = 10 R_s）",
+      "infallComparison": "10 M☉ vs いて座 A* の落下（r₀ = 5 R_s）",
+      "hoverVsFall": "ホバリング vs 自由落下（r₀ = 2.2 R_s）"
+    },
+    "presetDesc": {
+      "planetSurface": "看板シーン：基準プリセット 10⁸ M☉ の BH を、半径 10 R_s を公転する惑星の地表から見上げる。",
+      "infallComparison": "5 R_s から落下。質量を 10 M☉ ↔ いて座 A* に切り替えると、映像は同じまま、地平面→特異点の固有時間が 10⁻⁴ 秒から約 1 分に変わる。",
+      "hoverVsFall": "2.2 R_s でホバリングし続ける観測者と、同じ場所から落ちる観測者を左右に並べて比較する。"
+    },
+    "frame": {
+      "static": "静止観測者基準",
+      "raindrop": "雨滴（自由落下）系基準"
+    },
+    "undefinedInside": {
+      "clock": "定義不可（地平面の内側に静的な時計は存在しない）",
+      "hover": "静止不可（地平面の内側ではどんな推力でも r は減少する）"
+    },
+    "noSkyLight": "この方向には無限遠の星の光が届かない",
+    "blueshiftDiverged": "> {max} 倍（r → R_s で ∞ へ発散）",
+    "singularityTitle": "特異点の手前（r = 0.12 R_s）で停止しました",
+    "singularityBody": "既知の物理ではここから先は記述できません（特異点近傍では一般相対論そのものが破綻し、量子重力の理論が必要）。「リスタート」で落下をやり直せます。",
+    "singularityShort": "特異点の手前で停止中（既知の物理では先を記述できない）",
+    "massHintFall": "質量を切り替えても映像は同じ（R_s 単位で相似）。変わるのは実時間のスケール：地平面→特異点の固有時間は 10 M☉ で約 1.5×10⁻⁴ 秒、いて座 A* で約 1 分（最大値 πGM/c³）。",
+    "split": {
+      "leftTitle": "◀ ホバリング（r = r₀ に静止）",
+      "rightTitle": "自由落下（r₀ から静止解放）▶",
+      "radius": "r = {r} R_s",
+      "tau": "固有時間 τ = {tau} s",
+      "blueshift": "星の光の青方偏移 ×{g}",
+      "accel": "必要な加速度 {a} g",
+      "beta": "β = {beta}（{frame}）",
+      "inside": "事象の地平面の内側：静止観測者は存在しない"
     },
     "masses": {
       "stellar": "10 M☉（恒星質量 BH）",
@@ -71,7 +123,9 @@
     },
     "observer": {
       "static": "静止（ホバリング）",
-      "orbiting": "惑星の地表（円軌道）"
+      "orbiting": "惑星の地表（円軌道）",
+      "freeFall": "自由落下（r₀ から静止解放）",
+      "split": "ホバリング（左）vs 自由落下（右）"
     },
     "toneMaps": {
       "cinematic": "映像（ACES Filmic）",
@@ -154,7 +208,14 @@
     "planetExaggerated": "惑星の大きさ（0.28 R_s の誇張表示。実在の地球型惑星は ~10⁻⁵ R_s）・地表・雲・夜景",
     "surfaceObserverApprox": "地表の観測者に惑星の円軌道速度を適用（自転・表面のずれは無視）",
     "planetAtmosphere": "地表の山並みシルエット・夜景の灯り・大気の色味（レイリー・ミー単散乱の解析式による演出）",
-    "falseColor": "観測波長の偽色表示（強度→色のランプ）"
+    "falseColor": "観測波長の偽色表示（強度→色のランプ）",
+    "freeFallCycloid": "静止解放の自由落下（サイクロイド r = r₀(1 + cos η)/2、τ = (r₀^(3/2)/2)(η + sin η)）と PG 座標時 T",
+    "horizonPenetration": "PG 座標で地平面を連続に通過する観測者と光線（地平面の内側から見た空）",
+    "betaFrameSwitch": "r ≤ R_s では β の基準を雨滴（自由落下）系へ切替（静止観測者が存在しないため）",
+    "hoverObserver": "ホバリング：時計 √(1 − 1/r)、星の光の青方偏移 1/√(1 − 1/r)、所要加速度 1/(2r²√(1 − 1/r))",
+    "simultaneityConvention": "左右の比較は同じ PG 座標時 T で行う（遠く離れた 2 地点の「同時刻」は座標の選び方による規約）",
+    "pastHorizonDark": "無限遠から来ない光線（過去地平面方向）は黒で描画（重力崩壊でできた BH では崩壊天体の無限に赤方偏移した表面に相当）",
+    "fallPlaybackRate": "落下の再生速度（落下者の半径に応じて可変：dT/dt = 0.55 r^(3/2)、倍率は HUD に表示）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -198,7 +259,24 @@
     "timeScale": "時間の倍率（実時間 1 秒あたりの座標時 [s]）",
     "planetPeriodS": "惑星の公転周期（座標時）[s]",
     "diskDisplayTempK": "円盤の表示温度（最高）[K]",
-    "diskPeakTempPhysK": "円盤の物理温度（Page & Thorne, 0.1 L_Edd, 最高）[K]"
+    "diskPeakTempPhysK": "円盤の物理温度（Page & Thorne, 0.1 L_Edd, 最高）[K]",
+    "startRadiusRs": "開始半径 r₀ [R_s]",
+    "hoverRadiusRs": "ホバリング：半径 r = r₀ [R_s]",
+    "hoverClockRate": "ホバリング：時計の進み dτ/dt = √(1 − 1/r₀)",
+    "hoverProperTimeS": "ホバリング：固有時間 τ_hover [s]",
+    "hoverBlueshift": "ホバリング：星の光の青方偏移 1/√(1 − 1/r₀)",
+    "fallRadiusRs": "落下者の半径 r [R_s]",
+    "fallRadiusKm": "落下者の半径 r [km]",
+    "betaReference": "β の基準系",
+    "localBetaRaindrop": "局所速度 β = v/c（雨滴系に対して）",
+    "fallClockRate": "落下者の時計 dτ/dt（静的時計の座標時 t 基準）",
+    "hoverAccelHere": "この半径でホバリングに必要な加速度 [g]",
+    "fallProperTimeS": "落下者の固有時間 τ_fall [s]",
+    "properTimeDifferenceS": "固有時間の差 τ_hover − τ_fall [s]",
+    "coordTimePgS": "PG 座標時 T（解放から）[s]",
+    "remainingProperTimeS": "特異点（r = 0）までの残り固有時間 [s]",
+    "horizonToSingularityS": "この r₀ での地平面→特異点の固有時間 [s]",
+    "maxInteriorProperTimeS": "地平面→特異点の最大固有時間 πGM/c³ [s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -206,7 +284,7 @@
       "units": "BH 系：R_s = 1, c = 1 ／ スケール検証：km"
     },
     "bhShowcase": {
-      "title": "Phase 1：公転する惑星から見上げるブラックホール",
+      "title": "Phase 1：ブラックホール（見上げる・落ちる・踏ん張る）",
       "units": "R_s = 1, c = 1（時間 R_s/c）／ 表示は選択した質量で km・秒・m/s² に換算"
     },
     "selector": {

@@ -466,6 +466,218 @@ export function circularOrbitTetrad(x: Float64Vec3, normal: Float64Vec3): Tetrad
   return boostedTetrad(staticTetrad(x), [(beta * t[0]) / tl, (beta * t[1]) / tl, (beta * t[2]) / tl]);
 }
 
+// ───────────────────────────── Milestone 1B：静止解放落下（サイクロイド）の観測者 ─────────────────────────────
+
+/**
+ * 半径 r₀ から静止状態で動径方向に自由落下する観測者の比エネルギー ẽ = −u_T = √(1 − 1/r₀)（保存量）。
+ * r₀ → ∞ で 1（雨滴）。シュワルツシルトの ẽ = (1 − 1/r) dt/dτ と同じ値（T と t は ∂_T = ∂_t で同じキリングベクトル）。
+ */
+export function freeFallFromRestEnergy(r0: number): number {
+  return Number.isFinite(r0) ? Math.sqrt(1 - 1 / r0) : 1;
+}
+
+/**
+ * 静止解放落下の 4 元速度の PG 時間成分 u^T = dT/dτ（PG デカルト座標、R_s = 1）。
+ * 導出：u_T = −ẽ, u^r = −√(1/r − 1/r₀)（動径の測地線方程式の第一積分、MTW 式 (25.16) の (dr/dτ)² = ẽ² − (1 − 1/r)）。
+ *   PG 計量から u_T = −(1 − 1/r) u^T + √(1/r) u^r なので u^T = [ẽ − √((1/r)(1/r − 1/r₀))] / (1 − 1/r)。
+ *   r = 1 で 0/0 になるため分子・分母に [ẽ + √(…)] を掛けて約分した正則形（分子 = (1 − 1/r)(1 + 1/r − 1/r₀)）：
+ *     u^T = (1 + 1/r − 1/r₀) / (√(1 − 1/r₀) + √((1/r)(1/r − 1/r₀)))
+ *   r = 1（地平面）・r < 1（内部）・r₀ → ∞（雨滴：u^T = 1）のすべてで有限。r₀ > 1、0 < r ≤ r₀ が定義域。
+ */
+export function freeFallFromRestFourVelocityT(r: number, r0: number): number {
+  const ir0 = Number.isFinite(r0) ? 1 / r0 : 0;
+  const ir = 1 / r;
+  return (1 + ir - ir0) / (Math.sqrt(1 - ir0) + Math.sqrt(ir * Math.max(0, ir - ir0)));
+}
+
+/**
+ * 静止解放落下の観測者が、同じ事象の雨滴観測者に対して持つ動径方向の局所速度（外向きが正）。
+ *   v_rel = (√(1/r) u^T − √(1/r − 1/r₀)) / u^T
+ * 導出：u を雨滴の正規直交系 (u_R = ∂_T + v·∇, e_i = ∂_i) で分解すると、時間成分 γ = u^T、
+ *   動径成分 γβ = u^r − v_r u^T = −√(1/r − 1/r₀) + √(1/r) u^T（Hamilton & Lisle 2008 の「川」の描像）。
+ * r = r₀ で √(1/r₀)（＝静止観測者）、r₀ → ∞ で 0（＝雨滴）。地平面内でも |v_rel| < 1 で正則。
+ */
+export function freeFallFromRestRelativeSpeed(r: number, r0: number): number {
+  const ir0 = Number.isFinite(r0) ? 1 / r0 : 0;
+  const ut = freeFallFromRestFourVelocityT(r, r0);
+  return (Math.sqrt(1 / r) * ut - Math.sqrt(Math.max(0, 1 / r - ir0))) / ut;
+}
+
+/**
+ * 静止解放落下の観測者のテトラッド：雨滴テトラッドから動径方向へ v_rel だけ純ブースト（トーマス回転なし）。
+ * 空間基底は雨滴系（＝静止系）の x, y, z ラベルを保つので、カメラの向きは大域の x, y, z で指定できる。
+ * r = r₀ で staticTetrad と一致、r₀ = ∞ で raindropTetrad と一致（tests/schwarzschildPhysics.test.ts）。
+ */
+export function freeFallFromRestTetrad(x: Float64Vec3, r0: number): Tetrad {
+  const r = Math.hypot(x[0], x[1], x[2]);
+  const b = freeFallFromRestRelativeSpeed(r, r0);
+  return boostedTetrad(raindropTetrad(x), [(b * x[0]) / r, (b * x[1]) / r, (b * x[2]) / r]);
+}
+
+/**
+ * 落下者の時計を、静的観測者の座標時 t（シュワルツシルト時間）と比べた進み dτ/dt = (1 − 1/r)/ẽ（r > 1 のみ）。
+ * r ≤ 1 では静的な時計（t 一定の基準）が存在しないので NaN（HUD では「定義不可」と表示, SPEC §5.2）。
+ */
+export function freeFallSchwarzschildClockRate(r: number, r0: number): number {
+  if (!(r > 1)) return Number.NaN;
+  return (1 - 1 / r) / freeFallFromRestEnergy(r0);
+}
+
+/** サイクロイドのパラメータ η：r = (r₀/2)(1 + cos η) を η ∈ [0, π] について解く */
+export function freeFallEtaAtRadius(r0: number, r: number): number {
+  return Math.acos(Math.min(1, Math.max(-1, (2 * r) / r0 - 1)));
+}
+
+/** dT/dη = u^T(r(η)) · dτ/dη,  dτ/dη = (r₀^{3/2}/2)(1 + cos η)  （PG 座標時 T、R_s/c 単位） */
+function freeFallDTdEta(r0: number, eta: number): number {
+  const c = 1 + Math.cos(eta);
+  const r = 0.5 * r0 * c;
+  if (!(r > 0)) return 0;
+  return freeFallFromRestFourVelocityT(r, r0) * 0.5 * r0 ** 1.5 * c;
+}
+
+// 20 点ガウス・ルジャンドル則の節点と重み（[−1, 1]、正の半分。Abramowitz & Stegun 表 25.4）
+const GL_X = [
+  0.0765265211334973, 0.2277858511416451, 0.3737060887154195, 0.5108670019508271, 0.636053680726515, 0.7463319064601508,
+  0.8391169718222188, 0.9122344282513259, 0.9639719272779138, 0.9931285991850949,
+];
+const GL_W = [
+  0.1527533871307258, 0.1491729864726037, 0.1420961093183820, 0.1316886384491766, 0.1181945319615184, 0.1019301198172404,
+  0.0832767415767048, 0.0626720483341091, 0.0406014298003869, 0.0176140071391521,
+];
+
+/**
+ * 静止解放から η までに経過した PG 座標時 T(η) − T(0) [R_s/c]（複合ガウス・ルジャンドル求積、相対誤差 ~1e-12）。
+ * 地平面通過でも被積分関数は正則（シュワルツシルト時間 t は r → 1 で発散するが、PG の T は有限）。
+ * 外部では MTW 式 (31.10) の t(η) に T − t = 2√r + ln|(√r − 1)/(√r + 1)| を足したものと一致する（テストで照合）。
+ */
+export function freeFallCoordinateTimeAtEta(r0: number, eta: number, panels = 32): number {
+  return freeFallCoordinateTimeBetween(r0, 0, eta, panels);
+}
+
+/** T(η_b) − T(η_a)（同じ複合ガウス・ルジャンドル求積） */
+function freeFallCoordinateTimeBetween(r0: number, etaA: number, etaB: number, panels: number): number {
+  const h = (etaB - etaA) / panels;
+  let s = 0;
+  for (let p = 0; p < panels; p++) {
+    const mid = etaA + (p + 0.5) * h;
+    for (let i = 0; i < GL_X.length; i++) {
+      const dx = 0.5 * h * GL_X[i];
+      s += GL_W[i] * (freeFallDTdEta(r0, mid - dx) + freeFallDTdEta(r0, mid + dx));
+    }
+  }
+  return 0.5 * h * s;
+}
+
+/** 静止解放落下の状態（η を基本変数にし、r と τ はサイクロイドの閉形式から厳密に求める） */
+export interface FreeFallState {
+  /** 開始半径 [R_s] */
+  r0: number;
+  /** サイクロイドのパラメータ η ∈ [0, π) */
+  eta: number;
+  /** 解放からの PG 座標時 [R_s/c] */
+  T: number;
+  /** 固有時間 τ = (r₀^{3/2}/2)(η + sin η) [R_s/c] */
+  tau: number;
+  /** 現在の半径 r = (r₀/2)(1 + cos η) [R_s] */
+  r: number;
+}
+
+export function createFreeFallFromRest(r0: number): FreeFallState {
+  return { r0, eta: 0, T: 0, tau: 0, r: r0 };
+}
+
+/**
+ * PG 座標時を dT だけ進める。dη/dT = 1 / (dT/dη) を RK4 で積分（Δη ≤ 2×10⁻³ の自動分割）。
+ * r と τ は η から閉形式で求めるので、τ の誤差は η(T) の積分誤差だけ（テストで相対 1e-5 未満を確認）。
+ * rStop を与えると r = rStop（η_stop）で止める（特異点手前の自動停止, SPEC §3）。dT ≤ 0 は何もしない。
+ */
+export function advanceFreeFallFromRest(state: FreeFallState, dT: number, rStop = 0): FreeFallState {
+  if (!(dT > 0)) return state;
+  const { r0 } = state;
+  const etaStop = rStop > 0 ? freeFallEtaAtRadius(r0, rStop) : Math.PI - 1e-6;
+  if (state.eta >= etaStop) return state;
+  const f = (e: number) => 1 / Math.max(freeFallDTdEta(r0, Math.min(e, etaStop)), 1e-300);
+  let eta = state.eta;
+  let T = state.T;
+  let remaining = dT;
+  for (let iter = 0; iter < 1_000_000 && remaining > 0 && eta < etaStop; iter++) {
+    const h = Math.min(remaining, 2e-3 * freeFallDTdEta(r0, eta));
+    if (!(h > 0)) break;
+    const k1 = f(eta);
+    const k2 = f(eta + 0.5 * h * k1);
+    const k3 = f(eta + 0.5 * h * k2);
+    const k4 = f(eta + h * k3);
+    const next = eta + (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+    if (next >= etaStop) {
+      // 停止点までの座標時を求積で補正して打ち切る
+      T += freeFallCoordinateTimeBetween(r0, eta, etaStop, 1);
+      eta = etaStop;
+      remaining = 0;
+      break;
+    }
+    eta = next;
+    T += h;
+    remaining -= h;
+  }
+  return {
+    r0,
+    eta,
+    T,
+    tau: dropFromRestProperTime(r0, eta),
+    r: dropFromRestRadius(r0, eta),
+  };
+}
+
+// ───────────────────────────── Milestone 1B：ホバリング青方偏移・基準系の切替 ─────────────────────────────
+
+/** ホバリング青方偏移の表示上限（SPEC §5.2：r → 1 で発散するため） */
+export const HOVER_BLUESHIFT_DISPLAY_MAX = 1000;
+
+export interface ClampedValue {
+  /** 表示値（上限でクランプ済み、NaN にならない） */
+  value: number;
+  /** 上限を超えた（∞ へ発散する）か */
+  diverged: boolean;
+  /** 物理的に定義されるか（r ≤ 1 では静止観測者が存在しないので false） */
+  defined: boolean;
+}
+
+/**
+ * 静止（ホバリング）観測者が受ける、無限遠の静止光源の光の青方偏移倍率 1/√(1 − 1/r)（MTW §25.2 の逆数）。
+ * r → 1 で発散するので maxDisplay でクランプし diverged を立てる。r ≤ 1 では定義されない（静止不能）。
+ */
+export function clampedHoverBlueshift(r: number, maxDisplay = HOVER_BLUESHIFT_DISPLAY_MAX): ClampedValue {
+  if (!(r > 1)) return { value: maxDisplay, diverged: true, defined: false };
+  const raw = 1 / Math.sqrt(1 - 1 / r);
+  if (!(raw <= maxDisplay)) return { value: maxDisplay, diverged: true, defined: true };
+  return { value: raw, diverged: false, defined: true };
+}
+
+/** 局所速度 β の基準系：r > 1 は静止観測者、r ≤ 1 は静止観測者が存在しないので雨滴（自由落下）系（SPEC §5.2） */
+export type BetaReferenceFrame = 'static' | 'raindrop';
+export function betaReferenceFrame(r: number): BetaReferenceFrame {
+  return r > 1 ? 'static' : 'raindrop';
+}
+
+/** 2 つの 4 元速度の相対速さ β = √(1 − 1/γ²)、γ = −u₁·u₂ */
+function relativeSpeed(x: Float64Vec3, u1: Vec4, u2: Vec4): number {
+  const g = -metricDot(x, u1, u2);
+  return g > 1 ? Math.sqrt(1 - 1 / (g * g)) : 0;
+}
+
+/** 観測者が同じ事象の雨滴観測者に対して持つ局所速さ β（全ての r > 0 で定義） */
+export function relativeSpeedToRaindrop(t: Tetrad, x: Float64Vec3): number {
+  return relativeSpeed(x, t.u, raindropTetrad(x).u);
+}
+
+/** 観測者が同じ事象の静止観測者に対して持つ局所速さ β（r > 1 のみ。r ≤ 1 は NaN） */
+export function relativeSpeedToStatic(t: Tetrad, x: Float64Vec3): number {
+  const r = Math.hypot(x[0], x[1], x[2]);
+  if (!(r > 1)) return Number.NaN;
+  return relativeSpeed(x, t.u, staticTetrad(x).u);
+}
+
 /**
  * 観測者系で「光源の方向」dir（単位ベクトル、テトラッドの x,y,z ラベル）から届く光子の 4 元運動量 k^μ。
  * 観測者が測るエネルギー E_obs = −k·u = energy。光子は −dir の方向に伝播する：k = E (u − dir^i e_i)。

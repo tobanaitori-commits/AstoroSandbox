@@ -39,16 +39,68 @@
     "toneMapping": "Tone mapping",
     "hideHud": "Hide HUD (H)",
     "showHud": "Show HUD (H)",
-    "hdrFallback": "Floating-point render targets are not supported here; HDR, TAA and bloom fall back to a simplified path."
+    "hdrFallback": "Floating-point render targets are not supported here; HDR, TAA and bloom fall back to a simplified path.",
+    "presets": "Presets",
+    "fallControls": "Fall controls",
+    "play": "Play",
+    "pause": "Pause",
+    "restart": "Restart",
+    "startRadius": "Start radius r₀ (logarithmic)",
+    "startRadiusValue": "r₀ = {value} R_s",
+    "enabled": "ON",
+    "disabled": "OFF",
+    "dynamicResolution": "Dynamic resolution",
+    "dynamicResolutionDesc": "If the frame time stays above the 33.3 ms (30 fps) target, the render resolution steps down (floor 0.40x); with enough headroom it steps back up to the quality preset's scale.",
+    "shareUrl": "Copy share URL",
+    "shareCopied": "Copied ✓",
+    "shareFailed": "Could not copy to the clipboard. Select the URL below and copy it manually."
   },
   "bhShowcase": {
     "views": {
       "overview": "Overview (static observer)",
-      "surface": "Look up from the planet surface"
+      "surface": "Look up from the planet surface",
+      "infall": "Free fall (through the horizon)",
+      "split": "Hovering vs free fall (split screen)"
     },
     "viewDesc": {
       "overview": "A static observer hovering outside the black hole. Drag to orbit, wheel to change the distance.",
-      "surface": "The surface of a planet orbiting at 10 R_s (inclination 10°), just outside the accretion disk (3–8.5 R_s). Its orbital velocity is applied to the observer's 4-velocity, so the sky shows aberration, Doppler shift and time dilation."
+      "surface": "The surface of a planet orbiting at 10 R_s (inclination 10°), just outside the accretion disk (3–8.5 R_s). Its orbital velocity is applied to the observer's 4-velocity, so the sky shows aberration, Doppler shift and time dilation.",
+      "infall": "An observer released from rest at r₀ who falls straight in (cycloid orbit). Painlevé–Gullstrand coordinates carry them smoothly through the horizon; the fall stops automatically at r = 0.12 R_s, just before the singularity. Drag to look around, wheel for field of view. Look up (outward) to see the outside sky even from inside.",
+      "split": "Left: an observer who keeps hovering at r₀ (holding position with a rocket). Right: a free-faller released from the same r₀ at the same moment. Proper time, blueshift and speed are compared at equal PG coordinate time T. Move r₀ toward 1.05 R_s and watch the hovering clock slow down while its blueshift and required acceleration shoot up."
+    },
+    "presets": {
+      "planetSurface": "Look up from a planet (10⁸ M☉, r = 10 R_s)",
+      "infallComparison": "Fall into 10 M☉ vs Sgr A* (r₀ = 5 R_s)",
+      "hoverVsFall": "Hovering vs free fall (r₀ = 2.2 R_s)"
+    },
+    "presetDesc": {
+      "planetSurface": "Flagship scene: the 10⁸ M☉ reference black hole seen from the surface of a planet orbiting at 10 R_s.",
+      "infallComparison": "Fall from 5 R_s. Switching the mass between 10 M☉ and Sgr A* leaves the picture unchanged but turns the horizon-to-singularity proper time from 10⁻⁴ s into about a minute.",
+      "hoverVsFall": "An observer who keeps hovering at 2.2 R_s side by side with one who falls from the same place."
+    },
+    "frame": {
+      "static": "relative to static observer",
+      "raindrop": "relative to raindrop (free-fall) frame"
+    },
+    "undefinedInside": {
+      "clock": "Undefined (no static clock exists inside the horizon)",
+      "hover": "Hovering impossible (inside the horizon r decreases whatever the thrust)"
+    },
+    "noSkyLight": "No starlight from infinity reaches this direction",
+    "blueshiftDiverged": "> {max}× (diverges to ∞ as r → R_s)",
+    "singularityTitle": "Stopped just before the singularity (r = 0.12 R_s)",
+    "singularityBody": "Known physics cannot describe what happens beyond this point (near the singularity general relativity itself breaks down and a theory of quantum gravity is needed). Press Restart to fall again.",
+    "singularityShort": "Stopped before the singularity (known physics cannot describe further)",
+    "massHintFall": "Changing the mass does not change the picture (everything scales with R_s). What changes is the real time scale: the horizon-to-singularity proper time is about 1.5×10⁻⁴ s for 10 M☉ and about 1 minute for Sgr A* (maximum πGM/c³).",
+    "split": {
+      "leftTitle": "◀ Hovering (at rest at r = r₀)",
+      "rightTitle": "Free fall (released from r₀) ▶",
+      "radius": "r = {r} R_s",
+      "tau": "Proper time τ = {tau} s",
+      "blueshift": "Starlight blueshift ×{g}",
+      "accel": "Required acceleration {a} g",
+      "beta": "β = {beta} ({frame})",
+      "inside": "Inside the event horizon: no static observers exist"
     },
     "masses": {
       "stellar": "10 M☉ (stellar-mass BH)",
@@ -71,7 +123,9 @@
     },
     "observer": {
       "static": "Static (hovering)",
-      "orbiting": "Planet surface (circular orbit)"
+      "orbiting": "Planet surface (circular orbit)",
+      "freeFall": "Free fall (released from rest at r₀)",
+      "split": "Hovering (left) vs free fall (right)"
     },
     "toneMaps": {
       "cinematic": "Cinematic (ACES Filmic)",
@@ -154,7 +208,14 @@
     "planetExaggerated": "Planet size (exaggerated to 0.28 R_s; a real terrestrial planet is ~10⁻⁵ R_s), surface, clouds and city lights",
     "surfaceObserverApprox": "Surface observer uses the circular-orbit velocity of the planet (spin and surface offset ignored)",
     "planetAtmosphere": "Mountain silhouette, city lights and sky tint on the surface (artistic, using analytic single Rayleigh/Mie scattering)",
-    "falseColor": "False-colour display of the observing band (intensity → colour ramp)"
+    "falseColor": "False-colour display of the observing band (intensity → colour ramp)",
+    "freeFallCycloid": "Free fall from rest (cycloid r = r₀(1 + cos η)/2, τ = (r₀^(3/2)/2)(η + sin η)) and PG coordinate time T",
+    "horizonPenetration": "Observer and light rays crossing the horizon continuously in PG coordinates (the sky seen from inside)",
+    "betaFrameSwitch": "At r ≤ R_s the reference for β switches to the raindrop (free-fall) frame (no static observers exist)",
+    "hoverObserver": "Hovering: clock √(1 − 1/r), starlight blueshift 1/√(1 − 1/r), required acceleration 1/(2r²√(1 − 1/r))",
+    "simultaneityConvention": "Left and right are compared at equal PG coordinate time T (\"simultaneity\" of distant events is a coordinate convention)",
+    "pastHorizonDark": "Rays that do not come from infinity (past-horizon directions) are drawn black (for a black hole formed by collapse they would show the infinitely redshifted surface of the collapsing star)",
+    "fallPlaybackRate": "Fall playback speed (varies with the faller's radius: dT/dt = 0.55 r^(3/2); the rate is shown in the HUD)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -198,7 +259,24 @@
     "timeScale": "Time scale (coordinate seconds per real second)",
     "planetPeriodS": "Planet orbital period (coordinate time) [s]",
     "diskDisplayTempK": "Disk display temperature (peak) [K]",
-    "diskPeakTempPhysK": "Disk physical temperature (Page & Thorne, 0.1 L_Edd, peak) [K]"
+    "diskPeakTempPhysK": "Disk physical temperature (Page & Thorne, 0.1 L_Edd, peak) [K]",
+    "startRadiusRs": "Start radius r₀ [R_s]",
+    "hoverRadiusRs": "Hovering: radius r = r₀ [R_s]",
+    "hoverClockRate": "Hovering: clock rate dτ/dt = √(1 − 1/r₀)",
+    "hoverProperTimeS": "Hovering: proper time τ_hover [s]",
+    "hoverBlueshift": "Hovering: starlight blueshift 1/√(1 − 1/r₀)",
+    "fallRadiusRs": "Faller radius r [R_s]",
+    "fallRadiusKm": "Faller radius r [km]",
+    "betaReference": "Reference frame for β",
+    "localBetaRaindrop": "Local speed β = v/c (relative to raindrop frame)",
+    "fallClockRate": "Faller clock dτ/dt (vs static clocks' coordinate time t)",
+    "hoverAccelHere": "Acceleration needed to hover at this radius [g]",
+    "fallProperTimeS": "Faller proper time τ_fall [s]",
+    "properTimeDifferenceS": "Proper-time difference τ_hover − τ_fall [s]",
+    "coordTimePgS": "PG coordinate time T (since release) [s]",
+    "remainingProperTimeS": "Proper time left until the singularity (r = 0) [s]",
+    "horizonToSingularityS": "Horizon-to-singularity proper time for this r₀ [s]",
+    "maxInteriorProperTimeS": "Maximum horizon-to-singularity proper time πGM/c³ [s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -206,7 +284,7 @@
       "units": "BH scenes: R_s = 1, c = 1 / Scale test: km"
     },
     "bhShowcase": {
-      "title": "Phase 1: A black hole seen from an orbiting planet",
+      "title": "Phase 1: Black hole (look up, fall in, hold on)",
       "units": "R_s = 1, c = 1 (time in R_s/c) / display converted to km, s, m/s² for the selected mass"
     },
     "selector": {
