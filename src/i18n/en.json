@@ -1,11 +1,13 @@
 {
   "app": {
     "title": "AstroSandbox",
-    "subtitle": "Phase 0 Technical Spike",
+    "subtitle": "Extreme Astrophysics & Relativistic Cosmic Laboratory",
     "loading": "Loading experiment module…",
     "webgl2Unavailable": "WebGL2 is not available in this browser. Please use a WebGL2-capable browser.",
     "runtimeError": "Render error: {message}",
-    "controlsHint": "Drag: rotate / Wheel: zoom (logarithmic)"
+    "controlsHint": "Drag: rotate / Wheel: zoom (logarithmic) / H: toggle HUD",
+    "controlsHintSurface": "Drag: look around / Wheel: field of view / H: toggle HUD",
+    "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover."
   },
   "hud": {
     "telemetry": "Telemetry",
@@ -28,7 +30,57 @@
     "showGrid": "Celestial grid",
     "on": "On",
     "off": "Off",
-    "resetCamera": "Reset camera"
+    "resetCamera": "Reset camera",
+    "experiment": "Experiment",
+    "view": "Viewpoint",
+    "blackHoleMass": "Black hole mass",
+    "band": "Observing band",
+    "accretionDisk": "Accretion disk",
+    "toneMapping": "Tone mapping",
+    "hideHud": "Hide HUD (H)",
+    "showHud": "Show HUD (H)",
+    "hdrFallback": "Floating-point render targets are not supported here; HDR, TAA and bloom fall back to a simplified path."
+  },
+  "bhShowcase": {
+    "views": {
+      "overview": "Overview (static observer)",
+      "surface": "Look up from the planet surface"
+    },
+    "viewDesc": {
+      "overview": "A static observer hovering outside the black hole. Drag to orbit, wheel to change the distance.",
+      "surface": "The surface of a planet orbiting at 10 R_s (inclination 10°), just outside the accretion disk (3–8.5 R_s). Its orbital velocity is applied to the observer's 4-velocity, so the sky shows aberration, Doppler shift and time dilation."
+    },
+    "masses": {
+      "stellar": "10 M☉ (stellar-mass BH)",
+      "sgrA": "4×10⁶ M☉ (Sgr A*)",
+      "supermassive": "10⁸ M☉ (supermassive BH)"
+    },
+    "bands": {
+      "visible": "Visible",
+      "h-alpha": "Hα",
+      "uv": "Ultraviolet",
+      "xray": "X-ray",
+      "ir": "Infrared"
+    },
+    "bandDesc": {
+      "visible": "Disk colours are the exact blackbody colours of a display temperature (peak 9000 K, artistic) shifted T → gT by the frequency ratio g.",
+      "h-alpha": "656.3 nm narrow band (2% width). Doppler shifts move the line out of the filter, so only regions with g ≈ 1 glow. False colour.",
+      "uv": "200 nm. The disk uses the physical temperature of a Page & Thorne relativistic thin disk (0.1 L_Edd). False colour.",
+      "xray": "1 keV. This is the Wien side of the physical temperature, so a small blueshift changes the brightness by orders of magnitude. No corona. False colour.",
+      "ir": "2.2 μm. The disk is smooth on the Rayleigh–Jeans side; Milky Way dust glows. False colour."
+    },
+    "observer": {
+      "static": "Static (hovering)",
+      "orbiting": "Planet surface (circular orbit)"
+    },
+    "toneMaps": {
+      "cinematic": "Cinematic (ACES Filmic)",
+      "scientific": "Scientific (Khronos PBR Neutral)"
+    },
+    "toneMapDesc": {
+      "cinematic": "Filmic contrast and colour roll-off. Bright blackbody colours drift toward yellow/white (artistic).",
+      "scientific": "Ratio-preserving compression. Bright blackbody emission keeps its hue and only desaturates toward white."
+    }
   },
   "modes": {
     "A": "Method A: Cubemap + lensing",
@@ -65,6 +117,7 @@
     "OBSERVED": "OBSERVED",
     "ESTABLISHED": "ESTABLISHED",
     "APPROXIMATION": "APPROXIMATION",
+    "ILLUSTRATIVE": "ILLUSTRATIVE",
     "THEORETICAL": "THEORETICAL"
   },
   "badges": {
@@ -81,7 +134,27 @@
     "realScale": "Real-scale geometry (true sizes and distances)",
     "exaggeratedScale": "Exaggerated display (sizes are not true scale)",
     "flatSpace": "Rendered in flat space (neutron-star lensing not implemented)",
-    "limbDarkening": "Linear limb darkening (coefficients are artistic)"
+    "limbDarkening": "Linear limb darkening (coefficients are artistic)",
+    "pgGeodesics": "Null geodesics in Painlevé–Gullstrand coordinates (bending, shadow, photon ring, multiple images)",
+    "timeDilation": "Time dilation dτ/dt (static √(1 − 1/r), circular orbit √(1 − 1.5/r))",
+    "aberrationDoppler": "Aberration, Doppler and gravitational red/blueshift from the observer's 4-velocity",
+    "lightTravelDelay": "Light travel time (disk and planet drawn at the retarded coordinate time along each ray)",
+    "circularOrbitVelocity": "Local circular-orbit speed β = √(1/(2(r − 1)))",
+    "keplerianRotation": "Keplerian rotation of disk gas Ω = √(M/r³)",
+    "diskGravRedshift": "Frequency ratio of disk light g = (k·u_obs)/(k·u_emit) (gravity + Doppler)",
+    "diskTurbulence": "Disk turbulence, filaments and hot spots (FBM, artistic)",
+    "diskRadiativeTransfer": "Simplified radiative transfer in the disk (blackbody source function, optical depth along coordinate length)",
+    "diskPageThorne": "Radial disk temperature profile T ∝ F^(1/4) (Page & Thorne 1974, Schwarzschild closed form; F = 0 at the ISCO)",
+    "diskDisplayTemperature": "Absolute visible disk temperature (display value, peak 9000 K; the physical value at 0.1 L_Edd is ~7×10⁴ K for 10⁸ M☉ and ~4×10⁶ K for 10 M☉)",
+    "bandThermalPT": "Physical temperature for the band (Page & Thorne disk at 0.1 L_Edd, no colour correction)",
+    "toneMapCinematic": "Cinematic tone mapping (ACES Filmic: hue and saturation shift at high intensity)",
+    "toneMapScientific": "Scientific tone mapping (Khronos PBR Neutral: hue-preserving luminance compression)",
+    "hAlphaLine": "Hα line emission (density-squared model, 2%-wide filter)",
+    "milkyWay": "Milky Way, dust lanes and nebulae (procedural)",
+    "planetExaggerated": "Planet size (exaggerated to 0.28 R_s; a real terrestrial planet is ~10⁻⁵ R_s), surface, clouds and city lights",
+    "surfaceObserverApprox": "Surface observer uses the circular-orbit velocity of the planet (spin and surface offset ignored)",
+    "planetAtmosphere": "Mountain silhouette, city lights and sky tint on the surface (artistic, using analytic single Rayleigh/Mie scattering)",
+    "falseColor": "False-colour display of the observing band (intensity → colour ramp)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -107,12 +180,38 @@
     "f32UlpRsgKm": "float32 quantum @ red supergiant (camera-relative) [km]",
     "naiveF32UlpKm": "Reference: float32 quantum of raw world coordinates [km]",
     "logDepthNs": "Log depth (neutron star near side)",
-    "logDepthRsg": "Log depth (red supergiant near side)"
+    "logDepthRsg": "Log depth (red supergiant near side)",
+    "observerKind": "Observer",
+    "blackHoleMassSolar": "BH mass [M☉]",
+    "schwarzschildRadiusKm": "Schwarzschild radius R_s [km]",
+    "cameraRadiusKm": "Camera radius r [km]",
+    "clockRate": "Proper-time rate dτ/dt",
+    "localBeta": "Local speed β = v/c (relative to static observer)",
+    "tidalAccel2m": "Tidal acceleration (across a 2 m body) [m/s²]",
+    "hoverAccel": "Acceleration needed to hover [m/s²]",
+    "hoverAccelG": "Acceleration needed to hover [g]",
+    "gForward": "Frequency ratio g of starlight along view (>1 blueshift)",
+    "gSkyMax": "Starlight frequency ratio, max (ahead)",
+    "gSkyMin": "Starlight frequency ratio, min (behind)",
+    "coordTimeS": "Coordinate time t [s]",
+    "properTimeS": "Observer proper time τ [s]",
+    "timeScale": "Time scale (coordinate seconds per real second)",
+    "planetPeriodS": "Planet orbital period (coordinate time) [s]",
+    "diskDisplayTempK": "Disk display temperature (peak) [K]",
+    "diskPeakTempPhysK": "Disk physical temperature (Page & Thorne, 0.1 L_Edd, peak) [K]"
   },
   "experiments": {
     "phase0Spike": {
       "title": "Phase 0: Compositing methods & large-scale precision",
       "units": "BH scenes: R_s = 1, c = 1 / Scale test: km"
+    },
+    "bhShowcase": {
+      "title": "Phase 1: A black hole seen from an orbiting planet",
+      "units": "R_s = 1, c = 1 (time in R_s/c) / display converted to km, s, m/s² for the selected mass"
+    },
+    "selector": {
+      "bhShowcase": "Phase 1: Black hole",
+      "phase0": "Phase 0: Technical spike"
     }
   }
 }

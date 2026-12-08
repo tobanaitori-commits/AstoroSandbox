@@ -1,8 +1,13 @@
 import type { PerspectiveCamera, WebGLRenderer } from 'three';
 import type { OrbitCameraRig } from './cameraRig';
 
-/** 信頼度バッジ（SPEC §3） */
-export type ConfidenceBadge = 'OBSERVED' | 'ESTABLISHED' | 'APPROXIMATION' | 'THEORETICAL';
+/**
+ * 信頼度バッジ（SPEC §3、5 種）。
+ *   APPROXIMATION：簡略化した物理近似・補間・未計算物理の代替
+ *   ILLUSTRATIVE ：科学的事実や厳密モデルではない、理解を助ける視覚的演出・誇張表現
+ */
+export type ConfidenceBadge = 'OBSERVED' | 'ESTABLISHED' | 'APPROXIMATION' | 'ILLUSTRATIVE' | 'THEORETICAL';
+export const CONFIDENCE_BADGES: readonly ConfidenceBadge[] = ['OBSERVED', 'ESTABLISHED', 'APPROXIMATION', 'ILLUSTRATIVE', 'THEORETICAL'];
 
 export interface BadgeEntry {
   /** i18n キー（例: 'badges.schwarzschildLensing'） */
@@ -58,6 +63,8 @@ export interface TelemetryFrame {
   values: Record<string, TelemetryValue>;
   /** 現在の状態に応じた要素ごとの信頼度バッジ（動的） */
   badges: BadgeEntry[];
+  /** UI の操作パネルに反映する実験の状態（表示用の数値ではない。HUD のトグルの選択状態などに使う） */
+  state?: Record<string, TelemetryValue>;
 }
 
 /** エンジン全体のテレメトリ（Telemetry Store に毎フレーム publish される） */
@@ -79,6 +86,8 @@ export interface EngineTelemetry {
   experimentId: string | null;
   experiment: TelemetryFrame;
   error: string | null;
+  /** WebGL コンテキスト喪失中（webglcontextlost 〜 webglcontextrestored 後の再初期化完了まで）。SPEC §2 */
+  contextLost: boolean;
 }
 
 /** UI → Core Engine のコマンド（React state を物理ループから参照しないための唯一の経路） */

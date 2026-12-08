@@ -1,0 +1,194 @@
+import type { Float64Vec3 } from '../../core/floatingOrigin';
+
+/**
+ * 高精細な全天スカイフィールド（GLSL ES 3.00）。[APPROXIMATION / ILLUSTRATIVE]
+ *   - 星：球面セルハッシュによる手続き生成（実在の星表ではない）。
+ *     微光星 4 層（S = 60, 140, 320, 700）と天の川（ダストレーン・バルジ・散光星雲）は
+ *     `SkyCubemap`（512 px/面 HDR キューブマップ）に事前ベイクして 1 フェッチで参照し、
+ *     明るい星 2 層（S = 11, 26）は毎フレーム高解像度・光線フットプリント付きで評価する。
+ * 物理として扱っている部分 [ESTABLISHED]：
+ *   - 観測者の周波数比 g（重力青方偏移＋ドップラー＋光行差）による色温度シフト T → gT・輝度変換。
+ *   - 点光源の立体角 1/g² 補正と重力レンズのフットプリント拡大。
+ *
+ * 依存：GLSL_P1_COMMON（uNoise, uBlackbody, p1* 関数）。
+ */
+
+const GLSL_SKYFIELD_CORE = /* glsl */ `
+// 帯域の光子温度 hν/k [K]
+uniform float uBandTheta;
+
+float p1StarTemperature(float h) {
+  // 主に K/M 型（橙〜赤）、次いで G/F（黄白）、少数の A/B（青白）
+  if (h < 0.52) return mix(2900.0, 4800.0, h / 0.52);
+  if (h < 0.86) return mix(4800.0, 7400.0, (h - 0.52) / 0.34);
+  return mix(7400.0, 26000.0, pow((h - 0.86) / 0.14, 1.6));
+}
+
+// 星の放射（可視：rgb、帯域：スカラー）。flux は静止系での相対フラックス。
+vec3 p1StarEmission(float T, float g, int band) {
+  float Tobs = g * T;
+  if (band == 0) {
+    vec4 bb = p1BlackbodyFull(Tobs);
+    vec4 bb0 = p1BlackbodyFull(T);
+    return bb.rgb / max(bb0.a, 1e-6) / (g * g);
+  }
+  if (band == 1) return vec3(0.15 * p1PlanckRatio(uBandTheta, Tobs, 10000.0) / (g * g));
+  return vec3(p1PlanckRatio(uBandTheta, Tobs, 10000.0) / (g * g));
+}
+
+// 1 層分の星。S：セル密度（1/rad）、prob：セルに星がある確率、peakMax：最大ピーク輝度（HDR）
+vec3 p1StarLayer(vec3 dir, float S, float prob, float peakMax, float seed, float sigmaRad, float sigmaRef, float g, int band) {
+  float sig = sigmaRad * S;
+  float resolved = 1.0 - smoothstep(0.11, 0.17, sig);
+  vec3 acc = vec3(0.0);
+  if (resolved > 0.0) {
+    vec3 p = dir * S;
+    vec3 base = floor(p - 0.5);
+    float fluxNorm = (sigmaRef * sigmaRef) / (sigmaRad * sigmaRad);
+    for (int i = 0; i < 8; i++) {
+      vec3 cell = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
+      float h = p1Hash13(cell + seed);
+      if (h < 1.0 - prob) continue;
+      vec3 j = vec3(p1Hash13(cell + seed + 1.37), p1Hash13(cell + seed + 2.71), p1Hash13(cell + seed + 5.13));
+      vec3 sd = normalize(cell + j);
+      vec3 sc = floor(sd * S);
+      if (any(notEqual(sc, cell))) continue;
+      float ang = length(dir - sd) * S;
+      float w = exp(-0.5 * ang * ang / (sig * sig));
+      if (w < 1e-4) continue;
+      float hb = p1Hash13(cell + seed + 7.77);
+      float peak = peakMax * hb * hb * hb * hb;
+      float T = p1StarTemperature(p1Hash13(cell + seed + 9.91));
+      acc += w * peak * fluxNorm * p1StarEmission(T, g, band);
+    }
+  }
+  float meanPeak = peakMax * 0.2;
+  float diffuse = prob * meanPeak * 6.2831853 * pow(sigmaRef * S, 2.0) * 0.55;
+  return acc * resolved + (1.0 - resolved) * diffuse * p1StarEmission(5200.0, g, band);
+}
+`;
+
+/** 事前ベイク用 GLSL（天の川＋ダストレーン＋微光星 4 層をキューブマップへ書き出す） */
+export const GLSL_SKYFIELD_BAKE = /* glsl */ `
+${GLSL_SKYFIELD_CORE}
+
+vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
+  vec3 gc = galactic * dir;
+  float b = asin(clamp(gc.z, -1.0, 1.0));
+  float l = atan(gc.y, gc.x);
+  float diskProf = exp(-0.5 * b * b / (0.105 * 0.105)) * (0.32 + 0.68 * exp(-0.5 * l * l / (1.25 * 1.25)));
+  float wide = exp(-0.5 * b * b / (0.28 * 0.28)) * (0.4 + 0.6 * exp(-0.5 * l * l / 1.8));
+  float bulge = exp(-0.5 * (l * l / (0.28 * 0.28) + b * b / (0.19 * 0.19)));
+
+  float clouds = p1FbmRot(dir * 1.7 + vec3(3.1, 0.2, 1.7), 5);
+  float grain = p1FbmRot(dir * 9.0 + vec3(1.3, 4.1, 0.7), 4);
+  float mott = mix(0.35, 1.6, smoothstep(0.3, 0.72, clouds)) * mix(0.75, 1.25, grain);
+
+  float dn1 = p1FbmRot(dir * 2.6 + vec3(7.3, 1.1, 2.9), 5);
+  float dn2 = p1FbmRot(dir * 6.5 + vec3(1.9, 8.4, 3.3), 5);
+  float dn3 = p1FbmRot(dir * 15.0 + vec3(5.5, 2.2, 9.1), 4);
+  float laneB = b - 0.022 * sin(l * 2.7 + 0.6) - 0.05 * (dn1 - 0.5);
+  float lane = exp(-0.5 * laneB * laneB / (0.038 * 0.038));
+  float dust = lane * (0.55 + 1.3 * smoothstep(0.38, 0.66, dn1));
+  dust += exp(-0.5 * b * b / (0.12 * 0.12)) * smoothstep(0.52, 0.72, dn2) * 0.9;
+  dust += exp(-0.5 * b * b / (0.09 * 0.09)) * smoothstep(0.56, 0.74, dn3) * 0.6 * (0.5 + dn2);
+  dust = max(dust, 0.0);
+  vec3 extinction = exp(-dust * vec3(1.55, 2.0, 2.7));
+
+  vec3 diskCol = vec3(0.80, 0.82, 0.92);
+  vec3 bulgeCol = vec3(1.0, 0.78, 0.52);
+  vec3 em = diskCol * (diskProf * mott * 0.085 + wide * 0.012) + bulgeCol * bulge * mott * 0.32;
+
+  float nebA = p1FbmRot(dir * 4.4 + vec3(11.0, 3.0, 5.0), 5);
+  float nebB = p1FbmRot(dir * 5.3 + vec3(2.0, 13.0, 7.0), 5);
+  float nebMask = exp(-0.5 * b * b / (0.085 * 0.085));
+  float hii = smoothstep(0.6, 0.8, nebA) * nebMask;
+  float oiii = smoothstep(0.66, 0.84, nebB) * nebMask;
+
+  // キューブマップ 1 ピクセルの角幅（512 px/面 基準）
+  float cubePix = 0.00306796;
+  float sigmaCube = cubePix * 0.62;
+  float plane = exp(-0.5 * b * b / (0.16 * 0.16));
+  vec3 faintStars = vec3(0.0);
+  faintStars += p1StarLayer(dir, 60.0, 0.26 * (0.6 + 0.9 * plane), 3.0, 31.0, sigmaCube, sigmaCube, 1.0, band);
+  faintStars += p1StarLayer(dir, 140.0, 0.22 * (0.45 + 1.3 * plane), 1.6, 47.0, sigmaCube, sigmaCube, 1.0, band);
+  faintStars += p1StarLayer(dir, 320.0, 0.18 * (0.35 + 1.8 * plane), 0.8, 59.0, sigmaCube, sigmaCube, 1.0, band);
+  faintStars += p1StarLayer(dir, 700.0, 0.16 * (0.25 + 2.4 * plane), 0.42, 73.0, sigmaCube, sigmaCube, 1.0, band);
+
+  float extScalar = dot(extinction, vec3(0.3333));
+  vec3 mw;
+  if (band == 0) {
+    vec3 neb = vec3(1.0, 0.25, 0.48) * hii * 0.05 + vec3(0.25, 0.85, 0.95) * oiii * 0.025;
+    mw = (em + neb + faintStars) * extinction;
+  } else {
+    float lum = dot(em, vec3(0.2126, 0.7152, 0.0722));
+    if (band == 1) mw = vec3((lum * 0.25 + hii * 0.35) * extScalar);
+    else if (band == 2) mw = vec3(lum * 0.12 * pow(extScalar, 2.0));
+    else if (band == 3) mw = vec3(bulge * 0.02 + 0.002);
+    else mw = vec3(lum * 0.6 * sqrt(extScalar) + dust * diskProf * 0.06 + dust * 0.01);
+    mw += faintStars * extScalar;
+  }
+  return vec4(mw, extScalar);
+}
+`;
+
+/** リアルタイム参照用 GLSL（事前ベイク済み uSkyCube ＋ 明るい星 2 層＋任意グリッド） */
+export const GLSL_SKYFIELD = /* glsl */ `
+${GLSL_SKYFIELD_CORE}
+
+uniform samplerCube uSkyCube;
+uniform float uSkyCubeLdr;
+
+vec3 p1Grid(vec3 d, float pixelAngle) {
+  float lat = asin(clamp(d.y, -1.0, 1.0));
+  float lon = atan(d.z, d.x);
+  float stepA = P1_PI / 12.0;
+  float dLat = abs(fract(lat / stepA + 0.5) - 0.5) * stepA;
+  float dLon = abs(fract(lon / stepA + 0.5) - 0.5) * stepA * cos(lat);
+  float w = pixelAngle * 1.2;
+  float line = max(1.0 - smoothstep(0.0, w, dLat), 1.0 - smoothstep(0.0, w, dLon));
+  float equator = 1.0 - smoothstep(0.0, w * 1.5, abs(lat));
+  return vec3(0.10, 0.35, 0.45) * line * 0.25 + vec3(0.5, 0.25, 0.08) * equator * 0.35;
+}
+
+/**
+ * 全天の放射輝度。
+ *   dir: 光源方向（BH 静止系）, footprint: このピクセルが覆う脱出方向の角幅 [rad]（レンズ込み）,
+ *   pixelAngle: レンズなしのピクセル角幅 [rad], g: 観測者の周波数比 E_obs/E_∞
+ */
+vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band) {
+  vec4 baked = texture(uSkyCube, dir);
+  if (uSkyCubeLdr > 0.5) {
+    baked.rgb = baked.rgb / max(1.0 - baked.rgb, vec3(1e-3));
+  }
+  vec3 bg = baked.rgb;
+  if (band == 0) {
+    vec3 shift = p1BlackbodyChroma(5500.0 * g) / max(p1BlackbodyChroma(5500.0), vec3(1e-4)) * (g * g * g);
+    bg *= shift;
+  } else {
+    bg *= 1.0 / max(g * g, 1e-4);
+  }
+
+  float sigmaRef = pixelAngle * 0.62;
+  float sigma = max(sigmaRef, footprint * 0.62);
+  vec3 brightStars = vec3(0.0);
+  brightStars += p1StarLayer(dir, 11.0, 0.30, 15.0, 0.0, sigma, sigmaRef, g, band);
+  brightStars += p1StarLayer(dir, 26.0, 0.30, 6.0, 17.0, sigma, sigmaRef, g, band);
+  return bg + brightStars * baked.a;
+}
+`;
+
+/**
+ * 銀河座標系への回転行列（行 = 銀河座標の基底を BH 静止系で表したもの）。
+ * 既定の俯瞰カメラ（+z 側から BH を見る）で天の川が画面を斜め約 35° に横切り、バルジが BH の脇に来るよう選んだ演出値。
+ */
+export function galacticRotationRowMajor(): number[] {
+  const tilt = (35 * Math.PI) / 180;
+  const a: Float64Vec3 = [Math.cos(tilt), Math.sin(tilt), 0];
+  const b: Float64Vec3 = [0, 0, -1];
+  const n: Float64Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const c0 = (18 * Math.PI) / 180;
+  const c: Float64Vec3 = [Math.cos(c0) * b[0] + Math.sin(c0) * a[0], Math.cos(c0) * b[1] + Math.sin(c0) * a[1], Math.cos(c0) * b[2] + Math.sin(c0) * a[2]];
+  const y: Float64Vec3 = [n[1] * c[2] - n[2] * c[1], n[2] * c[0] - n[0] * c[2], n[0] * c[1] - n[1] * c[0]];
+  return [c[0], c[1], c[2], y[0], y[1], y[2], n[0], n[1], n[2]];
+}

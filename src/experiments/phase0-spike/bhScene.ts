@@ -215,9 +215,10 @@ export class BlackHoleCompositingScene {
     const list: BadgeEntry[] = [
       { elementKey: 'badges.schwarzschildLensing', badge: 'ESTABLISHED' },
       { elementKey: 'badges.circularOrbits', badge: 'ESTABLISHED' },
-      { elementKey: 'badges.photonRingGlow', badge: 'APPROXIMATION' },
-      { elementKey: 'badges.proceduralStars', badge: 'APPROXIMATION' },
-      { elementKey: 'badges.planetShading', badge: 'APPROXIMATION' },
+      // 視覚的演出（SPEC §3 [ILLUSTRATIVE]）
+      { elementKey: 'badges.photonRingGlow', badge: 'ILLUSTRATIVE' },
+      { elementKey: 'badges.proceduralStars', badge: 'ILLUSTRATIVE' },
+      { elementKey: 'badges.planetShading', badge: 'ILLUSTRATIVE' },
     ];
     if (this.mode === 'A') list.push({ elementKey: 'badges.modeA', badge: 'APPROXIMATION' });
     if (this.mode === 'B') {

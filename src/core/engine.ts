@@ -19,16 +19,17 @@ export function initialEngineTelemetry(): EngineTelemetry {
     fps: 0,
     frameTimeMs: 0,
     cpuTimeMs: 0,
-    renderScale: 1,
+    renderScale: 0.75,
     drawingBufferWidth: 0,
     drawingBufferHeight: 0,
-    quality: 'high',
+    quality: 'medium',
     physicsHz: 0,
     publishHz: 0,
     reactHz: 0,
     experimentId: null,
     experiment: EMPTY_FRAME,
     error: null,
+    contextLost: false,
   };
 }
 
@@ -54,13 +55,17 @@ export class CoreEngine {
   private rafId = 0;
   private running = false;
   private disposed = false;
-  private quality: QualityPreset = 'high';
-  private renderScale = 1;
+  private quality: QualityPreset = 'medium';
+  private renderScale = 0.75;
   private readonly commandQueue: EngineCommand[] = [];
   private readonly resizeObserver: ResizeObserver;
   private readonly cleanupFns: (() => void)[] = [];
   private startTime = 0;
   private lastFrameTime = -1;
+  /** コンテキスト喪失復帰のため、最後に読み込んだ実験のファクトリとプリセットを保持 */
+  private lastFactory: (() => Promise<ExperimentModule>) | null = null;
+  private lastPreset: PresetConfig | undefined = undefined;
+  private contextLost = false;
 
   // 計測
   private frameTimeEma = 16.7;
@@ -102,6 +107,7 @@ export class CoreEngine {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(canvas);
     this.installInput();
+    this.installContextLossHandlers();
     this.applyQuality(this.quality);
   }
 
@@ -121,6 +127,8 @@ export class CoreEngine {
 
   /** 実験モジュールを（動的 import 済みのファクトリから）読み込む */
   async loadExperiment(factory: () => Promise<ExperimentModule>, preset?: PresetConfig): Promise<void> {
+    this.lastFactory = factory;
+    this.lastPreset = preset;
     const token = ++this.loadToken;
     const mod = await factory();
     if (this.disposed || token !== this.loadToken) {
@@ -138,8 +146,9 @@ export class CoreEngine {
   }
 
   start(): void {
-    if (this.running || this.disposed) return;
+    if (this.running || this.disposed || this.contextLost) return;
     this.running = true;
+    this.lastFrameTime = -1;
     this.startTime = performance.now();
     this.windowStart = this.startTime;
     this.rafId = requestAnimationFrame(this.frame);
@@ -220,8 +229,52 @@ export class CoreEngine {
       experimentId: this.module?.id ?? null,
       experiment: this.module ? this.module.telemetry() : EMPTY_FRAME,
       error,
+      contextLost: false,
     });
   };
+
+  /**
+   * WebGL コンテキスト喪失と復帰（SPEC §2）。
+   *   lost    ：preventDefault()（復帰を許可）→ rAF ループ停止 → TelemetryStore に contextLost を通知。
+   *   restored：three.js は内部状態（拡張・キャッシュ）を自前で再初期化するが、実験モジュールが持つ GPU リソース
+   *             （ベイク済みキューブマップ・LUT・HDR レンダーターゲット・TAA 履歴）の中身は失われているため、
+   *             実験モジュールを破棄し、直前の状態（telemetry().state をプリセットに上書き）で読み込み直してからループを再開する。
+   */
+  private installContextLossHandlers(): void {
+    const c = this.canvas;
+    const lost = (e: Event) => {
+      e.preventDefault();
+      if (this.disposed) return;
+      this.contextLost = true;
+      this.running = false;
+      cancelAnimationFrame(this.rafId);
+      this.store.publish({ ...this.store.getLatest(), contextLost: true, error: null });
+    };
+    const restored = () => {
+      if (this.disposed) return;
+      const factory = this.lastFactory;
+      const state = this.module?.telemetry().state;
+      const preset: PresetConfig | undefined = state ? { ...this.lastPreset, ...state } : this.lastPreset;
+      // 失われたコンテキストに対する dispose は no-op だが、JS 側の参照を確実に解放する
+      this.module?.dispose();
+      this.module = null;
+      this.contextLost = false;
+      this.renderer.setPixelRatio(this.renderScale);
+      this.handleResize();
+      this.start();
+      if (factory) {
+        this.loadExperiment(factory, preset).catch((err: unknown) => {
+          this.store.publish({ ...this.store.getLatest(), error: err instanceof Error ? err.message : String(err) });
+        });
+      }
+    };
+    c.addEventListener('webglcontextlost', lost, false);
+    c.addEventListener('webglcontextrestored', restored, false);
+    this.cleanupFns.push(() => {
+      c.removeEventListener('webglcontextlost', lost, false);
+      c.removeEventListener('webglcontextrestored', restored, false);
+    });
+  }
 
   private processCommands(): void {
     while (this.commandQueue.length > 0) {

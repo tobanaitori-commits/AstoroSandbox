@@ -228,9 +228,10 @@ export class ScaleScene {
       { elementKey: 'badges.radiiRepresentative', badge: 'APPROXIMATION' },
       this.display === 'real'
         ? { elementKey: 'badges.realScale', badge: 'ESTABLISHED' }
-        : { elementKey: 'badges.exaggeratedScale', badge: 'APPROXIMATION' },
+        : { elementKey: 'badges.exaggeratedScale', badge: 'ILLUSTRATIVE' },
       { elementKey: 'badges.flatSpace', badge: 'APPROXIMATION' },
-      { elementKey: 'badges.limbDarkening', badge: 'APPROXIMATION' },
+      // 線形周縁減光の法則は近似だが、係数は演出値
+      { elementKey: 'badges.limbDarkening', badge: 'ILLUSTRATIVE' },
     ];
   }
 

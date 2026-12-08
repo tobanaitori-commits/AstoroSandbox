@@ -1,0 +1,526 @@
+import * as THREE from 'three';
+import type { QualityPreset } from '../../core/types';
+import { TONE_MAPPING_INDEX, haltonJitterSequence, type ToneMappingMode } from './postMath';
+
+/**
+ * HDR ポストプロセス基盤（SPEC §4, §9.1）。WebGL2。
+ *
+ *   シーン（HDR, RGBA16F, ジッタ付き）
+ *     → TAA（Halton(2,3) ジッタ＋履歴 ping-pong、3×3 近傍の YCoCg 分散クリップ、Karis の輝度重み）
+ *     → ブルーム（13 タップ・Karis 平均＋ソフトニー閾値の前置フィルタ → N 段ダウンサンプル → テント・アップサンプル加算）
+ *     → 合成（露出 → トーンマップ〔映像：ACES Filmic（Hill のフィット）／科学：Khronos PBR Neutral〕
+ *              / 観測波長の偽色 → sRGB OETF → IGN ディザ）→ 画面
+ *
+ * 参考：
+ *   - B. Karis, "High Quality Temporal Supersampling", SIGGRAPH 2014 Advances（TAA, YCoCg クリップ, 輝度重み）
+ *   - M. Salvi, "An Excursion in Temporal Supersampling", GDC 2016（分散クリップ）
+ *   - J. Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", SIGGRAPH 2014
+ *     （13 タップ・ダウンサンプル、テント・アップサンプル、Karis 平均、Interleaved Gradient Noise）
+ *   - S. Hill, ACES fitted（BakingLab, MIT License）／ K. Narkowicz, "ACES Filmic Tone Mapping Curve" (2015)
+ *   - Khronos Group, "PBR Neutral Tone Mapping"（KhronosGroup/ToneMapping, Apache-2.0）
+ *
+ * EXT_color_buffer_float が無い環境：RGBA8 の 1 パス合成にフォールバック（シーンは c/(1+c) で符号化）。TAA・ブルームは無効。
+ */
+
+export type ObservationBand = 'visible' | 'h-alpha' | 'uv' | 'xray' | 'ir';
+export const OBSERVATION_BANDS: readonly ObservationBand[] = ['visible', 'h-alpha', 'uv', 'xray', 'ir'];
+export const BAND_INDEX: Record<ObservationBand, number> = { visible: 0, 'h-alpha': 1, uv: 2, xray: 3, ir: 4 };
+
+interface PostQuality {
+  taa: boolean;
+  jitterSamples: number;
+  bloomLevels: number;
+}
+
+const POST_QUALITY: Record<QualityPreset, PostQuality> = {
+  low: { taa: true, jitterSamples: 8, bloomLevels: 3 },
+  medium: { taa: true, jitterSamples: 8, bloomLevels: 4 },
+  high: { taa: true, jitterSamples: 16, bloomLevels: 5 },
+  ultra: { taa: true, jitterSamples: 16, bloomLevels: 5 },
+};
+
+const vertexShader = /* glsl */ `
+out vec2 vUv;
+void main() {
+  vUv = position.xy * 0.5 + 0.5;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+const GLSL_HEAD = /* glsl */ `
+precision highp float;
+in vec2 vUv;
+layout(location = 0) out highp vec4 fragColor;
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float maxc(vec3 c) { return max(c.r, max(c.g, c.b)); }
+`;
+
+const taaFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uCurrent;
+uniform sampler2D uHistory;
+uniform vec2 uTexel;
+uniform float uHistoryValid;
+uniform float uAlpha;
+
+vec3 toYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
+vec3 fromYCoCg(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
+// 可逆トーンマップ（HDR の外れ値がクリップ範囲を支配しないように）
+vec3 tm(vec3 c) { return c / (1.0 + maxc(c)); }
+vec3 itm(vec3 c) { return c / max(1.0 - maxc(c), 1e-4); }
+
+void main() {
+  vec3 cur = max(texture(uCurrent, vUv).rgb, vec3(0.0));
+  if (uHistoryValid < 0.5) { fragColor = vec4(cur, 1.0); return; }
+  vec3 m1 = vec3(0.0);
+  vec3 m2 = vec3(0.0);
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec3 s = toYCoCg(tm(max(texture(uCurrent, vUv + vec2(float(i), float(j)) * uTexel).rgb, vec3(0.0))));
+      m1 += s;
+      m2 += s * s;
+    }
+  }
+  vec3 mean = m1 / 9.0;
+  vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
+  vec3 mn = mean - 1.25 * sigma;
+  vec3 mx = mean + 1.25 * sigma;
+  vec3 hist = max(texture(uHistory, vUv).rgb, vec3(0.0));
+  vec3 hy = clamp(toYCoCg(tm(hist)), mn, mx);
+  hist = max(itm(fromYCoCg(hy)), vec3(0.0));
+  float wc = uAlpha / (1.0 + luma(cur));
+  float wh = (1.0 - uAlpha) / (1.0 + luma(hist));
+  fragColor = vec4((cur * wc + hist * wh) / (wc + wh), 1.0);
+}
+`;
+
+const downFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uSrc;
+uniform vec2 uSrcTexel;
+uniform float uPrefilter;
+uniform vec3 uCurve; // (threshold − knee, 2·knee, 0.25/knee)
+uniform float uThreshold;
+
+vec3 S(float x, float y) { return texture(uSrc, vUv + vec2(x, y) * uSrcTexel).rgb; }
+vec3 karisAvg(vec3 a, vec3 b, vec3 c, vec3 d, out float w) {
+  vec3 m = (a + b + c + d) * 0.25;
+  w = 1.0 / (1.0 + luma(m));
+  return m;
+}
+void main() {
+  vec3 a = S(-2.0, -2.0); vec3 b = S(0.0, -2.0); vec3 c = S(2.0, -2.0);
+  vec3 d = S(-1.0, -1.0); vec3 e = S(1.0, -1.0);
+  vec3 f = S(-2.0, 0.0); vec3 g = S(0.0, 0.0); vec3 h = S(2.0, 0.0);
+  vec3 i = S(-1.0, 1.0); vec3 j = S(1.0, 1.0);
+  vec3 k = S(-2.0, 2.0); vec3 l = S(0.0, 2.0); vec3 m = S(2.0, 2.0);
+  vec3 o;
+  if (uPrefilter > 0.5) {
+    // Karis 平均：明るい単一ピクセル（星・光子リングのスパイク）がちらつかないよう、グループごとに 1/(1+L) で重み付け
+    float w0; float w1; float w2; float w3; float w4;
+    vec3 g0 = karisAvg(d, e, i, j, w0);
+    vec3 g1 = karisAvg(a, b, f, g, w1);
+    vec3 g2 = karisAvg(b, c, g, h, w2);
+    vec3 g3 = karisAvg(f, g, k, l, w3);
+    vec3 g4 = karisAvg(g, h, l, m, w4);
+    w0 *= 0.5; w1 *= 0.125; w2 *= 0.125; w3 *= 0.125; w4 *= 0.125;
+    o = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / (w0 + w1 + w2 + w3 + w4);
+    // ソフトニー閾値
+    float br = maxc(o);
+    float rq = clamp(br - uCurve.x, 0.0, uCurve.y);
+    rq = uCurve.z * rq * rq;
+    o *= max(rq, br - uThreshold) / max(br, 1e-5);
+  } else {
+    o = (d + e + i + j) * 0.125 + (a + c + k + m) * 0.03125 + (b + f + h + l) * 0.0625 + g * 0.125;
+  }
+  fragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+
+const upFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uLower;
+uniform sampler2D uCurrent;
+uniform vec2 uLowerTexel;
+uniform float uLowerWeight;
+vec3 tent(sampler2D t, vec2 uv, vec2 tx) {
+  vec3 s = texture(t, uv + vec2(-1.0, -1.0) * tx).rgb;
+  s += texture(t, uv + vec2(0.0, -1.0) * tx).rgb * 2.0;
+  s += texture(t, uv + vec2(1.0, -1.0) * tx).rgb;
+  s += texture(t, uv + vec2(-1.0, 0.0) * tx).rgb * 2.0;
+  s += texture(t, uv).rgb * 4.0;
+  s += texture(t, uv + vec2(1.0, 0.0) * tx).rgb * 2.0;
+  s += texture(t, uv + vec2(-1.0, 1.0) * tx).rgb;
+  s += texture(t, uv + vec2(0.0, 1.0) * tx).rgb * 2.0;
+  s += texture(t, uv + vec2(1.0, 1.0) * tx).rgb;
+  return s / 16.0;
+}
+void main() {
+  fragColor = vec4(texture(uCurrent, vUv).rgb + tent(uLower, vUv, uLowerTexel) * uLowerWeight, 1.0);
+}
+`;
+
+const compositeFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform vec2 uBloomTexel;
+uniform float uBloomStrength;
+uniform float uExposure;
+uniform float uVignette;
+uniform float uDecodeLdr;
+uniform float uFrame;
+uniform int uBand;
+
+// ACES Filmic（S. Hill のフィット。GLSL の mat3 は列優先なので転置して記述）。src/render/post/postMath.ts と同一。
+const mat3 ACES_IN = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+const mat3 ACES_OUT = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+vec3 rrtOdt(vec3 v) {
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return a / b;
+}
+vec3 aces(vec3 c) { return clamp(ACES_OUT * rrtOdt(ACES_IN * c), 0.0, 1.0); }
+
+// Khronos PBR Neutral（科学モード。src/render/post/postMath.ts khronosPbrNeutral と同一式）。
+// チャンネル同率の圧縮＋白への脱飽和のみ → 黒体放射の色相（チャンネルの大小関係）を保つ。
+vec3 pbrNeutral(vec3 color) {
+  const float startCompression = 0.8 - 0.04;
+  const float desaturation = 0.15;
+  float x = min(color.r, min(color.g, color.b));
+  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  color -= offset;
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < startCompression) return color;
+  const float d = 1.0 - startCompression;
+  float newPeak = 1.0 - d * d / (peak + d - startCompression);
+  color *= newPeak / peak;
+  float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return mix(color, vec3(newPeak), g);
+}
+
+uniform int uToneMap; // 0: 映像 ACES Filmic, 1: 科学 Khronos PBR Neutral
+vec3 toneMap(vec3 c) { return uToneMap == 1 ? clamp(pbrNeutral(max(c, vec3(0.0))), 0.0, 1.0) : aces(c); }
+
+vec3 srgb(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+// 観測波長の偽色ランプ（出力は sRGB 値）[APPROXIMATION]
+vec3 ramp4(float t, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
+  t = clamp(t, 0.0, 1.0) * 3.0;
+  if (t < 1.0) return mix(c0, c1, t);
+  if (t < 2.0) return mix(c1, c2, t - 1.0);
+  return mix(c2, c3, t - 2.0);
+}
+vec3 falseColor(int band, float t) {
+  if (band == 1) return ramp4(t, vec3(0.0), vec3(0.32, 0.0, 0.03), vec3(0.92, 0.10, 0.16), vec3(1.0, 0.80, 0.84));
+  if (band == 2) return ramp4(t, vec3(0.0), vec3(0.14, 0.02, 0.38), vec3(0.52, 0.30, 1.0), vec3(0.92, 0.88, 1.0));
+  if (band == 3) return ramp4(t, vec3(0.0), vec3(0.0, 0.06, 0.32), vec3(0.10, 0.70, 1.0), vec3(0.95, 1.0, 1.0));
+  return ramp4(t, vec3(0.0), vec3(0.30, 0.02, 0.0), vec3(1.0, 0.45, 0.05), vec3(1.0, 0.95, 0.72));
+}
+
+vec3 tentBloom(vec2 uv) {
+  vec2 tx = uBloomTexel;
+  vec3 s = texture(uBloom, uv + vec2(-1.0, -1.0) * tx).rgb;
+  s += texture(uBloom, uv + vec2(0.0, -1.0) * tx).rgb * 2.0;
+  s += texture(uBloom, uv + vec2(1.0, -1.0) * tx).rgb;
+  s += texture(uBloom, uv + vec2(-1.0, 0.0) * tx).rgb * 2.0;
+  s += texture(uBloom, uv).rgb * 4.0;
+  s += texture(uBloom, uv + vec2(1.0, 0.0) * tx).rgb * 2.0;
+  s += texture(uBloom, uv + vec2(-1.0, 1.0) * tx).rgb;
+  s += texture(uBloom, uv + vec2(0.0, 1.0) * tx).rgb * 2.0;
+  s += texture(uBloom, uv + vec2(1.0, 1.0) * tx).rgb;
+  return s / 16.0;
+}
+
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+void main() {
+  vec3 hdr = texture(uScene, vUv).rgb;
+  if (uDecodeLdr > 0.5) hdr = hdr / max(1.0 - hdr, vec3(1e-3));
+  vec3 c = hdr;
+  if (uBloomStrength > 0.0) c += tentBloom(vUv) * uBloomStrength;
+  c *= uExposure;
+  vec2 cv = vUv - 0.5;
+  c *= mix(1.0, smoothstep(0.95, 0.15, length(cv * vec2(1.25, 1.0))), uVignette);
+  vec3 o;
+  if (uBand == 0) {
+    o = srgb(toneMap(c));
+  } else {
+    float t = toneMap(vec3(luma(c))).g;
+    o = falseColor(uBand, pow(t, 0.85));
+  }
+  // 三角分布ディザ（±1 LSB）でバンディングを除去
+  float n = ign(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0)) + ign(gl_FragCoord.yx * 1.37 + 17.0 + 3.17 * mod(uFrame, 64.0)) - 1.0;
+  o += n / 255.0;
+  fragColor = vec4(o, 1.0);
+}
+`;
+
+function makeMaterial(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader,
+    fragmentShader,
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+  });
+}
+
+export class HdrPostPipeline {
+  /** float/half-float のカラーバッファに描画できるか */
+  readonly supportsFloat: boolean;
+  /** シーン（レイトレーサー）の描画先：RGBA16F, LinearFilter, depthBuffer あり */
+  readonly sceneTarget: THREE.WebGLRenderTarget;
+
+  exposure = 1;
+  bloomStrength = 0.6;
+  bloomThreshold = 1.0;
+  bloomKnee = 0.6;
+  vignette = 0.3;
+  band = 0;
+  /** トーンマッピング（映像 ACES Filmic ／ 科学 Khronos PBR Neutral） */
+  toneMapping: ToneMappingMode = 'cinematic';
+
+  private readonly history: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null;
+  private down: THREE.WebGLRenderTarget[] = [];
+  private up: THREE.WebGLRenderTarget[] = [];
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly quad: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly taaMat: THREE.ShaderMaterial;
+  private readonly downMat: THREE.ShaderMaterial;
+  private readonly upMat: THREE.ShaderMaterial;
+  private readonly compositeMat: THREE.ShaderMaterial;
+  private width = 0;
+  private height = 0;
+  private quality: PostQuality = POST_QUALITY.high;
+  private jitterSeq: [number, number][] = haltonJitterSequence(16);
+  private frameIndex = 0;
+  private readIndex = 0;
+  private historyValid = false;
+  /** 今フレームのジッタ（NDC 単位） */
+  readonly jitterNdc = new THREE.Vector2();
+
+  constructor(renderer: THREE.WebGLRenderer) {
+    const gl = renderer.getContext();
+    this.supportsFloat = gl.getExtension('EXT_color_buffer_float') !== null || gl.getExtension('EXT_color_buffer_half_float') !== null;
+    const type = this.supportsFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const rt = (depth: boolean) =>
+      new THREE.WebGLRenderTarget(1, 1, {
+        type,
+        format: THREE.RGBAFormat,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: depth,
+        generateMipmaps: false,
+        wrapS: THREE.ClampToEdgeWrapping,
+        wrapT: THREE.ClampToEdgeWrapping,
+      });
+    this.sceneTarget = rt(true);
+    this.history = this.supportsFloat ? [rt(false), rt(false)] : null;
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    this.taaMat = makeMaterial(taaFrag, {
+      uCurrent: { value: null },
+      uHistory: { value: null },
+      uTexel: { value: new THREE.Vector2() },
+      uHistoryValid: { value: 0 },
+      uAlpha: { value: 0.1 },
+    });
+    this.downMat = makeMaterial(downFrag, {
+      uSrc: { value: null },
+      uSrcTexel: { value: new THREE.Vector2() },
+      uPrefilter: { value: 0 },
+      uCurve: { value: new THREE.Vector3() },
+      uThreshold: { value: 1 },
+    });
+    this.upMat = makeMaterial(upFrag, {
+      uLower: { value: null },
+      uCurrent: { value: null },
+      uLowerTexel: { value: new THREE.Vector2() },
+      uLowerWeight: { value: 1 },
+    });
+    this.compositeMat = makeMaterial(compositeFrag, {
+      uScene: { value: null },
+      uBloom: { value: null },
+      uBloomTexel: { value: new THREE.Vector2() },
+      uBloomStrength: { value: 0 },
+      uExposure: { value: 1 },
+      uVignette: { value: 0.3 },
+      uDecodeLdr: { value: this.supportsFloat ? 0 : 1 },
+      uFrame: { value: 0 },
+      uBand: { value: 0 },
+      uToneMap: { value: 0 },
+    });
+    this.quad = new THREE.Mesh(geometry, this.compositeMat);
+    this.quad.frustumCulled = false;
+    this.scene.add(this.quad);
+  }
+
+  /** シーンを c/(1+c) で符号化する必要があるか（float バッファ非対応時） */
+  get encodeLdr(): boolean {
+    return !this.supportsFloat;
+  }
+
+  get taaEnabled(): boolean {
+    return this.supportsFloat && this.quality.taa;
+  }
+
+  get bloomLevels(): number {
+    return this.supportsFloat ? this.quality.bloomLevels : 0;
+  }
+
+  setQuality(q: QualityPreset): void {
+    const next = POST_QUALITY[q];
+    if (next === this.quality) return;
+    this.quality = next;
+    this.jitterSeq = haltonJitterSequence(next.jitterSamples);
+    this.rebuildBloomChain();
+    this.resetHistory();
+  }
+
+  setSize(width: number, height: number): void {
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    if (w === this.width && h === this.height) return;
+    this.width = w;
+    this.height = h;
+    this.sceneTarget.setSize(w, h);
+    this.history?.forEach((t) => t.setSize(w, h));
+    this.rebuildBloomChain();
+    this.resetHistory();
+  }
+
+  resetHistory(): void {
+    this.historyValid = false;
+  }
+
+  /** フレーム開始：今フレームのサブピクセルジッタ（NDC）を返す */
+  beginFrame(): THREE.Vector2 {
+    if (this.taaEnabled && this.width > 0) {
+      const [jx, jy] = this.jitterSeq[this.frameIndex % this.jitterSeq.length];
+      this.jitterNdc.set((2 * jx) / this.width, (2 * jy) / this.height);
+    } else {
+      this.jitterNdc.set(0, 0);
+    }
+    return this.jitterNdc;
+  }
+
+  get frame(): number {
+    return this.frameIndex;
+  }
+
+  /** シーン描画後に呼ぶ。motionFactor ∈ [0,1]（カメラの動き。大きいほど履歴を弱める） */
+  render(renderer: THREE.WebGLRenderer, motionFactor: number): void {
+    let resolved: THREE.Texture = this.sceneTarget.texture;
+
+    // 1) TAA
+    if (this.taaEnabled && this.history) {
+      const read = this.history[this.readIndex];
+      const write = this.history[1 - this.readIndex];
+      const u = this.taaMat.uniforms;
+      u.uCurrent.value = this.sceneTarget.texture;
+      u.uHistory.value = read.texture;
+      (u.uTexel.value as THREE.Vector2).set(1 / this.width, 1 / this.height);
+      u.uHistoryValid.value = this.historyValid ? 1 : 0;
+      u.uAlpha.value = THREE.MathUtils.lerp(0.075, 0.55, THREE.MathUtils.clamp(motionFactor, 0, 1));
+      this.pass(renderer, this.taaMat, write);
+      this.readIndex = 1 - this.readIndex;
+      this.historyValid = true;
+      resolved = write.texture;
+    }
+
+    // 2) ブルーム
+    const levels = this.bloomLevels;
+    if (levels > 0 && this.down.length === levels) {
+      const du = this.downMat.uniforms;
+      const knee = Math.max(this.bloomKnee, 1e-4);
+      (du.uCurve.value as THREE.Vector3).set(this.bloomThreshold - knee, 2 * knee, 0.25 / knee);
+      du.uThreshold.value = this.bloomThreshold;
+      let src: THREE.Texture = resolved;
+      let srcW = this.width;
+      let srcH = this.height;
+      for (let i = 0; i < levels; i++) {
+        du.uSrc.value = src;
+        (du.uSrcTexel.value as THREE.Vector2).set(1 / srcW, 1 / srcH);
+        du.uPrefilter.value = i === 0 ? 1 : 0;
+        this.pass(renderer, this.downMat, this.down[i]);
+        src = this.down[i].texture;
+        srcW = this.down[i].width;
+        srcH = this.down[i].height;
+      }
+      const uu = this.upMat.uniforms;
+      for (let i = levels - 2; i >= 0; i--) {
+        const lower = i === levels - 2 ? this.down[levels - 1] : this.up[i + 1];
+        uu.uLower.value = lower.texture;
+        uu.uCurrent.value = this.down[i].texture;
+        (uu.uLowerTexel.value as THREE.Vector2).set(1 / lower.width, 1 / lower.height);
+        uu.uLowerWeight.value = 1;
+        this.pass(renderer, this.upMat, this.up[i]);
+      }
+    }
+
+    // 3) 合成
+    const cu = this.compositeMat.uniforms;
+    cu.uScene.value = resolved;
+    if (levels > 0 && this.down.length === levels) {
+      const top = levels >= 2 ? this.up[0] : this.down[0];
+      cu.uBloom.value = top.texture;
+      (cu.uBloomTexel.value as THREE.Vector2).set(1 / top.width, 1 / top.height);
+      cu.uBloomStrength.value = this.bloomStrength / levels;
+    } else {
+      cu.uBloom.value = this.sceneTarget.texture;
+      cu.uBloomStrength.value = 0;
+    }
+    cu.uExposure.value = this.exposure;
+    cu.uVignette.value = this.vignette;
+    cu.uBand.value = this.band;
+    cu.uToneMap.value = TONE_MAPPING_INDEX[this.toneMapping];
+    cu.uFrame.value = this.frameIndex;
+    this.pass(renderer, this.compositeMat, null);
+    this.frameIndex++;
+  }
+
+  dispose(): void {
+    this.sceneTarget.dispose();
+    this.history?.forEach((t) => t.dispose());
+    for (const t of [...this.down, ...this.up]) t.dispose();
+    this.quad.geometry.dispose();
+    for (const m of [this.taaMat, this.downMat, this.upMat, this.compositeMat]) m.dispose();
+  }
+
+  private pass(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
+    this.quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(this.scene, this.camera);
+  }
+
+  private rebuildBloomChain(): void {
+    for (const t of [...this.down, ...this.up]) t.dispose();
+    this.down = [];
+    this.up = [];
+    if (!this.supportsFloat || this.width === 0) return;
+    let w = this.width;
+    let h = this.height;
+    for (let i = 0; i < this.quality.bloomLevels; i++) {
+      w = Math.max(1, Math.floor(w / 2));
+      h = Math.max(1, Math.floor(h / 2));
+      const make = () =>
+        new THREE.WebGLRenderTarget(w, h, {
+          type: THREE.HalfFloatType,
+          format: THREE.RGBAFormat,
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          depthBuffer: false,
+          generateMipmaps: false,
+        });
+      this.down.push(make());
+      this.up.push(make());
+    }
+  }
+}

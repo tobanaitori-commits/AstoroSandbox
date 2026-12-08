@@ -1,0 +1,545 @@
+import * as THREE from 'three';
+import { PAGE_THORNE_PEAK_FLUX } from '../../physics/schwarzschild';
+import { GLSL_P1_COMMON } from './glslPhase1Common';
+import { GLSL_SKYFIELD } from './skyfield';
+
+/**
+ * Phase 1 フルスクリーン・レイトレーサー（Painlevé–Gullstrand 座標, Milestone 1A）。
+ *
+ * ── 物理 [ESTABLISHED] ────────────────────────────────────────────────────────
+ * 座標系：PG デカルト (T, x, y, z)、BH 中心が原点、単位 R_s = 1, c = 1。
+ *   ds² = −dT² + |dx − v dT|²,  v = −r^{−3/2} x（Hamilton & Lisle, Am. J. Phys. 76, 519 (2008)）
+ * 光線：ハミルトン方程式 H = ½ g^μν p_μ p_ν = 0 を逆向きに RK4 積分（式の導出と CPU 参照実装は
+ *   src/physics/pgGeodesic.ts、テストは tests/schwarzschildPhysics.test.ts）。
+ *     dx/dλ = q − v(1 + v·q),  dq/dλ = −(1 + v·q) r^{−3/2} [q − 1.5 (x·q) x / r²],  dT/dλ = −(1 + v·q)
+ *   地平面 r = 1 で正則なので、Milestone 1B（地平面の内側の観測者）でもこの積分器をそのまま使える。
+ *   r_obs > 1 ではシュワルツシルト座標の測地線と同じ光線経路になる（座標変換は T の再定義のみ）。
+ * 観測者：CPU（src/physics/schwarzschild.ts）で作ったテトラッド（u, e_x, e_y, e_z）を uniform で受け取り、
+ *   観測者系の方向 d から k = u − d^i e_i（E_obs = 1）を作る → 光行差・ドップラー・重力シフトがすべて厳密に入る。
+ *   E_∞ = −k_T、g_obs = 1/E_∞（無限遠の静止光源に対する周波数比）。
+ * 放射体との周波数比：g = (k·u_obs)/(k·u_emit) = g_obs / (u_e^T (1 + Ω q·(n × x)))（円運動の放射体）。
+ * 光の到達時間：dT/dλ を積分し、円盤の乱流パターン・惑星の位置を遅延時刻 T_now − ΔT で評価する。
+ *
+ * 円盤の温度の動径分布：Page & Thorne (1974) のシュワルツシルト閉形式 T ∝ F_PT(r)^{1/4}（p1PageThorneFlux、CPU 版と同一式）。
+ *
+ * ── 近似 [APPROXIMATION] ──────────────────────────────────────────────────────
+ * - 降着円盤のガスの 4 元速度はケプラー円運動（r < r_isco は円運動のまま近似）。
+ *   輻射輸送は「源関数＝観測系の黒体 B_ν(ν; gT)」と座標長での光学的厚みによる簡易モデル。
+ *   帯域モードの物理温度は Page & Thorne（0.1 L_Edd、色補正なし）。
+ * - 反射光のドップラーは g³ の明るさ補正のみ。地表観測者の大気はレイリー＋ミー単散乱の解析近似（Kasten & Young 1989）。
+ *
+ * ── 演出 [ILLUSTRATIVE] ───────────────────────────────────────────────────────
+ * - 円盤の密度・乱流・フィラメント・ホットスポット（FBM）と、それによる温度の揺らぎ。可視の表示温度（T_peak = 9000 K）。
+ * - 惑星の大きさ（誇張）・地表・雲・夜景、地表視点の山並みシルエット（2.5D スカイライン）と夜景の灯り。
+ */
+
+const vertexShader = /* glsl */ `
+out vec2 vNdc;
+void main() {
+  vNdc = position.xy;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+const fragmentShader = /* glsl */ `
+precision highp float;
+precision highp int;
+precision highp sampler3D;
+${GLSL_P1_COMMON}
+${GLSL_SKYFIELD}
+
+in vec2 vNdc;
+layout(location = 0) out highp vec4 fragColor;
+
+// カメラ（観測者系の軸を、静止系の x,y,z ラベルで表した方向）
+uniform vec2 uJitterNdc;
+uniform float uFrame;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec3 uCamForward;
+uniform float uTanHalfFov;
+uniform float uAspect;
+uniform float uPixelAngle;
+// 観測者（PG デカルト座標、BH 中心）
+uniform vec3 uObsPos;
+uniform vec4 uObsU;
+uniform vec4 uObsEx;
+uniform vec4 uObsEy;
+uniform vec4 uObsEz;
+uniform float uTime;
+// 積分
+uniform int uMaxSteps;
+uniform float uStepScale;
+uniform float uEscapeRadius;
+// 表示
+uniform int uBand;
+uniform float uShowGrid;
+uniform float uEncodeLdr;
+// 降着円盤
+uniform float uDiskEnabled;
+uniform float uDiskInner;
+uniform float uDiskOuter;
+uniform float uDiskFluxPeak;
+uniform float uDiskTempDisplay;
+uniform float uDiskTempPhys;
+uniform float uDiskTempRef;
+uniform float uDiskOpacity;
+uniform float uDiskEmission;
+uniform float uDiskH0;
+uniform float uDiskH1;
+uniform float uVolumeStep;
+uniform float uShearPeriod;
+uniform int uMaxVolumeSamples;
+uniform int uFbmOctaves;
+// 惑星（俯瞰モード）
+uniform float uPlanetEnabled;
+uniform float uPlanetRadius;
+uniform float uPlanetOrbitRadius;
+uniform float uPlanetOmega;
+uniform float uPlanetPhase;
+uniform vec3 uPlanetE1;
+uniform vec3 uPlanetE2;
+uniform vec3 uPlanetN;
+uniform vec3 uDiskLight;
+// 地表視点
+uniform float uSurfaceMode;
+uniform float uHorizonDip;
+uniform vec3 uLocalUp;
+uniform vec3 uLocalNorth;
+uniform vec3 uLocalEast;
+uniform vec3 uBhDirLocal;
+uniform vec3 uAtmoTau;
+uniform vec3 uDiskLightAtmo;
+
+const int MAX_STEPS_CAP = 800;
+
+// PG ハミルトン方程式の右辺（src/physics/pgGeodesic.ts pgRayDerivatives と同一）
+void pgDeriv(vec3 x, vec3 q, out vec3 dx, out vec3 dq, out float a) {
+  float r2 = dot(x, x);
+  float r = sqrt(r2);
+  float rm32 = 1.0 / (r * sqrt(r));
+  vec3 v = -rm32 * x;
+  a = 1.0 + dot(v, q);
+  dx = q - v * a;
+  dq = -a * rm32 * (q - (1.5 * dot(x, q) / r2) * x);
+}
+
+float segSphere(vec3 a, vec3 b, vec3 c, float R) {
+  vec3 d = b - a;
+  float L = length(d);
+  if (L <= 0.0) return -1.0;
+  vec3 dn = d / L;
+  vec3 oc = a - c;
+  float bq = dot(oc, dn);
+  float cq = dot(oc, oc) - R * R;
+  float disc = bq * bq - cq;
+  if (disc < 0.0) return -1.0;
+  float t = -bq - sqrt(disc);
+  if (t < 0.0 || t > L) return -1.0;
+  return t / L;
+}
+
+// ───────── 降着円盤 ─────────
+float diskHalfThickness(float r) { return uDiskH0 + uDiskH1 * r; }
+
+// Page & Thorne (1974) 放射流束のシュワルツシルト閉形式（R_s = 1、ニュートン基準 3GMṀ/(8πR_s³) で無次元化）。
+// src/physics/schwarzschild.ts pageThorneFluxFactor と同一式：x = √(2r), x₀ = √6,
+//   F = r⁻³ · x B / (x² − 3),  B = x − x₀ − (√3/2) ln[(x − √3)(x₀ + √3) / ((x + √3)(x₀ − √3))]。r ≤ 3 で 0。
+float p1PageThorneFlux(float r) {
+  if (r <= 3.0) return 0.0;
+  const float S3 = 1.7320508;
+  const float X0 = 2.4494897;
+  float x = sqrt(2.0 * r);
+  float B = x - X0 - 0.8660254 * log(((x - S3) * (X0 + S3)) / ((x + S3) * (X0 - S3)));
+  return max(x * B / (x * x - 3.0), 0.0) / (r * r * r);
+}
+
+float diskTurbulence(float lr, float phiC, float yh, float seed) {
+  // 対数螺旋座標：(ln r, φ + k ln r)。方位方向は周期 1 のテクスチャで 2π 周期を保証。
+  vec3 p = vec3(lr * 1.35 + seed * 0.731, (phiC + 1.15 * lr) / P1_TWO_PI + seed * 0.377, yh * 0.11 + seed * 0.193);
+  return p1Fbm(p, uFbmOctaves);
+}
+
+void diskSample(vec3 ps, vec3 q, float tRet, float L, float gObs, inout vec3 col, inout float trans) {
+  float r = length(ps);
+  float H = diskHalfThickness(r);
+  float y = ps.y;
+  float vert = exp(-0.5 * y * y / (H * H));
+  float inner = smoothstep(uDiskInner - 0.45, uDiskInner + 0.55, r);
+  float outer = 1.0 - smoothstep(uDiskOuter * 0.78, uDiskOuter, r);
+  float base = vert * inner * outer;
+  if (base < 5e-3) return;
+
+  // ケプラー差動回転 Ω = √(M/r³)（座標時 T に対して厳密）。流れは +y まわり：φ(T) = φ₀ − ΩT。
+  float rr = max(r, 1.6);
+  float Om = sqrt(0.5 / (rr * rr * rr));
+  float phi = atan(ps.z, ps.x);
+  // 剪断が無限に巻き込まないよう、周期 P の 2 層クロスフェード（フローマップ法）[APPROXIMATION]
+  float cyc = tRet / uShearPeriod;
+  float f1 = fract(cyc);
+  float f2 = fract(cyc + 0.5);
+  float w1 = 1.0 - abs(2.0 * f1 - 1.0);
+  float lr = log(r);
+  float yh = y / H;
+  float n1 = diskTurbulence(lr, phi + Om * f1 * uShearPeriod, yh, floor(cyc));
+  float n2 = diskTurbulence(lr, phi + Om * f2 * uShearPeriod, yh, floor(cyc + 0.5) + 17.0);
+  float turb = mix(n2, n1, w1);
+  float c = smoothstep(0.28, 0.74, turb);
+  float hot = smoothstep(0.66, 0.86, turb);
+
+  float density = uDiskOpacity * base * (0.12 + 1.7 * c * c);
+  float dtau = density * L;
+  float att = exp(-dtau);
+
+  // 温度プロファイル T/T_peak = (F_PT(r)/F_peak)^{1/4}（Page & Thorne 1974 閉形式 [ESTABLISHED]）。
+  // 乱流による ±の揺らぎ（0.82 + 0.3c + 0.25hot）は演出 [ILLUSTRATIVE]。
+  float tShape = pow(p1PageThorneFlux(r) / uDiskFluxPeak, 0.25) * (0.82 + 0.3 * c + 0.25 * hot);
+
+  // 周波数比 g = g_obs / (u^T (1 + Ω q·(ŷ × x)))、u^T = 1/√(1 − 1.5/r)
+  float ut = 1.0 / sqrt(max(1.0 - 1.5 / rr, 1e-3));
+  float eEmit = ut * (1.0 + Om * dot(q, vec3(ps.z, 0.0, -ps.x)));
+  float g = gObs / max(eEmit, 1e-3);
+
+  if (uBand == 0) {
+    // 観測系の源関数 = 黒体 B_ν(ν; gT)（I_ν/ν³ 不変量による厳密な変換）
+    vec3 S = p1Blackbody(g * uDiskTempDisplay * tShape) * uDiskEmission;
+    col += trans * S * (1.0 - att);
+  } else if (uBand == 1) {
+    // Hα 線（656.3 nm）：再結合放射 ∝ ρ²、線強度 ∝ g⁴、狭帯域フィルター（σ = 2%）が λ0/g を選別 [APPROXIMATION]
+    float dl = 1.0 / g - 1.0;
+    float filt = exp(-0.5 * dl * dl / (0.02 * 0.02));
+    float j = density * density / (uDiskOpacity * uDiskOpacity) * filt * g * g * g * g;
+    col += trans * vec3(j * L * 1.6);
+  } else {
+    // 熱放射の単色輝度 B_ν(ν_band; gT_phys) / B_ν(ν_band; T_ref)
+    float S = p1PlanckRatio(uBandTheta, g * uDiskTempPhys * tShape, uDiskTempRef);
+    col += trans * vec3(S * (1.0 - att));
+  }
+  trans *= att;
+}
+
+// ───────── 惑星（俯瞰モード） ─────────
+vec3 planetShade(vec3 hit, vec3 c, vec3 rayDir, vec3 q, float gObs, float tRet) {
+  vec3 n = normalize(hit - c);
+  vec3 rp = normalize(c);
+  vec3 tp = cross(uPlanetN, rp);
+  // 潮汐固定の天体座標系（BH 方向が常に同じ）
+  vec3 local = vec3(dot(n, rp), dot(n, tp), dot(n, uPlanetN));
+  vec3 L = -rp;
+  float ndl = dot(n, L);
+  float cont = p1FbmRot(local * 1.1 + vec3(4.0, 1.0, 2.0), 6);
+  float land = smoothstep(0.5, 0.535, cont);
+  float relief = p1FbmRot(local * 4.0 + 3.0, 4);
+  float clouds = smoothstep(0.5, 0.72, p1FbmRot(local * 1.9 + vec3(9.0, tRet * 0.0015, 2.0), 6));
+  vec3 ocean = vec3(0.012, 0.035, 0.075);
+  vec3 ground = mix(vec3(0.14, 0.12, 0.085), vec3(0.07, 0.10, 0.055), smoothstep(0.4, 0.6, relief));
+  vec3 albedo = mix(ocean, ground, land);
+  albedo = mix(albedo, vec3(0.78, 0.8, 0.82), clouds * 0.9);
+  float lit = max(ndl, 0.0);
+  vec3 viewDir = -rayDir;
+  vec3 hv = normalize(L + viewDir);
+  float spec = pow(max(dot(n, hv), 0.0), 80.0) * (1.0 - land) * (1.0 - clouds) * lit * 2.5;
+  vec3 light = (uBand == 0) ? uDiskLight : vec3(dot(uDiskLight, vec3(0.2126, 0.7152, 0.0722)) * 0.3);
+  vec3 colr = albedo * light * lit + light * spec;
+  // 夜側の灯り（演出）
+  float night = smoothstep(0.05, -0.2, ndl);
+  float city = land * (1.0 - clouds) * smoothstep(0.6, 0.72, p1FbmRot(local * 7.0 + 2.0, 3)) * night;
+  if (uBand == 0) colr += vec3(1.0, 0.6, 0.28) * city * 0.35;
+  // 大気のリム（レイリー散乱の演出）
+  float mu = max(dot(n, viewDir), 0.0);
+  float rim = pow(1.0 - mu, 4.0) * smoothstep(-0.35, 0.35, ndl);
+  colr += (uBand == 0 ? vec3(0.22, 0.48, 1.0) : vec3(0.2)) * rim * dot(light, vec3(0.33)) * 0.9;
+  // 惑星表面の運動による周波数比（剛体的に BH まわりを Ω_p で回転）。反射光の明るさを g³ で補正 [APPROXIMATION]
+  float R = max(length(c), 1.6);
+  float ut = 1.0 / sqrt(max(1.0 - 1.5 / R, 1e-3));
+  float g = gObs / max(ut * (1.0 + uPlanetOmega * dot(q, cross(uPlanetN, hit))), 1e-3);
+  return colr * g * g * g;
+}
+
+// ───────── 地表視点 ─────────
+float skyline(float az) {
+  vec3 p = vec3(cos(az), sin(az), 0.0) * 1.3;
+  float m = p1FbmRot(p + vec3(0.3, 0.7, 0.1), 5);
+  float ridge = 1.0 - abs(2.0 * p1FbmRot(p * 2.3 + vec3(1.7, 0.2, 0.9), 4) - 1.0);
+  return 0.006 + 0.055 * smoothstep(0.38, 0.82, m) + 0.012 * ridge * ridge;
+}
+
+vec3 groundShade(float elevA, float az, float sky, float ign) {
+  float below = sky - elevA;
+  float azBh = atan(dot(uBhDirLocal, uLocalEast), dot(uBhDirLocal, uLocalNorth));
+  float facing = 0.5 + 0.5 * cos(az - azBh);
+  vec3 light = uDiskLightAtmo;
+  vec3 g = vec3(0.010, 0.0095, 0.0085) * light * (0.25 + 1.2 * facing * facing);
+  // 遠景のかすみ（大気遠近法）
+  float haze = exp(-below * 22.0);
+  g = mix(g, light * vec3(0.05, 0.06, 0.09) * (0.4 + facing), haze * 0.55);
+  // 稜線のリムライト（BH 側）
+  float rim = exp(-below / 0.0016) * pow(facing, 3.0);
+  g += light * rim * 0.12;
+  // 遠方の夜景の灯り（演出）
+  vec2 cg = vec2(az * 520.0, log(max(below, 1e-4)) * 70.0);
+  vec2 cell = floor(cg);
+  float h = p1Hash13(vec3(cell, 3.0));
+  if (h > 0.955 && below > 0.0025 && below < 0.16) {
+    vec2 ctr = vec2(p1Hash13(vec3(cell, 5.0)), p1Hash13(vec3(cell, 7.0))) * 0.6 + 0.2;
+    float dd = length(fract(cg) - ctr);
+    float lamp = exp(-dd * dd / 0.012) * (0.4 + 2.0 * pow(p1Hash13(vec3(cell, 9.0)), 4.0));
+    g += vec3(1.0, 0.62, 0.3) * lamp * (1.0 - smoothstep(0.03, 0.16, below)) * 0.7;
+  }
+  if (uBand != 0) g = vec3(dot(g, vec3(0.2126, 0.7152, 0.0722)));
+  return g;
+}
+
+void main() {
+  vec2 ndc = vNdc + uJitterNdc;
+  vec3 d = normalize(uCamForward + ndc.x * uTanHalfFov * uAspect * uCamRight + ndc.y * uTanHalfFov * uCamUp);
+  float ign = p1Ign(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0));
+
+  // 地表視点：観測者系（惑星と共動）での地形の遮蔽
+  bool isGround = false;
+  float elevA = 0.0;
+  float az = 0.0;
+  float sky = -10.0;
+  if (uSurfaceMode > 0.5) {
+    elevA = asin(clamp(dot(d, uLocalUp), -1.0, 1.0));
+    az = atan(dot(d, uLocalEast), dot(d, uLocalNorth));
+    sky = skyline(az) - uHorizonDip;
+    isGround = elevA < sky;
+  }
+
+  // 光子の 4 元運動量 k = u − d^i e_i（E_obs = 1）→ 添字を下げて E_∞ で規格化
+  vec4 k = uObsU - d.x * uObsEx - d.y * uObsEy - d.z * uObsEz;
+  vec3 x = uObsPos;
+  float r0 = length(x);
+  vec3 v0 = -x / (r0 * sqrt(r0));
+  float kTlow = (-1.0 + dot(v0, v0)) * k.x - dot(v0, k.yzw);
+  vec3 kSlow = -v0 * k.x + k.yzw;
+  float eInf = -kTlow;
+  vec3 q = -kSlow / max(eInf, 1e-6);
+  float gObs = 1.0 / max(eInf, 1e-6);
+
+  vec3 col = vec3(0.0);
+  float trans = 1.0;
+  int fate = 0; // 0: 飛行中, 1: 捕獲, 2: 脱出, 3: 不透明（惑星・円盤）
+  float tBack = 0.0;
+  int volSamples = 0;
+  int steps = (isGround || eInf <= 0.0) ? 0 : uMaxSteps;
+
+  for (int i = 0; i < MAX_STEPS_CAP; i++) {
+    if (i >= steps) break;
+    float r = length(x);
+    if (r < 1.03 || dot(q, q) > 625.0) { fate = 1; break; }
+    vec3 k1x; vec3 k1q; float a1;
+    pgDeriv(x, q, k1x, k1q, a1);
+    if (r > uEscapeRadius && dot(x, k1x) > 0.0) { fate = 2; break; }
+
+    float horizonDist = r < 2.2 ? min(max(r - 1.0, 0.008) * 0.4, max(r - 0.6, 0.15)) : max(r - 0.6, 0.15);
+    float stepLen = uStepScale * horizonDist * (1.0 + 0.012 * r);
+    if (r > uDiskOuter + 2.5) {
+      stepLen *= 1.0 + 0.05 * (r - (uDiskOuter + 2.5));
+      if (uPlanetEnabled > 0.5 && abs(r - uPlanetOrbitRadius) < uPlanetRadius + 3.0) {
+        stepLen = min(stepLen, uPlanetRadius * 1.4);
+      }
+    }
+    bool inSlab = false;
+    if (uDiskEnabled > 0.5 && r > uDiskInner - 1.2 && r < uDiskOuter + 3.0 && volSamples < uMaxVolumeSamples) {
+      float H = diskHalfThickness(r);
+      float dy = abs(x.y) - 3.2 * H;
+      if (dy > 0.0) {
+        stepLen = min(stepLen, max(dy, uVolumeStep * H));
+      } else {
+        stepLen = min(stepLen, uVolumeStep * H);
+        inSlab = true;
+      }
+    }
+    float h = stepLen / max(length(k1x), 1e-6);
+
+    vec3 xn;
+    vec3 qn;
+    float dT;
+    if (r <= 12.0) {
+      // 強重力場（光子球・ISCO・地平面近傍）は RK4 で厳密に追う
+      vec3 k2x; vec3 k2q; float a2;
+      pgDeriv(x + 0.5 * h * k1x, q + 0.5 * h * k1q, k2x, k2q, a2);
+      vec3 k3x; vec3 k3q; float a3;
+      pgDeriv(x + 0.5 * h * k2x, q + 0.5 * h * k2q, k3x, k3q, a3);
+      vec3 k4x; vec3 k4q; float a4;
+      pgDeriv(x + h * k3x, q + h * k3q, k4x, k4q, a4);
+      xn = x + h / 6.0 * (k1x + 2.0 * k2x + 2.0 * k3x + k4x);
+      qn = q + h / 6.0 * (k1q + 2.0 * k2q + 2.0 * k3q + k4q);
+      dT = h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+    } else {
+      // 遠方領域は RK2（中点法）で計算量を半減
+      vec3 k2x; vec3 k2q; float a2;
+      pgDeriv(x + 0.5 * h * k1x, q + 0.5 * h * k1q, k2x, k2q, a2);
+      xn = x + h * k2x;
+      qn = q + h * k2q;
+      dT = h * a2;
+    }
+
+    // 惑星（遅延時刻での位置）
+    if (uPlanetEnabled > 0.5 && abs(r - uPlanetOrbitRadius) < uPlanetRadius + 1.3 * stepLen + 0.5) {
+      float ph = uPlanetPhase - uPlanetOmega * (tBack + 0.5 * dT);
+      vec3 c = uPlanetOrbitRadius * (cos(ph) * uPlanetE1 + sin(ph) * uPlanetE2);
+      float t = segSphere(x, xn, c, uPlanetRadius);
+      if (t >= 0.0) {
+        vec3 hit = mix(x, xn, t);
+        col += trans * planetShade(hit, c, normalize(xn - x), q, gObs, uTime - tBack - t * dT);
+        trans = 0.0;
+        fate = 3;
+        break;
+      }
+    }
+
+    // ボリューム円盤：ステップ内の位置を IGN＋黄金比でジッタ（層状バンディングの除去）
+    if (inSlab) {
+      float fr = fract(ign + float(i) * 0.618034);
+      vec3 ps = mix(x, xn, fr);
+      vec3 qs = mix(q, qn, fr);
+      diskSample(ps, qs, uTime - tBack - fr * dT, length(xn - x), gObs, col, trans);
+      volSamples++;
+      if (trans < 0.015) { fate = 3; break; }
+    }
+
+    x = xn;
+    q = qn;
+    tBack += dT;
+  }
+
+  // 最終方向（脱出方向）と、レンズ込みのピクセルフットプリント（光線微分）
+  vec3 dxF; vec3 dqF; float aF;
+  pgDeriv(x, q, dxF, dqF, aF);
+  vec3 skyDir = normalize(dxF);
+  float fp = max(length(dFdx(skyDir)), length(dFdy(skyDir)));
+  fp = clamp(fp, uPixelAngle * 0.2, 0.06);
+
+  if (fate == 0) fate = (dot(x, dxF) > 0.0 && steps > 0) ? 2 : (steps > 0 ? 1 : 0);
+
+  if (!isGround && fate == 2) {
+    vec3 s = p1Sky(skyDir, fp, uPixelAngle, gObs, uBand);
+    if (uShowGrid > 0.5 && uBand == 0) s += p1Grid(skyDir, fp);
+    col += trans * s;
+  }
+
+  if (uSurfaceMode > 0.5) {
+    if (isGround) {
+      col = groundShade(elevA, az, sky, ign);
+    } else if (uBand == 0) {
+      // 大気：透過（レイリー τ ∝ λ⁻⁴）＋ BH/円盤光の単散乱（レイリー＋ミー前方散乱）[APPROXIMATION]
+      float e = max(elevA, 0.0);
+      float X = 1.0 / (sin(e) + 0.50572 * pow(degrees(e) + 6.07995, -1.6364)); // Kasten & Young (1989)
+      vec3 T = exp(-uAtmoTau * X);
+      float cosT = dot(d, uBhDirLocal);
+      float phaseR = 0.0596831 * (1.0 + cosT * cosT);
+      float gm = 0.76;
+      float phaseM = 0.0795775 * (1.0 - gm * gm) / pow(1.0 + gm * gm - 2.0 * gm * cosT, 1.5);
+      vec3 ins = (1.0 - T) * uDiskLightAtmo * (phaseR * 1.6 + phaseM * 0.35 * (1.0 - T.r));
+      col = col * T + ins;
+    }
+  }
+
+  col = max(col, vec3(0.0));
+  if (uEncodeLdr > 0.5) col = col / (1.0 + col);
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+export interface BhPhase1Uniforms {
+  [uniform: string]: THREE.IUniform;
+}
+
+/** レイトレーサー本体（フルスクリーン 1 パス）。HDR レンダーターゲットに描く。 */
+export class BhPhase1Raytracer {
+  readonly uniforms: BhPhase1Uniforms;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+
+  constructor(noise: THREE.Data3DTexture, blackbody: THREE.DataTexture) {
+    const v3 = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
+    const v4 = () => ({ value: new THREE.Vector4() });
+    const n = (value: number) => ({ value });
+    this.uniforms = {
+      uNoise: { value: noise },
+      uBlackbody: { value: blackbody },
+      uJitterNdc: { value: new THREE.Vector2() },
+      uFrame: n(0),
+      uCamRight: v3(1, 0, 0),
+      uCamUp: v3(0, 1, 0),
+      uCamForward: v3(0, 0, -1),
+      uTanHalfFov: n(Math.tan((25 * Math.PI) / 180)),
+      uAspect: n(1),
+      uPixelAngle: n(0.001),
+      uObsPos: v3(0, 0, 30),
+      uObsU: v4(),
+      uObsEx: v4(),
+      uObsEy: v4(),
+      uObsEz: v4(),
+      uTime: n(0),
+      uMaxSteps: n(400),
+      uStepScale: n(0.05),
+      uEscapeRadius: n(400),
+      uBand: n(0),
+      uBandTheta: n(1),
+      uShowGrid: n(0),
+      uEncodeLdr: n(0),
+      uSkyCube: { value: null },
+      uSkyCubeLdr: n(0),
+      uDiskEnabled: n(1),
+      uDiskInner: n(3),
+      uDiskOuter: n(8.5),
+      uDiskFluxPeak: n(PAGE_THORNE_PEAK_FLUX),
+      uDiskTempDisplay: n(9000),
+      uDiskTempPhys: n(1e7),
+      uDiskTempRef: n(1.5e7),
+      uDiskOpacity: n(3.5),
+      uDiskEmission: n(0.8),
+      uDiskH0: n(0.05),
+      uDiskH1: n(0.045),
+      uVolumeStep: n(0.55),
+      uShearPeriod: n(40),
+      uMaxVolumeSamples: n(96),
+      uFbmOctaves: n(4),
+      uPlanetEnabled: n(1),
+      uPlanetRadius: n(0.28),
+      uPlanetOrbitRadius: n(10),
+      uPlanetOmega: n(0),
+      uPlanetPhase: n(0),
+      uPlanetE1: v3(1, 0, 0),
+      uPlanetE2: v3(0, 0, -1),
+      uPlanetN: v3(0, 1, 0),
+      uDiskLight: v3(1, 1, 1),
+      uSurfaceMode: n(0),
+      uHorizonDip: n(0.03),
+      uLocalUp: v3(0, 1, 0),
+      uLocalNorth: v3(0, 0, -1),
+      uLocalEast: v3(1, 0, 0),
+      uBhDirLocal: v3(0, 0, -1),
+      uAtmoTau: v3(0.03, 0.07, 0.17),
+      uDiskLightAtmo: v3(1, 1, 1),
+    };
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    const material = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader,
+      fragmentShader,
+      uniforms: this.uniforms,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.frustumCulled = false;
+    this.scene.add(this.mesh);
+  }
+
+  render(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget): void {
+    renderer.setRenderTarget(target);
+    renderer.render(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}

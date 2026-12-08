@@ -1,11 +1,13 @@
 {
   "app": {
     "title": "AstroSandbox",
-    "subtitle": "Phase 0 技術スパイク",
+    "subtitle": "極限天体物理・相対論的宇宙実験室",
     "loading": "実験モジュールを読み込み中…",
     "webgl2Unavailable": "このブラウザでは WebGL2 が利用できません。WebGL2 対応のブラウザでお試しください。",
     "runtimeError": "描画エラー: {message}",
-    "controlsHint": "ドラッグ：回転 ／ ホイール：ズーム（対数）"
+    "controlsHint": "ドラッグ：回転 ／ ホイール：ズーム（対数） ／ H：HUD 表示切替",
+    "controlsHintSurface": "ドラッグ：視線の向き ／ ホイール：視野角 ／ H：HUD 表示切替",
+    "contextLost": "WebGL コンテキストが失われました（GPU のリセット等）。復帰を待っています。復帰しない場合はページを再読み込みしてください。"
   },
   "hud": {
     "telemetry": "テレメトリ",
@@ -28,7 +30,57 @@
     "showGrid": "天球グリッド",
     "on": "表示",
     "off": "非表示",
-    "resetCamera": "カメラをリセット"
+    "resetCamera": "カメラをリセット",
+    "experiment": "実験",
+    "view": "視点",
+    "blackHoleMass": "BH の質量",
+    "band": "観測波長",
+    "accretionDisk": "降着円盤",
+    "toneMapping": "トーンマッピング",
+    "hideHud": "HUD を隠す (H)",
+    "showHud": "HUD を表示 (H)",
+    "hdrFallback": "この環境は浮動小数点レンダーターゲットに非対応のため、HDR・TAA・ブルームを簡易描画に切り替えています。"
+  },
+  "bhShowcase": {
+    "views": {
+      "overview": "俯瞰（静止観測者）",
+      "surface": "惑星の地表から見上げる"
+    },
+    "viewDesc": {
+      "overview": "BH の外側でホバリングする静止観測者の視点。ドラッグで周囲を回り、ホイールで距離を変える。",
+      "surface": "半径 10 R_s（傾斜 10°）を公転する惑星の地表。降着円盤（3〜8.5 R_s）のすぐ外側。観測者の 4 元速度に公転速度を適用し、光行差・ドップラー・時間の遅れがかかった空を見上げる。"
+    },
+    "masses": {
+      "stellar": "10 M☉（恒星質量 BH）",
+      "sgrA": "4×10⁶ M☉（いて座 A*）",
+      "supermassive": "10⁸ M☉（超大質量 BH）"
+    },
+    "bands": {
+      "visible": "可視光",
+      "h-alpha": "Hα",
+      "uv": "紫外線",
+      "xray": "X 線",
+      "ir": "赤外線"
+    },
+    "bandDesc": {
+      "visible": "円盤の色は「表示温度」（最高 9000 K、演出）の黒体を周波数比 g で T → gT にずらした厳密な色。",
+      "h-alpha": "656.3 nm の狭帯域（幅 2%）。ドップラーで線が帯域から外れるため、g ≈ 1 の領域だけが光る。偽色表示。",
+      "uv": "200 nm。円盤は Page & Thorne の相対論的標準円盤（0.1 L_Edd）の物理温度で計算。偽色表示。",
+      "xray": "1 keV。物理温度のウィーン側なので、わずかな青方偏移で明るさが桁違いに変わる。コロナは含まない。偽色表示。",
+      "ir": "2.2 μm。円盤はレイリー・ジーンズ側で滑らか、天の川のダストは光って見える。偽色表示。"
+    },
+    "observer": {
+      "static": "静止（ホバリング）",
+      "orbiting": "惑星の地表（円軌道）"
+    },
+    "toneMaps": {
+      "cinematic": "映像（ACES Filmic）",
+      "scientific": "科学（Khronos PBR Neutral）"
+    },
+    "toneMapDesc": {
+      "cinematic": "映画的なコントラストと色の転がり。高輝度域で黒体の色相が黄色〜白へずれる（演出）。",
+      "scientific": "チャンネル比を保つ圧縮。高輝度域でも黒体放射の色相を回さず、白へ脱飽和するだけ。"
+    }
   },
   "modes": {
     "A": "方式 A：キューブマップ＋レンズ",
@@ -65,6 +117,7 @@
     "OBSERVED": "OBSERVED",
     "ESTABLISHED": "ESTABLISHED",
     "APPROXIMATION": "APPROXIMATION",
+    "ILLUSTRATIVE": "ILLUSTRATIVE",
     "THEORETICAL": "THEORETICAL"
   },
   "badges": {
@@ -81,7 +134,27 @@
     "realScale": "実スケールの幾何（大きさ・距離は実寸）",
     "exaggeratedScale": "誇張表示（大きさは実寸ではない）",
     "flatSpace": "平坦空間で描画（中性子星の重力レンズは未実装）",
-    "limbDarkening": "線形周縁減光（係数は演出値）"
+    "limbDarkening": "線形周縁減光（係数は演出値）",
+    "pgGeodesics": "パンルヴェ・グルストラン座標での null 測地線（光線の曲がり・影・光子リング・多重像）",
+    "timeDilation": "時間の遅れ dτ/dt（静止 √(1 − 1/r)、円軌道 √(1 − 1.5/r)）",
+    "aberrationDoppler": "観測者の 4 元速度による光行差・ドップラー・重力赤方／青方偏移",
+    "lightTravelDelay": "光の到達時間（光線に沿った座標時の遅れで円盤・惑星を描画）",
+    "circularOrbitVelocity": "円軌道の局所速度 β = √(1/(2(r − 1)))",
+    "keplerianRotation": "円盤ガスのケプラー回転 Ω = √(M/r³)",
+    "diskGravRedshift": "円盤の光の周波数比 g = (k·u_obs)/(k·u_emit)（重力＋ドップラー）",
+    "diskTurbulence": "円盤の乱流・フィラメント・ホットスポット（FBM による演出）",
+    "diskRadiativeTransfer": "円盤の簡易輻射輸送（源関数＝黒体、座標長での光学的厚み）",
+    "diskPageThorne": "円盤温度の動径分布 T ∝ F^(1/4)（Page & Thorne 1974 のシュワルツシルト閉形式、ISCO で F = 0）",
+    "diskDisplayTemperature": "可視光の円盤温度の絶対値（最高 9000 K の表示温度。0.1 L_Edd の物理温度は 10⁸ M☉ で ~7×10⁴ K、10 M☉ で ~4×10⁶ K）",
+    "bandThermalPT": "帯域の物理温度（Page & Thorne 円盤 0.1 L_Edd、色補正なし）",
+    "toneMapCinematic": "映像モードのトーンマッピング（ACES Filmic：高輝度で色相・彩度が変化）",
+    "toneMapScientific": "科学モードのトーンマッピング（Khronos PBR Neutral：色相を保つ輝度圧縮）",
+    "hAlphaLine": "Hα 線放射（密度² モデルと 2% 幅フィルター）",
+    "milkyWay": "天の川・ダストレーン・散光星雲（手続き生成）",
+    "planetExaggerated": "惑星の大きさ（0.28 R_s の誇張表示。実在の地球型惑星は ~10⁻⁵ R_s）・地表・雲・夜景",
+    "surfaceObserverApprox": "地表の観測者に惑星の円軌道速度を適用（自転・表面のずれは無視）",
+    "planetAtmosphere": "地表の山並みシルエット・夜景の灯り・大気の色味（レイリー・ミー単散乱の解析式による演出）",
+    "falseColor": "観測波長の偽色表示（強度→色のランプ）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -107,12 +180,38 @@
     "f32UlpRsgKm": "float32 量子化幅＠赤色超巨星（カメラ相対）[km]",
     "naiveF32UlpKm": "参考：ワールド座標を直接 float32 にした場合の量子化幅 [km]",
     "logDepthNs": "対数深度（中性子星の手前面）",
-    "logDepthRsg": "対数深度（赤色超巨星の手前面）"
+    "logDepthRsg": "対数深度（赤色超巨星の手前面）",
+    "observerKind": "観測者",
+    "blackHoleMassSolar": "BH の質量 [M☉]",
+    "schwarzschildRadiusKm": "シュワルツシルト半径 R_s [km]",
+    "cameraRadiusKm": "カメラ半径 r [km]",
+    "clockRate": "固有時間の進み dτ/dt",
+    "localBeta": "局所速度 β = v/c（静止観測者に対して）",
+    "tidalAccel2m": "潮汐加速度（2 m の物体の両端）[m/s²]",
+    "hoverAccel": "ホバリング所要加速度 [m/s²]",
+    "hoverAccelG": "ホバリング所要加速度 [g]",
+    "gForward": "視線方向の星の光の周波数比 g（>1 青方偏移）",
+    "gSkyMax": "星の光の周波数比 最大（進行方向）",
+    "gSkyMin": "星の光の周波数比 最小（後方）",
+    "coordTimeS": "座標時 t [s]",
+    "properTimeS": "観測者の固有時間 τ [s]",
+    "timeScale": "時間の倍率（実時間 1 秒あたりの座標時 [s]）",
+    "planetPeriodS": "惑星の公転周期（座標時）[s]",
+    "diskDisplayTempK": "円盤の表示温度（最高）[K]",
+    "diskPeakTempPhysK": "円盤の物理温度（Page & Thorne, 0.1 L_Edd, 最高）[K]"
   },
   "experiments": {
     "phase0Spike": {
       "title": "Phase 0：合成方式と大スケール精度の検証",
       "units": "BH 系：R_s = 1, c = 1 ／ スケール検証：km"
+    },
+    "bhShowcase": {
+      "title": "Phase 1：公転する惑星から見上げるブラックホール",
+      "units": "R_s = 1, c = 1（時間 R_s/c）／ 表示は選択した質量で km・秒・m/s² に換算"
+    },
+    "selector": {
+      "bhShowcase": "Phase 1：ブラックホール",
+      "phase0": "Phase 0：技術スパイク"
     }
   }
 }
