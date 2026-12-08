@@ -189,6 +189,20 @@ describe('evaluateCameraPath: view modes', () => {
     }
   });
 
+  it('kerr-bh views: interpolates the orbit radius logarithmically and never blends zamo with prograde', () => {
+    const pro = [
+      kf(0, { view: 'prograde', distance: 90, orbitRadius: 8 }),
+      kf(2, { view: 'prograde', distance: 90, orbitRadius: 2 }),
+    ];
+    expect(evaluateCameraPath(pro, 1)!.orbitRadius).toBeCloseTo(4, 10);
+    expect(parseCameraPath(serializeCameraPath(pro))).toEqual(pro);
+    const mixed = [kf(0, { view: 'zamo', distance: 30 }), kf(2, { view: 'prograde', distance: 90, orbitRadius: 2 })];
+    const mid = evaluateCameraPath(mixed, 1)!;
+    expect(mid.view).toBe('zamo');
+    expect(mid.distance).toBeCloseTo(30, 12);
+    expect(mid.orbitRadius).toBeUndefined();
+  });
+
   it('JSON round-trips every view mode', () => {
     const frames: CameraKeyframe[] = CAMERA_VIEWS.map((view, i) => ({
       timeSec: i * 1.5,

@@ -758,8 +758,10 @@ class BhShowcaseExperiment implements ExperimentModule {
    * 変わったときだけリスタートする（カメラパスは区間内で startRadius を保持するので毎フレームは再始動しない）。
    */
   applyCameraKeyframe(ctx: EngineContext, f: CameraKeyframe): void {
-    if (f.view !== this.view && (VIEWS as readonly string[]).includes(f.view)) {
-      this.view = f.view;
+    // 他の実験（kerr-bh）で記録したキーフレームは無視する
+    if (!(VIEWS as readonly string[]).includes(f.view)) return;
+    if (f.view !== this.view) {
+      this.view = f.view as ViewMode;
       if (this.isFallView) this.restartFall();
       this.activateCamera(ctx);
       this.captureBase = null;

@@ -3,7 +3,9 @@
  *
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
- * - exp   ：実験 ID（'bh-showcase' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - kerr-bh：preset / obs（zamo | prograde）/ chi / tilt [deg] / r（順行軌道半径 [r_g = GM/c²]）/ jet / disk / mass / band / tm。
+ *           数値は範囲へクランプする。
  * - preset：JSON プリセット ID（src/data/presets/bh-showcase.json）。明示したパラメータがプリセットを上書きする。
  * - view / mass / band / tm：列挙値。不正値は捨てる（プリセット／既定値へフォールバック）。
  * - r0    ：自由落下の開始半径 [R_s]（単位系 R_s = 1）。視点の範囲（落下 1.5〜15、分割 1.05〜6）へクランプ。
@@ -28,15 +30,34 @@ import {
   type MassPreset,
   type ViewMode,
 } from '../experiments/bh-showcase/params';
+import {
+  DEFAULT_KERR_PRESET_ID,
+  KERR_OBSERVER_MODES,
+  KERR_PRESET_IDS,
+  clampOrbitRadius,
+  clampTiltDeg,
+  kerrPresetById,
+  kerrPresetToConfig,
+  type KerrObserverMode,
+  type KerrPresetId,
+} from '../experiments/kerr-bh/params';
+import { clampSpin } from '../physics/kerr';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
 import type { ToneMappingMode } from '../render/post/postMath';
 
-export type PermalinkExperiment = 'bh-showcase' | 'phase0-spike';
-export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = ['bh-showcase', 'phase0-spike'];
+export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'phase0-spike';
+export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = ['bh-showcase', 'kerr-bh', 'phase0-spike'];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId;
+  preset?: BhPresetId | KerrPresetId;
+  /** kerr-bh の観測者モード */
+  obs?: KerrObserverMode;
+  chi?: number;
+  tilt?: number;
+  /** kerr-bh の順行軌道半径 [r_g] */
+  r?: number;
+  jet?: boolean;
   view?: ViewMode;
   mass?: MassPreset;
   band?: ObservationBand;
@@ -62,6 +83,69 @@ function roundRadius(r: number): number {
   return Number(r.toFixed(3));
 }
 
+// ───────────────────────────── kerr-bh ─────────────────────────────
+
+/** 値の集まり（クエリ or telemetry().state）から kerr-bh の状態を検証して取り出す */
+function kerrState(get: (key: string) => unknown, keys: { obs: string; chi: string; tilt: string; r: string; tm: string }): PermalinkState {
+  const out: PermalinkState = { exp: 'kerr-bh' };
+  const num = (key: string): number | undefined => {
+    const v = get(key);
+    if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const preset = oneOf(KERR_PRESET_IDS, get('preset'));
+  const obs = oneOf(KERR_OBSERVER_MODES, get(keys.obs));
+  const mass = oneOf(MASSES, get('mass'));
+  const band = oneOf(BANDS, get('band'));
+  const tm = oneOf(TONE_MAPS, get(keys.tm));
+  const chi = num(keys.chi);
+  const tilt = num(keys.tilt);
+  const r = num(keys.r);
+  if (preset) out.preset = preset;
+  if (obs) out.obs = obs;
+  if (chi !== undefined) out.chi = clampSpin(chi);
+  if (tilt !== undefined) out.tilt = clampTiltDeg(tilt);
+  if (r !== undefined) out.r = r;
+  if (mass) out.mass = mass;
+  if (band) out.band = band;
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function decodeKerr(params: URLSearchParams): PermalinkState {
+  const out = kerrState((k) => params.get(k), { obs: 'obs', chi: 'chi', tilt: 'tilt', r: 'r', tm: 'tm' });
+  const jet = parseBool(params.get('jet'));
+  const disk = parseBool(params.get('disk'));
+  if (jet !== undefined) out.jet = jet;
+  if (disk !== undefined) out.disk = disk;
+  return out;
+}
+
+function kerrFromState(state: Record<string, TelemetryValue>): PermalinkState {
+  const out = kerrState((k) => state[k], { obs: 'view', chi: 'spin', tilt: 'tiltDeg', r: 'orbitRadius', tm: 'toneMapping' });
+  if (typeof state.jet === 'boolean') out.jet = state.jet;
+  if (typeof state.disk === 'boolean') out.disk = state.disk;
+  return out;
+}
+
+function kerrConfig(s: PermalinkState): PresetConfig {
+  const base = kerrPresetById(s.preset ?? DEFAULT_KERR_PRESET_ID) ?? kerrPresetById(DEFAULT_KERR_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...kerrPresetToConfig(base) };
+  if (s.obs) c.view = s.obs;
+  if (s.chi !== undefined) c.spin = s.chi;
+  if (s.tilt !== undefined) c.tiltDeg = s.tilt;
+  if (s.jet !== undefined) c.jet = s.jet;
+  if (s.disk !== undefined) c.disk = s.disk;
+  if (s.mass) c.mass = s.mass;
+  if (s.band) c.band = s.band;
+  if (s.tm) c.toneMapping = s.tm;
+  if (c.view === 'prograde') {
+    c.orbitRadius = clampOrbitRadius(Number(c.spin), s.r ?? (typeof c.orbitRadius === 'number' ? c.orbitRadius : Number.NaN));
+  }
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -74,6 +158,18 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.r0 !== undefined && Number.isFinite(s.r0)) parts.push(['r0', String(roundRadius(s.r0))]);
     if (s.disk !== undefined) parts.push(['disk', s.disk ? '1' : '0']);
     if (s.grid !== undefined) parts.push(['grid', s.grid ? '1' : '0']);
+  } else if (s.exp === 'kerr-bh') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.obs) parts.push(['obs', s.obs]);
+    for (const k of ['chi', 'tilt', 'r'] as const) {
+      const v = s[k];
+      if (v !== undefined && Number.isFinite(v)) parts.push([k, String(roundRadius(v))]);
+    }
+    if (s.jet !== undefined) parts.push(['jet', s.jet ? '1' : '0']);
+    if (s.disk !== undefined) parts.push(['disk', s.disk ? '1' : '0']);
+    if (s.mass) parts.push(['mass', s.mass]);
+    if (s.band) parts.push(['band', s.band]);
+    if (s.tm) parts.push(['tm', s.tm]);
   }
   return `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
@@ -93,6 +189,7 @@ export function decodePermalink(search: string): PermalinkState {
   }
   const exp = oneOf(PERMALINK_EXPERIMENTS, params.get('exp')) ?? 'bh-showcase';
   const out: PermalinkState = { exp };
+  if (exp === 'kerr-bh') return decodeKerr(params);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -126,6 +223,7 @@ export function decodePermalink(search: string): PermalinkState {
  * JSON プリセット（指定なしは既定プリセット）を土台に、明示パラメータで上書きする。phase0-spike は undefined（実験側の既定）。
  */
 export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undefined {
+  if (s.exp === 'kerr-bh') return kerrConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -148,6 +246,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
 
 /** 実験が telemetry().state に出している状態から、共有用のパーマリンク状態を作る */
 export function permalinkFromState(exp: PermalinkExperiment, state: Record<string, TelemetryValue>): PermalinkState {
+  if (exp === 'kerr-bh') return kerrFromState(state);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

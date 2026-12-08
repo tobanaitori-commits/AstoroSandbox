@@ -130,7 +130,10 @@ function KeyframeList({
       {keyframes.map((k, i) => (
         <li key={`${k.timeSec}-${i}`} className="flex items-center justify-between gap-2 text-[11px]">
           <span className="font-mono-num text-slate-200">
-            {t('capture.keyframeRow', { time: k.timeSec.toFixed(2), view: t(`bhShowcase.views.${k.view}`) })}
+            {t('capture.keyframeRow', {
+              time: k.timeSec.toFixed(2),
+              view: t(k.view === 'zamo' || k.view === 'prograde' ? `kerrBh.observers.${k.view}` : `bhShowcase.views.${k.view}`),
+            })}
           </span>
           <button
             type="button"

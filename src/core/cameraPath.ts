@@ -6,6 +6,8 @@ import type { Float64Vec3 } from './floatingOrigin';
  * キーフレームはカメラリグ（OrbitCameraRig）と視点モードの状態をそのまま持つ：
  *   - overview：yaw / pitch = 注視点まわりの方位角・仰角 [rad]、distance = 注視点までの距離 [実験の長さ単位, bh-showcase は R_s]
  *   - surface / infall / split：yaw / pitch = 視線の方位角・仰角 [rad]、distance = 視野角 [deg]（リグの distance を FOV に流用）
+ *   - zamo（kerr-bh）：overview と同じ（距離の単位は r_g = GM/c²）
+ *   - prograde（kerr-bh）：yaw / pitch = 視線、distance = 視野角 [deg]、orbitRadius = 軌道半径 [r_g]（対数空間で補間）
  *
  * 補間（evaluateCameraPath）：
  *   - 同じ視点モードが続く区間内は、非一様ノットの Catmull-Rom 接線（m_i = (p_{i+1} − p_{i−1}) / (t_{i+1} − t_{i−1})）による
@@ -21,7 +23,7 @@ import type { Float64Vec3 } from './floatingOrigin';
  *   - 落下開始半径 startRadius も区間の左端の値を保持する（連続に変えると毎フレーム落下がリスタートしてしまうため）。
  */
 
-export const CAMERA_VIEWS = ['overview', 'surface', 'infall', 'split'] as const;
+export const CAMERA_VIEWS = ['overview', 'surface', 'infall', 'split', 'zamo', 'prograde'] as const;
 export type CameraViewMode = (typeof CAMERA_VIEWS)[number];
 
 /** リグ（OrbitCameraRig.rotate）と同じ仰角の上限 [rad] */
@@ -48,6 +50,8 @@ export interface CameraKeyframe {
   fovDeg?: number;
   /** 落下・分割の開始半径 [R_s]（区間内では保持） */
   startRadius?: number;
+  /** kerr-bh の順行軌道の半径 [r_g]（連続に補間） */
+  orbitRadius?: number;
 }
 
 /** 角度を (−π, π] に折り返す（範囲内の値はそのまま返し、丸め誤差を足さない） */
@@ -86,6 +90,7 @@ export function sanitizeKeyframe(x: unknown): CameraKeyframe | null {
   if (position) out.position = position;
   if (isFiniteNumber(o.fovDeg) && o.fovDeg > 0) out.fovDeg = o.fovDeg;
   if (isFiniteNumber(o.startRadius) && o.startRadius > 0) out.startRadius = o.startRadius;
+  if (isFiniteNumber(o.orbitRadius) && o.orbitRadius > 0) out.orbitRadius = o.orbitRadius;
   return out;
 }
 
@@ -95,6 +100,7 @@ function cloneKeyframe(k: CameraKeyframe): CameraKeyframe {
   if (k.position) out.position = [k.position[0], k.position[1], k.position[2]];
   if (k.fovDeg !== undefined) out.fovDeg = k.fovDeg;
   if (k.startRadius !== undefined) out.startRadius = k.startRadius;
+  if (k.orbitRadius !== undefined) out.orbitRadius = k.orbitRadius;
   return out;
 }
 
@@ -256,6 +262,12 @@ export function evaluateCameraPath(framesIn: readonly CameraKeyframe[], timeSec:
   const position = vecChannel((f) => f.position);
   if (position) out.position = position;
   if (a.startRadius !== undefined) out.startRadius = a.startRadius;
+  const radii = frames.map((f) => f.orbitRadius);
+  if (allDefinedInRun(radii, lo, hi)) {
+    out.orbitRadius = Math.exp(splineChannel(times, radii.map((v) => Math.log(v ?? 1)), lo, hi, i, timeSec));
+  } else if (a.orbitRadius !== undefined) {
+    out.orbitRadius = a.orbitRadius;
+  }
   return out;
 }
 

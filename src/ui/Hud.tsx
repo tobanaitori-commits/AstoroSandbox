@@ -13,13 +13,15 @@ import { LANGUAGES, useI18n, type TranslateFn } from '../i18n';
 import { isCaptureActive, type CaptureController } from '../core/captureController';
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
+import { KerrControls } from './KerrControls';
 import { Panel, SubHeading, ToggleButton } from './primitives';
 import { useTelemetry } from './useTelemetry';
 
-export type ExperimentId = 'bh-showcase' | 'phase0-spike';
-export const EXPERIMENT_IDS: readonly ExperimentId[] = ['bh-showcase', 'phase0-spike'];
+export type ExperimentId = 'bh-showcase' | 'kerr-bh' | 'phase0-spike';
+export const EXPERIMENT_IDS: readonly ExperimentId[] = ['bh-showcase', 'kerr-bh', 'phase0-spike'];
 const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
   'bh-showcase': 'experiments.selector.bhShowcase',
+  'kerr-bh': 'experiments.selector.kerrBh',
   'phase0-spike': 'experiments.selector.phase0',
 };
 
@@ -79,6 +81,8 @@ const EMPHASIZED_KEYS = new Set([
   'fallProperTimeS',
   'hoverProperTimeS',
   'properTimeDifferenceS',
+  'kerrSpin',
+  'frameDragOmegaM',
 ]);
 
 function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
@@ -437,7 +441,7 @@ export function Hud({
   const display = values.displayMode === 'exaggerated' ? 'exaggerated' : 'real';
   const bhView = isPhase0 ? null : tel.experiment.state?.view;
   // 地表・落下・分割はいずれも「ドラッグ：視線、ホイール：視野角」
-  const surface = bhView === 'surface' || bhView === 'infall' || bhView === 'split';
+  const surface = bhView === 'surface' || bhView === 'infall' || bhView === 'split' || bhView === 'prograde';
   const overlays = (
     <>
       {bhView === 'split' && <SplitOverlay tel={tel} t={t} />}
@@ -497,7 +501,13 @@ export function Hud({
             </div>
           </Panel>
 
-          {isPhase0 ? <Phase0Controls tel={tel} t={t} send={send} /> : <BhShowcaseControls tel={tel} t={t} send={send} />}
+          {isPhase0 ? (
+            <Phase0Controls tel={tel} t={t} send={send} />
+          ) : activeId === 'kerr-bh' ? (
+            <KerrControls tel={tel} t={t} send={send} />
+          ) : (
+            <BhShowcaseControls tel={tel} t={t} send={send} />
+          )}
 
           <Panel title={`${t('hud.quality')} / ${t('hud.language')}`}>
             <div className="flex flex-wrap gap-1">

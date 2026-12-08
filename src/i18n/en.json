@@ -136,12 +136,38 @@
       "scientific": "Ratio-preserving compression. Bright blackbody emission keeps its hue and only desaturates toward white."
     }
   },
+  "kerrBh": {
+    "presets": {
+      "highSpinShadow": "D-shaped shadow and a very hot disk (χ = 0.998)",
+      "relativisticJet": "Relativistic jets and a precessing disk (χ = 0.95)",
+      "extremeTimeDilation": "Extreme time dilation (prograde orbit, r = 1.30 r_g)"
+    },
+    "presetDesc": {
+      "highSpinShadow": "A near-maximally spinning black hole seen from slightly above its equator. The shadow is lopsided, with a flat edge on the prograde side, and the disk reaches almost to the horizon. Hide the disk to see the shape of the shadow clearly.",
+      "relativisticJet": "With the disk tilted 15° from the spin axis, the disk and jet axis slowly precess around it. The approaching jet is bright and blue-white; the receding one is faint and red.",
+      "extremeTimeDilation": "Orbit just outside the horizon. Your clock runs at only about 12% of the rate of distant clocks. Look around: the starry sky is strongly beamed and blueshifted."
+    },
+    "observers": {
+      "zamo": "ZAMO (locally non-rotating observer)",
+      "prograde": "Prograde circular orbit"
+    },
+    "observerDesc": {
+      "zamo": "An observer with zero angular momentum who is carried around at the frame-dragging rate ω. Drag to change position, wheel to change distance.",
+      "prograde": "A freely moving observer orbiting in the equatorial plane, in the same sense as the spin. Drag to look around, wheel for field of view. The orbit can be lowered to near the ISCO."
+    },
+    "orbitRadius": "Orbit radius (logarithmic)",
+    "orbitRadiusValue": "r = {value} r_g",
+    "spin": "Spin χ",
+    "tilt": "Disk tilt",
+    "jet": "Jet",
+    "jetNeedsSpin": "The jet has zero strength at χ = 0 (strength ∝ χ²)."
+  },
   "capture": {
     "title": "Capture mode (MP4 export)",
     "expand": "Open",
     "collapse": "Close",
     "summary": "Exports a deterministic offline-rendered 1080p MP4 (16:9 or Shorts 9:16).",
-    "unsupportedExperiment": "This experiment does not support capture mode (available in the black hole showcase).",
+    "unsupportedExperiment": "This experiment does not support capture mode (available in the black hole experiments).",
     "supportChecking": "Checking the WebCodecs H.264 encoder…",
     "aspect": "Aspect ratio / resolution",
     "aspect16x9": "16:9 (1920×1080)",
@@ -203,7 +229,9 @@
       "beta": "β = {value}",
       "betaRaindrop": "β (raindrop frame) = {value}",
       "clockRate": "dτ/dt = {value}",
-      "mass": "M_BH = {value} M☉"
+      "mass": "M_BH = {value} M☉",
+      "spin": "χ = {value}",
+      "radiusM": "r = {value} r_g"
     }
   },
   "modes": {
@@ -285,7 +313,17 @@
     "hoverObserver": "Hovering: clock √(1 − 1/r), starlight blueshift 1/√(1 − 1/r), required acceleration 1/(2r²√(1 − 1/r))",
     "simultaneityConvention": "Left and right are compared at equal PG coordinate time T (\"simultaneity\" of distant events is a coordinate convention)",
     "pastHorizonDark": "Rays that do not come from infinity (past-horizon directions) are drawn black (for a black hole formed by collapse they would show the infinitely redshifted surface of the collapsing star)",
-    "fallPlaybackRate": "Fall playback speed (varies with the faller's radius: dT/dt = 0.55 r^(3/2); the rate is shown in the HUD)"
+    "fallPlaybackRate": "Fall playback speed (varies with the faller's radius: dT/dt = 0.55 r^(3/2); the rate is shown in the HUD)",
+    "kerrGeodesics": "Null geodesics in Kerr spacetime (Cartesian Kerr–Schild coordinates: lopsided shadow, photon ring, multiple images)",
+    "kerrTimeDilation": "Time dilation dτ/dt (ZAMO lapse, u^t of the prograde circular orbit)",
+    "frameDragging": "Frame dragging (ZAMO angular velocity ω = 2χr/A)",
+    "kerrPageThorne": "Radial disk temperature profile T ∝ F^(1/4) (full Kerr Page & Thorne 1974; F = 0 at the inner edge, the ISCO)",
+    "kerrDiskRotation": "Differential disk rotation Ω = 1/(r^(3/2) + χ) and frequency ratio g (gravity + Doppler)",
+    "diskPrecession": "Rigid precession of the tilted disk (Ω_p = 2χ/r_p³, r_p = 4 r_g) and an approximate velocity for the tilted gas",
+    "jetModel": "Relativistic jets (strength ∝ χ², speed β = 0.9, brightness ∝ g⁴; the launching mechanism is not computed)",
+    "jetAppearance": "Paraboloidal shape, width, knots and colour temperature of the jets (artistic)",
+    "kerrDiskDisplayTemperature": "Absolute visible disk temperature (display value, peak 10000 K)",
+    "kerrPlayback": "Playback speed and exposure adjustment near the horizon (the rate is shown in the HUD)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -346,7 +384,21 @@
     "coordTimePgS": "PG coordinate time T (since release) [s]",
     "remainingProperTimeS": "Proper time left until the singularity (r = 0) [s]",
     "horizonToSingularityS": "Horizon-to-singularity proper time for this r₀ [s]",
-    "maxInteriorProperTimeS": "Maximum horizon-to-singularity proper time πGM/c³ [s]"
+    "maxInteriorProperTimeS": "Maximum horizon-to-singularity proper time πGM/c³ [s]",
+    "kerrSpin": "Spin χ = cJ/(GM²)",
+    "horizonRadiusM": "Horizon radius r_+ [r_g]",
+    "horizonRadiusKm": "Horizon radius r_+ [km]",
+    "iscoRadiusM": "Innermost stable circular orbit r_ISCO [r_g]",
+    "iscoRadiusKm": "Innermost stable circular orbit r_ISCO [km]",
+    "observerRadiusM": "Observer radius r [r_g]",
+    "observerRadiusKm": "Observer radius r [km]",
+    "frameDragOmegaM": "Frame-dragging angular velocity ω [c/r_g]",
+    "frameDragOmegaSI": "Frame-dragging angular velocity ω [rad/s]",
+    "localBetaZamo": "Local speed β = v/c (relative to ZAMO)",
+    "orbitPeriodS": "Orbital period (coordinate time) [s]",
+    "jetRelativePower": "Relative jet power χ²",
+    "radiativeEfficiency": "Accretion radiative efficiency η = 1 − E_ISCO",
+    "precessionPeriodS": "Precession period (coordinate time) [s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -357,7 +409,12 @@
       "title": "Phase 1: Black hole (look up, fall in, hold on)",
       "units": "R_s = 1, c = 1 (time in R_s/c) / display converted to km, s, m/s² for the selected mass"
     },
+    "kerrBh": {
+      "title": "Phase 2: Kerr black hole (rotating spacetime)",
+      "units": "G = c = M = 1 (length r_g = GM/c², time r_g/c) / display converted to km and s for the selected mass"
+    },
     "selector": {
+      "kerrBh": "Phase 2: Kerr black hole",
       "bhShowcase": "Phase 1: Black hole",
       "phase0": "Phase 0: Technical spike"
     }

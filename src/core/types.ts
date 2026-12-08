@@ -35,10 +35,10 @@ export function renderScaleForQuality(q: QualityPreset, devicePixelRatio: number
 
 /** 実験ごとの基準単位（SPEC §7） */
 export interface UnitSystemConfig {
-  /** 長さの基準単位（例: 'R_s', 'km'） */
-  lengthUnit: 'R_s' | 'km' | 'R_sun' | 'AU';
-  /** 時間の基準単位（例: 'R_s/c', 's'） */
-  timeUnit: 'R_s/c' | 's';
+  /** 長さの基準単位（例: 'R_s', 'km'）。'r_g' = GM/c²（G = c = M = 1, ADR 0006） */
+  lengthUnit: 'R_s' | 'r_g' | 'km' | 'R_sun' | 'AU';
+  /** 時間の基準単位（例: 'R_s/c', 's'）。'r_g/c' = GM/c³ */
+  timeUnit: 'R_s/c' | 'r_g/c' | 's';
   /** 長さの基準単位 1 あたりの km（表示換算用。R_s の場合は BH 質量に依存するため参照値） */
   kmPerLengthUnit: number;
   /** 説明用 i18n キー */

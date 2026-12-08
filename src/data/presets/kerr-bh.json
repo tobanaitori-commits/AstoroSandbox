@@ -1,0 +1,64 @@
+{
+  "experiment": "kerr-bh",
+  "version": 1,
+  "defaultPreset": "high-spin-shadow",
+  "presets": [
+    {
+      "id": "high-spin-shadow",
+      "titleKey": "kerrBh.presets.highSpinShadow",
+      "descKey": "kerrBh.presetDesc.highSpinShadow",
+      "params": {
+        "observer": "zamo",
+        "spin": 0.998,
+        "tiltDeg": 0,
+        "jet": false,
+        "disk": true,
+        "mass": "supermassive",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "cameraDistance": 28,
+        "elevationDeg": 12,
+        "yawDeg": 0,
+        "fovDeg": 48
+      }
+    },
+    {
+      "id": "relativistic-jet",
+      "titleKey": "kerrBh.presets.relativisticJet",
+      "descKey": "kerrBh.presetDesc.relativisticJet",
+      "params": {
+        "observer": "zamo",
+        "spin": 0.95,
+        "tiltDeg": 15,
+        "jet": true,
+        "disk": true,
+        "mass": "supermassive",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "cameraDistance": 60,
+        "elevationDeg": 20,
+        "yawDeg": 20,
+        "fovDeg": 52
+      }
+    },
+    {
+      "id": "extreme-time-dilation",
+      "titleKey": "kerrBh.presets.extremeTimeDilation",
+      "descKey": "kerrBh.presetDesc.extremeTimeDilation",
+      "params": {
+        "observer": "prograde",
+        "spin": 0.998,
+        "tiltDeg": 0,
+        "jet": false,
+        "disk": false,
+        "mass": "supermassive",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "orbitRadius": 1.3,
+        "elevationDeg": 8,
+        "yawDeg": 60,
+        "fovDeg": 100
+      }
+    }
+  ]
+}

@@ -319,12 +319,17 @@ export function axialKillingVector(x: Float64Vec3): Vec4 {
 
 // ───────────────────────────── 観測者（テトラッド） ─────────────────────────────
 
-/** 座標軸 ∂_x, ∂_y, ∂_z を u に直交化し Gram–Schmidt で正規直交化した空間基底 */
-function spatialTriad(x: Float64Vec3, chi: number, u: Vec4): [Vec4, Vec4, Vec4] {
+const COORDINATE_AXES: readonly Float64Vec3[] = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
+
+/** 空間方向 seeds（既定は座標軸 ∂_x, ∂_y, ∂_z）を u に直交化し Gram–Schmidt で正規直交化した空間基底 */
+function spatialTriad(x: Float64Vec3, chi: number, u: Vec4, seeds = COORDINATE_AXES): [Vec4, Vec4, Vec4] {
   const out: Vec4[] = [];
   for (let i = 0; i < 3; i++) {
-    let c: Vec4 = [0, 0, 0, 0];
-    c[i + 1] = 1;
+    let c: Vec4 = [0, seeds[i][0], seeds[i][1], seeds[i][2]];
     const cu = kerrMetricDot(x, chi, c, u);
     c = [c[0] + cu * u[0], c[1] + cu * u[1], c[2] + cu * u[2], c[3] + cu * u[3]];
     for (const e of out) {
@@ -397,6 +402,77 @@ export function jetFourVelocity(x: Float64Vec3, chi: number, dir: Float64Vec3, b
   const s = 1 / Math.sqrt(1 + 2 * H * ld * ld);
   const G = 1 / Math.sqrt(1 - beta * beta);
   return [G * n[0], G * (n[1] + beta * s * dir[0]), G * (n[2] + beta * s * dir[1]), G * (n[3] + beta * s * dir[2])];
+}
+
+// ───────────────────────────── レイトレーサー・実験が使う補助式 ─────────────────────────────
+
+/** スピン軸 +y まわりの右ねじ回転（ξ_φ = (z, 0, −x) の向き。角 atan2(z, x) は減る） */
+export function rotateAboutSpinAxis(v: Float64Vec3, angle: number): Float64Vec3 {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]];
+}
+
+/**
+ * 軸対称性を保つ観測者テトラッド。円筒基底（動径 R̂、ŷ、R̂ × ŷ）の順に Gram–Schmidt してから x, y, z のラベルへ回し戻す。
+ * 座標軸の順の Gram–Schmidt と違い、観測者が公転しても共回転系で基底が変わらないので視界が揺れない。
+ * 基底の選び方はカメラの向きの規約で、物理量は変わらない（ADR 0006 §5）。
+ */
+export function kerrAxisymmetricTetrad(x: Float64Vec3, chi: number, u: Vec4): KerrTetrad {
+  const rho = Math.hypot(x[0], x[2]);
+  const c = rho > 1e-12 ? x[0] / rho : 1;
+  const s = rho > 1e-12 ? x[2] / rho : 0;
+  // R̂ = (c, 0, s), ŷ, B̂ = R̂ × ŷ = (−s, 0, c)（右手系）
+  const [eR, eY, eB] = spatialTriad(x, chi, u, [
+    [c, 0, s],
+    [0, 1, 0],
+    [-s, 0, c],
+  ]);
+  const mix = (a: number, b: number): Vec4 => [a * eR[0] + b * eB[0], a * eR[1] + b * eB[1], a * eR[2] + b * eB[2], a * eR[3] + b * eB[3]];
+  return { u, e: [mix(c, -s), eY, mix(s, c)] };
+}
+
+/**
+ * Page & Thorne 流束の x₀・三次方程式の根 x_i と対数項の係数 c_i = 3(x_i − χ)²/(x_i (x_i − x_j)(x_i − x_k))。
+ * GPU には float64 で計算したこの値を uniform で渡す（x_i → 0 の項は 0）。
+ */
+export function kerrPageThorneCoefficients(chi: number): { x0: number; roots: Float64Vec3; coeff: Float64Vec3 } {
+  const ac = Math.acos(Math.max(-1, Math.min(1, chi))) / 3;
+  const roots: Float64Vec3 = [2 * Math.cos(ac - Math.PI / 3), 2 * Math.cos(ac + Math.PI / 3), -2 * Math.cos(ac)];
+  const c = (i: number, j: number, k: number) =>
+    Math.abs(roots[i]) < 1e-12 ? 0 : (3 * (roots[i] - chi) ** 2) / (roots[i] * (roots[i] - roots[j]) * (roots[i] - roots[k]));
+  return { x0: Math.sqrt(iscoRadius(chi)), roots, coeff: [c(0, 1, 2), c(1, 0, 2), c(2, 0, 1)] };
+}
+
+/**
+ * 降着円盤のガスの 4 元速度：u ∝ (1, Ω n̂ × x)、Ω = 1/(r^{3/2} + χ)、n̂ は円盤の法線。GLSL の diskEmitEnergy と同一式。
+ * n̂ = +y（傾きなし）では赤道面の順行円軌道に厳密に一致 [ESTABLISHED]。傾いた円盤では同じ式を使う近似 [APPROXIMATION]。
+ * 時間的にならない場所（地平面近くの強く傾いた軌道）では null。
+ */
+export function kerrDiskGasVelocity(x: Float64Vec3, chi: number, normal: Float64Vec3): Vec4 | null {
+  const om = circularOrbitOmega(kerrSchildRadius(x, chi), chi);
+  const w: Vec4 = [
+    1,
+    om * (normal[1] * x[2] - normal[2] * x[1]),
+    om * (normal[2] * x[0] - normal[0] * x[2]),
+    om * (normal[0] * x[1] - normal[1] * x[0]),
+  ];
+  const n2 = -kerrMetricDot(x, chi, w, w);
+  if (!(n2 > 1e-4)) return null;
+  const N = 1 / Math.sqrt(n2);
+  return [N * w[0], N * w[1], N * w[2], N * w[3]];
+}
+
+/** ジェット強度の相対値 χ²（Blandford & Znajek, MNRAS 179, 433 (1977) の P ∝ χ² の低スピン形）[APPROXIMATION] */
+export function jetPowerScale(chi: number): number {
+  return clampSpin(chi) ** 2;
+}
+
+/** ジェットの鞘の半径 ρ(h) = r_+ (1 + h/r_+)^p（h：軸に沿った距離, p = 1/2 の放物面）[ILLUSTRATIVE] */
+export const JET_SHAPE_EXPONENT = 0.5;
+export function jetSheathRadius(h: number, chi: number): number {
+  const rp = horizonRadius(chi);
+  return rp * (1 + Math.abs(h) / rp) ** JET_SHAPE_EXPONENT;
 }
 
 // ───────────────────────────── 物理単位への換算 ─────────────────────────────

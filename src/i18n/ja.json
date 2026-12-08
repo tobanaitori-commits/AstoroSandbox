@@ -136,12 +136,38 @@
       "scientific": "チャンネル比を保つ圧縮。高輝度域でも黒体放射の色相を回さず、白へ脱飽和するだけ。"
     }
   },
+  "kerrBh": {
+    "presets": {
+      "highSpinShadow": "D 字型の影と超高温の円盤（χ = 0.998）",
+      "relativisticJet": "相対論的ジェットと歳差する円盤（χ = 0.95）",
+      "extremeTimeDilation": "極端な時間の遅れ（順行軌道 r = 1.30 r_g）"
+    },
+    "presetDesc": {
+      "highSpinShadow": "ほぼ最大スピンの BH を赤道面の少し上から見る。影は左右非対称で、順行側の縁が平らになる。円盤の内縁は地平面のすぐ近くまで迫る。円盤を非表示にすると影の形がはっきり見える。",
+      "relativisticJet": "円盤をスピン軸から 15° 傾けると、円盤とジェットの軸がスピン軸のまわりをゆっくり歳差する。こちらに向かうジェットは青白く明るく、遠ざかるジェットは暗く赤い。",
+      "extremeTimeDilation": "地平面のすぐ外を公転する。自分の時計は遠方の約 12% の速さでしか進まない。視界を見回すと、星空が強く偏り、青方偏移する。"
+    },
+    "observers": {
+      "zamo": "ZAMO（局所非回転観測者）",
+      "prograde": "順行円軌道"
+    },
+    "observerDesc": {
+      "zamo": "時空の引きずりに身を任せ、角運動量ゼロのまま角速度 ω で流される観測者。ドラッグで位置を変え、ホイールで距離を変える。",
+      "prograde": "赤道面を BH の自転と同じ向きに公転する自由運動の観測者。ドラッグで視線、ホイールで視野角。軌道半径は ISCO の近くまで下げられる。"
+    },
+    "orbitRadius": "軌道半径（対数目盛り）",
+    "orbitRadiusValue": "r = {value} r_g",
+    "spin": "スピン χ",
+    "tilt": "円盤の傾斜角",
+    "jet": "ジェット",
+    "jetNeedsSpin": "χ = 0 ではジェットの強度はゼロです（強度 ∝ χ²）。"
+  },
   "capture": {
     "title": "撮影モード（MP4 書き出し）",
     "expand": "開く",
     "collapse": "閉じる",
     "summary": "1080p（16:9 / Shorts 9:16）の決定的オフライン描画で MP4 を書き出します。",
-    "unsupportedExperiment": "この実験は撮影モードに対応していません（ブラックホール看板シーンで利用できます）。",
+    "unsupportedExperiment": "この実験は撮影モードに対応していません（ブラックホールの実験で利用できます）。",
     "supportChecking": "WebCodecs の H.264 エンコーダを確認中…",
     "aspect": "アスペクト比・解像度",
     "aspect16x9": "16:9（1920×1080）",
@@ -203,7 +229,9 @@
       "beta": "β = {value}",
       "betaRaindrop": "β（雨滴系）= {value}",
       "clockRate": "dτ/dt = {value}",
-      "mass": "M_BH = {value} M☉"
+      "mass": "M_BH = {value} M☉",
+      "spin": "χ = {value}",
+      "radiusM": "r = {value} r_g"
     }
   },
   "modes": {
@@ -285,7 +313,17 @@
     "hoverObserver": "ホバリング：時計 √(1 − 1/r)、星の光の青方偏移 1/√(1 − 1/r)、所要加速度 1/(2r²√(1 − 1/r))",
     "simultaneityConvention": "左右の比較は同じ PG 座標時 T で行う（遠く離れた 2 地点の「同時刻」は座標の選び方による規約）",
     "pastHorizonDark": "無限遠から来ない光線（過去地平面方向）は黒で描画（重力崩壊でできた BH では崩壊天体の無限に赤方偏移した表面に相当）",
-    "fallPlaybackRate": "落下の再生速度（落下者の半径に応じて可変：dT/dt = 0.55 r^(3/2)、倍率は HUD に表示）"
+    "fallPlaybackRate": "落下の再生速度（落下者の半径に応じて可変：dT/dt = 0.55 r^(3/2)、倍率は HUD に表示）",
+    "kerrGeodesics": "カー時空の null 測地線（デカルト Kerr–Schild 座標。非対称な影・光子リング・多重像）",
+    "kerrTimeDilation": "時間の遅れ dτ/dt（ZAMO のラプス、順行円軌道の u^t）",
+    "frameDragging": "フレームドラッギング（ZAMO の角速度 ω = 2χr/A）",
+    "kerrPageThorne": "円盤温度の動径分布 T ∝ F^(1/4)（Page & Thorne 1974 のカー完全版、内縁 = ISCO で F = 0）",
+    "kerrDiskRotation": "円盤の差動回転 Ω = 1/(r^(3/2) + χ) と周波数比 g（重力＋ドップラー）",
+    "diskPrecession": "傾いた円盤の剛体歳差（Ω_p = 2χ/r_p³、r_p = 4 r_g）と、傾いたガスの速度の近似",
+    "jetModel": "相対論的ジェット（強度 ∝ χ²、速さ β = 0.9、明るさ ∝ g⁴。生成機構は計算しない）",
+    "jetAppearance": "ジェットの放物面の形・太さ・節の模様・色温度（演出）",
+    "kerrDiskDisplayTemperature": "可視光の円盤温度の絶対値（最高 10000 K の表示温度）",
+    "kerrPlayback": "再生速度と、地平面近くでの露出の調整（倍率は HUD に表示）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -346,7 +384,21 @@
     "coordTimePgS": "PG 座標時 T（解放から）[s]",
     "remainingProperTimeS": "特異点（r = 0）までの残り固有時間 [s]",
     "horizonToSingularityS": "この r₀ での地平面→特異点の固有時間 [s]",
-    "maxInteriorProperTimeS": "地平面→特異点の最大固有時間 πGM/c³ [s]"
+    "maxInteriorProperTimeS": "地平面→特異点の最大固有時間 πGM/c³ [s]",
+    "kerrSpin": "スピン χ = cJ/(GM²)",
+    "horizonRadiusM": "地平面半径 r_+ [r_g]",
+    "horizonRadiusKm": "地平面半径 r_+ [km]",
+    "iscoRadiusM": "最内安定円軌道 r_ISCO [r_g]",
+    "iscoRadiusKm": "最内安定円軌道 r_ISCO [km]",
+    "observerRadiusM": "観測者の半径 r [r_g]",
+    "observerRadiusKm": "観測者の半径 r [km]",
+    "frameDragOmegaM": "フレームドラッギング角速度 ω [c/r_g]",
+    "frameDragOmegaSI": "フレームドラッギング角速度 ω [rad/s]",
+    "localBetaZamo": "局所速度 β = v/c（ZAMO に対して）",
+    "orbitPeriodS": "公転周期（座標時）[s]",
+    "jetRelativePower": "ジェット相対強度 χ²",
+    "radiativeEfficiency": "降着の放射効率 η = 1 − E_ISCO",
+    "precessionPeriodS": "歳差の周期（座標時）[s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -357,7 +409,12 @@
       "title": "Phase 1：ブラックホール（見上げる・落ちる・踏ん張る）",
       "units": "R_s = 1, c = 1（時間 R_s/c）／ 表示は選択した質量で km・秒・m/s² に換算"
     },
+    "kerrBh": {
+      "title": "Phase 2：カー・ブラックホール（回転する時空）",
+      "units": "G = c = M = 1（長さ r_g = GM/c²、時間 r_g/c）／ 表示は選択した質量で km・秒に換算"
+    },
     "selector": {
+      "kerrBh": "Phase 2：カー・ブラックホール",
       "bhShowcase": "Phase 1：ブラックホール",
       "phase0": "Phase 0：技術スパイク"
     }

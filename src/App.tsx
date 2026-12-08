@@ -3,6 +3,7 @@ import { CaptureController } from './core/captureController';
 import { CoreEngine, WebGL2UnavailableError } from './core/engine';
 import { decodePermalink, permalinkToPresetConfig } from './core/permalink';
 import type { ExperimentModule, PresetConfig } from './core/types';
+import { DEFAULT_KERR_PRESET_ID, kerrPresetById, kerrPresetToConfig } from './experiments/kerr-bh/params';
 import { I18nProvider, useI18n } from './i18n';
 import { Hud, type ExperimentId } from './ui/Hud';
 
@@ -14,6 +15,10 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
     factory: () => import('./experiments/bh-showcase').then((m) => m.default()),
     // 看板シーン 1 の基準プリセット（SPEC v3.1 §1.3：10⁸ M☉）
     preset: { view: 'overview', mass: 'supermassive', band: 'visible', toneMapping: 'cinematic' },
+  },
+  'kerr-bh': {
+    factory: () => import('./experiments/kerr-bh').then((m) => m.default()),
+    preset: kerrPresetToConfig(kerrPresetById(DEFAULT_KERR_PRESET_ID)!),
   },
   'phase0-spike': {
     factory: () => import('./experiments/phase0-spike').then((m) => m.default()),

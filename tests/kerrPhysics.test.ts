@@ -23,6 +23,12 @@ import {
   innerHorizonRadius,
   iscoRadius,
   jetFourVelocity,
+  jetPowerScale,
+  jetSheathRadius,
+  kerrAxisymmetricTetrad,
+  kerrDiskGasVelocity,
+  kerrPageThorneCoefficients,
+  rotateAboutSpinAxis,
   kerrCircularOrbitTetrad,
   kerrInverseMetric,
   kerrMetric,
@@ -324,6 +330,57 @@ function pageThorneQuadrature(r: number, chi: number): number {
   return ((2 / 3) * f) / r;
 }
 
+// ─────────────────────────── 5b. GPU が使う補助式の CPU 参照 ───────────────────────────
+
+describe('GPU helper formulas (CPU reference)', () => {
+  it('the precomputed Page–Thorne coefficients reproduce kerrPageThorneFlux', () => {
+    for (const chi of [0, 0.5, 0.95, 0.998]) {
+      const c = kerrPageThorneCoefficients(chi);
+      for (const r of [iscoRadius(chi) * 1.3, 8, 17]) {
+        if (r <= iscoRadius(chi)) continue;
+        const x = Math.sqrt(r);
+        let B = x - c.x0 - 1.5 * chi * Math.log(x / c.x0);
+        for (let i = 0; i < 3; i++) B -= c.coeff[i] * Math.log((x - c.roots[i]) / (c.x0 - c.roots[i]));
+        expect(relErr(B / (x ** 4 * (x ** 3 - 3 * x + 2 * chi)), kerrPageThorneFlux(r, chi))).toBeLessThan(1e-10);
+      }
+    }
+  });
+
+  it('untilted disk gas moves exactly on the prograde circular orbit; tilted gas stays normalized', () => {
+    const chi = 0.998;
+    const x = ksPosition(1.4, Math.PI / 2, 2.2, chi);
+    const gas = kerrDiskGasVelocity(x, chi, [0, 1, 0])!;
+    const orbit = kerrCircularOrbitTetrad(x, chi).u;
+    for (let i = 0; i < 4; i++) expect(gas[i]).toBeCloseTo(orbit[i], 10);
+    const t = 15 * DEG;
+    const n: Float64Vec3 = [Math.sin(t), Math.cos(t), 0];
+    const y: Float64Vec3 = [0, 0, 6];
+    const u = kerrDiskGasVelocity(y, 0.95, n)!;
+    expect(kerrMetricDot(y, 0.95, u, u)).toBeCloseTo(-1, 12);
+  });
+
+  it('the axisymmetric tetrad is orthonormal, keeps x/y/z labels far away and co-rotates with the observer', () => {
+    const chi = 0.998;
+    for (const phi of [0, 1.3, -2.4]) {
+      const x = ksPosition(1.3, Math.PI / 2, phi, chi);
+      const t = kerrAxisymmetricTetrad(x, chi, kerrCircularOrbitTetrad(x, chi).u);
+      expectOrthonormal(t, x, chi);
+    }
+    const far: Float64Vec3 = [3000, 2000, -1000];
+    const tf = kerrAxisymmetricTetrad(far, chi, kerrZamoTetrad(far, chi).u);
+    for (let i = 0; i < 3; i++) expect(tf.e[i][i + 1]).toBeCloseTo(1, 2);
+    // 軸対称：位置を +y 周りに回すと、観測者から見た基底も同じだけ回る
+    const x0: Float64Vec3 = [2, 0.5, 0];
+    const a = 0.9;
+    const x1 = rotateAboutSpinAxis(x0, a);
+    const t0 = kerrAxisymmetricTetrad(x0, chi, kerrZamoTetrad(x0, chi).u);
+    const t1 = kerrAxisymmetricTetrad(x1, chi, kerrZamoTetrad(x1, chi).u);
+    const d: Float64Vec3 = [0.6, 0.48, 0.64];
+    const E = (pos: Float64Vec3, tet: KerrTetrad, dir: Float64Vec3) => kerrPhotonFromTetrad(chi, pos, tet, dir).E;
+    expect(E(x1, t1, rotateAboutSpinAxis(d, a))).toBeCloseTo(E(x0, t0, d), 10);
+  });
+});
+
 // ─────────────────────────── 6. Kerr–Schild 計量 ───────────────────────────
 
 function expectOrthonormal(t: KerrTetrad, x: Float64Vec3, chi: number): void {
@@ -555,6 +612,14 @@ describe('jet four-velocity and physical units', () => {
     expect(emit([0, 1e6, 0], [0, 1, 0])).toBeCloseTo(Math.sqrt((1 + beta) / (1 - beta)), 3);
     // 逆向き（奥へ向かうジェット）は減光
     expect(emit([0, -1e6, 0], [0, -1, 0])).toBeCloseTo(Math.sqrt((1 - beta) / (1 + beta)), 3);
+  });
+
+  it('jet power scales as χ² (Blandford–Znajek) and the sheath is a paraboloid from r+', () => {
+    expect(jetPowerScale(0)).toBe(0);
+    expect(jetPowerScale(0.5)).toBeCloseTo(0.25, 14);
+    const rp = horizonRadius(0.95);
+    expect(jetSheathRadius(0, 0.95)).toBeCloseTo(rp, 14);
+    expect(jetSheathRadius(3 * rp, 0.95)).toBeCloseTo(2 * rp, 12); // p = 1/2
   });
 
   it('r_g = GM/c² = R_s/2 and GM/c³ = (R_s/c)/2 (10 M☉: r+ = R_s ≈ 29.5 km for χ = 0)', () => {
