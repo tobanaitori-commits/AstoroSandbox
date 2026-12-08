@@ -1,4 +1,19 @@
 import type { Float64Vec3 } from '../../core/floatingOrigin';
+import {
+  SCINT_AIRMASS_EXPONENT,
+  SCINT_CHROMA_X,
+  SCINT_FREQ_MAX,
+  SCINT_FREQ_MIN,
+  SCINT_SIGMA_SAT,
+  SCINT_SIGMA_ZENITH,
+  SCINT_TERMS,
+  SCINT_TERM_AMPLITUDE,
+} from '../../physics/scintillation';
+
+/** GLSL の float リテラル（整数値にも小数点を付ける） */
+function f(x: number): string {
+  return Number.isInteger(x) ? x.toFixed(1) : String(x);
+}
 
 /**
  * 高精細な全天スカイフィールド（GLSL ES 3.00）。[APPROXIMATION / ILLUSTRATIVE]
@@ -9,6 +24,9 @@ import type { Float64Vec3 } from '../../core/floatingOrigin';
  * 物理として扱っている部分 [ESTABLISHED]：
  *   - 観測者の周波数比 g（重力青方偏移＋ドップラー＋光行差）による色温度シフト T → gT・輝度変換。
  *   - 点光源の立体角 1/g² 補正と重力レンズのフットプリント拡大。
+ * 地表視点の星の瞬き [ILLUSTRATIVE]：明るい星 2 層だけに、星ごとの時間変動係数を掛ける
+ *   （モデル・出典・単位は src/physics/scintillation.ts。GLSL はその TS 実装と同じ式・同じ定数）。
+ *   微光星はベイク済みで静止のまま（肉眼で微光星の瞬きはほとんど分からない）。
  *
  * 依存：GLSL_P1_COMMON（uNoise, uBlackbody, p1* 関数）。
  */
@@ -36,8 +54,53 @@ vec3 p1StarEmission(float T, float g, int band) {
   return vec3(p1PlanckRatio(uBandTheta, Tobs, 10000.0) / (g * g));
 }
 
-// 1 層分の星。S：セル密度（1/rad）、prob：セルに星がある確率、peakMax：最大ピーク輝度（HDR）
-vec3 p1StarLayer(vec3 dir, float S, float prob, float peakMax, float seed, float sigmaRad, float sigmaRef, float g, int band) {
+// ── 大気シンチレーション（src/physics/scintillation.ts と同じ式）──
+// 相対エアマス（Kasten & Young 1989）。e：見かけの高度 [rad]
+float p1Airmass(float e) {
+  e = max(e, 0.0);
+  return 1.0 / (sin(e) + 0.50572 * pow(degrees(e) + 6.07995, -1.6364));
+}
+// シンチレーション指数 σ_I(X)（Young 1967 の X^1.75 則＋小口径の飽和）
+float p1ScintIndex(float X) {
+  return ${f(SCINT_SIGMA_SAT)} * tanh(${f(SCINT_SIGMA_ZENITH)} * pow(max(X, 1.0), ${f(SCINT_AIRMASS_EXPONENT)}) / ${f(SCINT_SIGMA_SAT)});
+}
+// 色間の相関 ρ(X)
+float p1ScintChroma(float X) {
+  float u = (max(X, 1.0) - 1.0) / ${f(SCINT_CHROMA_X)};
+  return exp(-u * u);
+}
+// 平均 0・分散 1 の時間ノイズ（周波数・位相は key のハッシュで星ごとに決める）。t [s]
+float p1ScintNoise(vec3 key, float t) {
+  float n = 0.0;
+  for (int k = 0; k < ${SCINT_TERMS}; k++) {
+    float h = p1Hash13(key + float(k) * 3.71);
+    float fr = mix(${f(SCINT_FREQ_MIN)}, ${f(SCINT_FREQ_MAX)}, h);
+    float ph = fract(h * 91.7) * 6.2831853;
+    n += sin(6.2831853 * fr * t + ph);
+  }
+  return n * ${f(SCINT_TERM_AMPLITUDE)};
+}
+// ln⟨exp(a·n)⟩ = N · ln I₀(a·√(2/N))（級数は x⁸ まで）
+float p1ScintLogNorm(float a) {
+  float x = a * ${f(SCINT_TERM_AMPLITUDE)};
+  float y = x * x;
+  return ${f(SCINT_TERMS)} * log(1.0 + y / 4.0 + y * y / 64.0 + y * y * y / 2304.0 + y * y * y * y / 147456.0);
+}
+// 瞬き係数（RGB、時間平均 1）。sc = (s：対数標準偏差, ρ：色相関, t [s], 未使用)
+vec3 p1ScintFactor(vec3 key, vec4 sc) {
+  float a0 = sc.x * sc.y;
+  float a1 = sc.x * sqrt(max(1.0 - sc.y * sc.y, 0.0));
+  vec3 lnF = vec3(a0 * p1ScintNoise(key + 101.3, sc.z) - p1ScintLogNorm(a0));
+  if (a1 > 1e-4) {
+    vec3 nc = vec3(p1ScintNoise(key + 211.7, sc.z), p1ScintNoise(key + 307.9, sc.z), p1ScintNoise(key + 401.1, sc.z));
+    lnF += a1 * nc - p1ScintLogNorm(a1);
+  }
+  return exp(lnF);
+}
+
+// 1 層分の星。S：セル密度（1/rad）、prob：セルに星がある確率、peakMax：最大ピーク輝度（HDR）、
+// scint：瞬き（sc.x = 0 で無効。p1ScintFactor を参照）
+vec3 p1StarLayer(vec3 dir, float S, float prob, float peakMax, float seed, float sigmaRad, float sigmaRef, float g, int band, vec4 scint) {
   float sig = sigmaRad * S;
   float resolved = 1.0 - smoothstep(0.11, 0.17, sig);
   vec3 acc = vec3(0.0);
@@ -59,7 +122,9 @@ vec3 p1StarLayer(vec3 dir, float S, float prob, float peakMax, float seed, float
       float hb = p1Hash13(cell + seed + 7.77);
       float peak = peakMax * hb * hb * hb * hb;
       float T = p1StarTemperature(p1Hash13(cell + seed + 9.91));
-      acc += w * peak * fluxNorm * p1StarEmission(T, g, band);
+      vec3 em = p1StarEmission(T, g, band);
+      if (scint.x > 0.0) em *= p1ScintFactor(cell + seed, scint);
+      acc += w * peak * fluxNorm * em;
     }
   }
   float meanPeak = peakMax * 0.2;
@@ -110,10 +175,10 @@ vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
   float sigmaCube = cubePix * 0.62;
   float plane = exp(-0.5 * b * b / (0.16 * 0.16));
   vec3 faintStars = vec3(0.0);
-  faintStars += p1StarLayer(dir, 60.0, 0.26 * (0.6 + 0.9 * plane), 3.0, 31.0, sigmaCube, sigmaCube, 1.0, band);
-  faintStars += p1StarLayer(dir, 140.0, 0.22 * (0.45 + 1.3 * plane), 1.6, 47.0, sigmaCube, sigmaCube, 1.0, band);
-  faintStars += p1StarLayer(dir, 320.0, 0.18 * (0.35 + 1.8 * plane), 0.8, 59.0, sigmaCube, sigmaCube, 1.0, band);
-  faintStars += p1StarLayer(dir, 700.0, 0.16 * (0.25 + 2.4 * plane), 0.42, 73.0, sigmaCube, sigmaCube, 1.0, band);
+  faintStars += p1StarLayer(dir, 60.0, 0.26 * (0.6 + 0.9 * plane), 3.0, 31.0, sigmaCube, sigmaCube, 1.0, band, vec4(0.0));
+  faintStars += p1StarLayer(dir, 140.0, 0.22 * (0.45 + 1.3 * plane), 1.6, 47.0, sigmaCube, sigmaCube, 1.0, band, vec4(0.0));
+  faintStars += p1StarLayer(dir, 320.0, 0.18 * (0.35 + 1.8 * plane), 0.8, 59.0, sigmaCube, sigmaCube, 1.0, band, vec4(0.0));
+  faintStars += p1StarLayer(dir, 700.0, 0.16 * (0.25 + 2.4 * plane), 0.42, 73.0, sigmaCube, sigmaCube, 1.0, band, vec4(0.0));
 
   float extScalar = dot(extinction, vec3(0.3333));
   vec3 mw;
@@ -154,9 +219,10 @@ vec3 p1Grid(vec3 d, float pixelAngle) {
 /**
  * 全天の放射輝度。
  *   dir: 光源方向（BH 静止系）, footprint: このピクセルが覆う脱出方向の角幅 [rad]（レンズ込み）,
- *   pixelAngle: レンズなしのピクセル角幅 [rad], g: 観測者の周波数比 E_obs/E_∞
+ *   pixelAngle: レンズなしのピクセル角幅 [rad], g: 観測者の周波数比 E_obs/E_∞,
+ *   scint: 明るい星の瞬き（p1ScintFactor の引数。x = 0 で無効）
  */
-vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band) {
+vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band, vec4 scint) {
   vec4 baked = texture(uSkyCube, dir);
   if (uSkyCubeLdr > 0.5) {
     baked.rgb = baked.rgb / max(1.0 - baked.rgb, vec3(1e-3));
@@ -172,8 +238,8 @@ vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band) {
   float sigmaRef = pixelAngle * 0.62;
   float sigma = max(sigmaRef, footprint * 0.62);
   vec3 brightStars = vec3(0.0);
-  brightStars += p1StarLayer(dir, 11.0, 0.30, 15.0, 0.0, sigma, sigmaRef, g, band);
-  brightStars += p1StarLayer(dir, 26.0, 0.30, 6.0, 17.0, sigma, sigmaRef, g, band);
+  brightStars += p1StarLayer(dir, 11.0, 0.30, 15.0, 0.0, sigma, sigmaRef, g, band, scint);
+  brightStars += p1StarLayer(dir, 26.0, 0.30, 6.0, 17.0, sigma, sigmaRef, g, band, scint);
   return bg + brightStars * baked.a;
 }
 `;

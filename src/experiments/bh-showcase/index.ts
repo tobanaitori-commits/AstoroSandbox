@@ -531,6 +531,7 @@ class BhShowcaseExperiment implements ExperimentModule {
     u.uMaxVolumeSamples.value = q.maxVolumeSamples;
     u.uFbmOctaves.value = q.fbmOctaves;
     u.uTime.value = T;
+    u.uRealTime.value = ctx.elapsedSeconds;
 
     const massSolar = MASS_SOLAR[this.mass];
     // 物理温度（Page & Thorne 1974、0.1 L_Edd）。GPU の温度分布も同じ F_PT(r)^{1/4} を使う

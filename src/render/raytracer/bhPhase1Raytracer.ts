@@ -69,6 +69,7 @@ uniform vec4 uObsEx;
 uniform vec4 uObsEy;
 uniform vec4 uObsEz;
 uniform float uTime;
+uniform float uRealTime;
 // 積分
 uniform int uMaxSteps;
 uniform float uStepScale;
@@ -439,7 +440,13 @@ void main() {
   if (fate == 0) fate = (dot(x, dxF) > 0.0 && steps > 0) ? 2 : (steps > 0 ? 1 : 0);
 
   if (!isGround && fate == 2) {
-    vec3 s = p1Sky(skyDir, fp, uPixelAngle, gObs, uBand);
+    vec4 scint = vec4(0.0);
+    if (uSurfaceMode > 0.5 && uBand == 0) {
+      float X = p1Airmass(elevA);
+      float sI = p1ScintIndex(X);
+      scint = vec4(sqrt(log(1.0 + sI * sI)), p1ScintChroma(X), uRealTime, 0.0);
+    }
+    vec3 s = p1Sky(skyDir, fp, uPixelAngle, gObs, uBand, scint);
     if (uShowGrid > 0.5 && uBand == 0) s += p1Grid(skyDir, fp);
     col += trans * s;
   }
@@ -499,6 +506,7 @@ export class BhPhase1Raytracer {
       uObsEy: v4(),
       uObsEz: v4(),
       uTime: n(0),
+      uRealTime: n(0),
       uInsideMode: n(0),
       uMaxSteps: n(400),
       uStepScale: n(0.05),
