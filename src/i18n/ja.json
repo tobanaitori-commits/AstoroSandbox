@@ -1,0 +1,118 @@
+{
+  "app": {
+    "title": "AstroSandbox",
+    "subtitle": "Phase 0 技術スパイク",
+    "loading": "実験モジュールを読み込み中…",
+    "webgl2Unavailable": "このブラウザでは WebGL2 が利用できません。WebGL2 対応のブラウザでお試しください。",
+    "runtimeError": "描画エラー: {message}",
+    "controlsHint": "ドラッグ：回転 ／ ホイール：ズーム（対数）"
+  },
+  "hud": {
+    "telemetry": "テレメトリ",
+    "fps": "FPS",
+    "frameTime": "フレーム時間 [ms]",
+    "cpuTime": "CPU 時間/フレーム [ms]",
+    "renderScale": "描画解像度スケール",
+    "resolution": "描画バッファ [px]",
+    "physicsHz": "物理ループ実行レート [Hz]",
+    "publishHz": "テレメトリ書き込み [Hz]",
+    "reactHz": "React 更新レート [Hz]",
+    "separationNote": "物理ループと React 更新は分離（React は約 12.5Hz に間引き）",
+    "experimentValues": "実験の値",
+    "mode": "実験モード",
+    "quality": "品質プリセット",
+    "language": "言語",
+    "badges": "信頼度バッジ",
+    "cameraPresets": "カメラプリセット",
+    "scaleDisplay": "スケール表示",
+    "showGrid": "天球グリッド",
+    "on": "表示",
+    "off": "非表示",
+    "resetCamera": "カメラをリセット"
+  },
+  "modes": {
+    "A": "方式 A：キューブマップ＋レンズ",
+    "B": "方式 B：解析的天体＋深度合成",
+    "C": "方式 C：LUT 頂点変位",
+    "scale": "スケール検証",
+    "descA": "近傍の惑星と粒子をカメラ位置からキューブマップに描き、レイトレーサーの脱出方向で参照。近傍物体を「無限遠」とみなすため視差が誤る。",
+    "descB": "惑星はレイトレーサー内の解析球として曲がった光線と交差判定（二次像も出る）。粒子はレンズなしのラスタで対数深度合成。",
+    "descC": "事前計算したレンズ写像 LUT で頂点を主像方向へ変位。二次像は欠落し、アインシュタインリング付近で三角形が破綻する。",
+    "descScale": "中性子星（半径 12 km）と赤色超巨星（1000 R☉）を 10 AU 離して配置。float64 カメラ＋カメラ相対 float32 と対数深度バッファで同時描画。"
+  },
+  "quality": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "ultra": "Ultra"
+  },
+  "lang": {
+    "ja": "日本語",
+    "en": "English"
+  },
+  "presets": {
+    "nearNeutronStar": "中性子星の近傍（高度 50 km）",
+    "intermediate": "中間視点",
+    "nearSupergiant": "赤色超巨星の近傍"
+  },
+  "scaleDisplay": {
+    "real": "実スケール",
+    "exaggerated": "誇張表示",
+    "currentReal": "現在：実スケール表示（実寸）",
+    "currentExaggerated": "現在：誇張表示（実寸ではありません：中性子星 ×1000、赤色超巨星 ×0.1）"
+  },
+  "badgeLevels": {
+    "OBSERVED": "OBSERVED",
+    "ESTABLISHED": "ESTABLISHED",
+    "APPROXIMATION": "APPROXIMATION",
+    "THEORETICAL": "THEORETICAL"
+  },
+  "badges": {
+    "schwarzschildLensing": "シュワルツシルト時空の重力レンズ（null 測地線の数値積分）",
+    "circularOrbits": "惑星・粒子の円軌道角速度 Ω = √(M/r³)",
+    "photonRingGlow": "光子リング付近のグロー（演出）",
+    "proceduralStars": "背景の星（手続き生成・実在の星表ではない）",
+    "planetShading": "惑星の模様と照明（演出）",
+    "modeA": "方式 A：近傍物体を無限遠とみなすレンズ（視差・遮蔽が不正確）",
+    "modeBPlanet": "方式 B：惑星の像（主像・二次像とも光線追跡）",
+    "modeBParticles": "方式 B：粒子はレンズ効果なし（深度合成のみ）",
+    "modeC": "方式 C：LUT 補間による主像のみの頂点変位",
+    "radiiRepresentative": "天体の半径は代表値（中性子星 12 km、赤色超巨星 1000 R☉）",
+    "realScale": "実スケールの幾何（大きさ・距離は実寸）",
+    "exaggeratedScale": "誇張表示（大きさは実寸ではない）",
+    "flatSpace": "平坦空間で描画（中性子星の重力レンズは未実装）",
+    "limbDarkening": "線形周縁減光（係数は演出値）"
+  },
+  "telemetry": {
+    "spikeMode": "モード",
+    "cameraRadiusRs": "カメラ半径 r [R_s]",
+    "shadowAngularRadiusDeg": "BH の影の角半径 [°]",
+    "simTimeRs": "シミュレーション時間 t [R_s/c]",
+    "maxRaySteps": "光線の最大積分ステップ",
+    "renderPasses": "描画パス数/フレーム",
+    "drawCalls": "ドローコール数",
+    "cubeFaceSize": "キューブマップ解像度 [px/面]",
+    "lutRebuilds": "LUT 再計算回数",
+    "lutBuildMs": "LUT 再計算時間 [ms]",
+    "lutObserverRadiusRs": "LUT の観測者半径 [R_s]",
+    "displayMode": "表示モード",
+    "cameraPreset": "カメラプリセット",
+    "nsRadiusShownKm": "中性子星の表示半径 [km]",
+    "rsgRadiusShownKm": "赤色超巨星の表示半径 [km]",
+    "distToNsSurfaceKm": "カメラ–中性子星表面 [km]",
+    "distToRsgSurfaceKm": "カメラ–赤色超巨星表面 [km]",
+    "nsAngularDiameterDeg": "中性子星の視直径 [°]",
+    "rsgAngularDiameterDeg": "赤色超巨星の視直径 [°]",
+    "f32UlpNsM": "float32 量子化幅＠中性子星（カメラ相対）[m]",
+    "f32UlpRsgKm": "float32 量子化幅＠赤色超巨星（カメラ相対）[km]",
+    "naiveF32UlpKm": "参考：ワールド座標を直接 float32 にした場合の量子化幅 [km]",
+    "logDepthNs": "対数深度（中性子星の手前面）",
+    "logDepthRsg": "対数深度（赤色超巨星の手前面）"
+  },
+  "experiments": {
+    "phase0Spike": {
+      "title": "Phase 0：合成方式と大スケール精度の検証",
+      "units": "BH 系：R_s = 1, c = 1 ／ スケール検証：km"
+    }
+  }
+}

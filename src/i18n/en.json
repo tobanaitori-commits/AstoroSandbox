@@ -1,0 +1,118 @@
+{
+  "app": {
+    "title": "AstroSandbox",
+    "subtitle": "Phase 0 Technical Spike",
+    "loading": "Loading experiment module…",
+    "webgl2Unavailable": "WebGL2 is not available in this browser. Please use a WebGL2-capable browser.",
+    "runtimeError": "Render error: {message}",
+    "controlsHint": "Drag: rotate / Wheel: zoom (logarithmic)"
+  },
+  "hud": {
+    "telemetry": "Telemetry",
+    "fps": "FPS",
+    "frameTime": "Frame time [ms]",
+    "cpuTime": "CPU time / frame [ms]",
+    "renderScale": "Render scale",
+    "resolution": "Drawing buffer [px]",
+    "physicsHz": "Physics loop rate [Hz]",
+    "publishHz": "Telemetry writes [Hz]",
+    "reactHz": "React update rate [Hz]",
+    "separationNote": "Physics loop and React updates are decoupled (React throttled to ~12.5 Hz)",
+    "experimentValues": "Experiment values",
+    "mode": "Experiment mode",
+    "quality": "Quality preset",
+    "language": "Language",
+    "badges": "Confidence badges",
+    "cameraPresets": "Camera presets",
+    "scaleDisplay": "Scale display",
+    "showGrid": "Celestial grid",
+    "on": "On",
+    "off": "Off",
+    "resetCamera": "Reset camera"
+  },
+  "modes": {
+    "A": "Method A: Cubemap + lensing",
+    "B": "Method B: Analytic bodies + depth compositing",
+    "C": "Method C: LUT vertex displacement",
+    "scale": "Scale test",
+    "descA": "Nearby planet and particles are rendered into a cubemap from the camera position and sampled with the ray tracer's escape direction. Nearby objects are treated as if at infinity, so parallax is wrong.",
+    "descB": "The planet is an analytic sphere intersected by the bent rays inside the ray tracer (secondary images appear). Particles are unlensed raster points composited via logarithmic depth.",
+    "descC": "Vertices are displaced toward the primary image using a precomputed lens-map LUT. Secondary images are missing and triangles break near the Einstein ring.",
+    "descScale": "A neutron star (radius 12 km) and a red supergiant (1000 R☉) placed 10 AU apart, rendered together using a float64 camera, camera-relative float32 positions and a logarithmic depth buffer."
+  },
+  "quality": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "ultra": "Ultra"
+  },
+  "lang": {
+    "ja": "日本語",
+    "en": "English"
+  },
+  "presets": {
+    "nearNeutronStar": "Near neutron star (50 km altitude)",
+    "intermediate": "Intermediate view",
+    "nearSupergiant": "Near red supergiant"
+  },
+  "scaleDisplay": {
+    "real": "Real scale",
+    "exaggerated": "Exaggerated",
+    "currentReal": "Now: REAL SCALE (true sizes)",
+    "currentExaggerated": "Now: EXAGGERATED (not true size: neutron star ×1000, red supergiant ×0.1)"
+  },
+  "badgeLevels": {
+    "OBSERVED": "OBSERVED",
+    "ESTABLISHED": "ESTABLISHED",
+    "APPROXIMATION": "APPROXIMATION",
+    "THEORETICAL": "THEORETICAL"
+  },
+  "badges": {
+    "schwarzschildLensing": "Schwarzschild gravitational lensing (numerically integrated null geodesics)",
+    "circularOrbits": "Circular-orbit angular velocity Ω = √(M/r³) for planet and particles",
+    "photonRingGlow": "Glow near the photon ring (artistic)",
+    "proceduralStars": "Background stars (procedural, not a real star catalog)",
+    "planetShading": "Planet pattern and lighting (artistic)",
+    "modeA": "Method A: lensing that treats nearby objects as at infinity (parallax/occlusion inaccurate)",
+    "modeBPlanet": "Method B: planet images (primary and secondary, ray traced)",
+    "modeBParticles": "Method B: particles are not lensed (depth compositing only)",
+    "modeC": "Method C: primary-image-only vertex displacement via LUT interpolation",
+    "radiiRepresentative": "Body radii are representative values (neutron star 12 km, red supergiant 1000 R☉)",
+    "realScale": "Real-scale geometry (true sizes and distances)",
+    "exaggeratedScale": "Exaggerated display (sizes are not true scale)",
+    "flatSpace": "Rendered in flat space (neutron-star lensing not implemented)",
+    "limbDarkening": "Linear limb darkening (coefficients are artistic)"
+  },
+  "telemetry": {
+    "spikeMode": "Mode",
+    "cameraRadiusRs": "Camera radius r [R_s]",
+    "shadowAngularRadiusDeg": "BH shadow angular radius [°]",
+    "simTimeRs": "Simulation time t [R_s/c]",
+    "maxRaySteps": "Max ray integration steps",
+    "renderPasses": "Render passes / frame",
+    "drawCalls": "Draw calls",
+    "cubeFaceSize": "Cubemap resolution [px/face]",
+    "lutRebuilds": "LUT rebuilds",
+    "lutBuildMs": "LUT rebuild time [ms]",
+    "lutObserverRadiusRs": "LUT observer radius [R_s]",
+    "displayMode": "Display mode",
+    "cameraPreset": "Camera preset",
+    "nsRadiusShownKm": "Neutron star shown radius [km]",
+    "rsgRadiusShownKm": "Red supergiant shown radius [km]",
+    "distToNsSurfaceKm": "Camera – neutron star surface [km]",
+    "distToRsgSurfaceKm": "Camera – red supergiant surface [km]",
+    "nsAngularDiameterDeg": "Neutron star angular diameter [°]",
+    "rsgAngularDiameterDeg": "Red supergiant angular diameter [°]",
+    "f32UlpNsM": "float32 quantum @ neutron star (camera-relative) [m]",
+    "f32UlpRsgKm": "float32 quantum @ red supergiant (camera-relative) [km]",
+    "naiveF32UlpKm": "Reference: float32 quantum of raw world coordinates [km]",
+    "logDepthNs": "Log depth (neutron star near side)",
+    "logDepthRsg": "Log depth (red supergiant near side)"
+  },
+  "experiments": {
+    "phase0Spike": {
+      "title": "Phase 0: Compositing methods & large-scale precision",
+      "units": "BH scenes: R_s = 1, c = 1 / Scale test: km"
+    }
+  }
+}
