@@ -15,13 +15,15 @@ import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
 import { KerrControls } from './KerrControls';
 import { Panel, SubHeading, ToggleButton } from './primitives';
+import { SunControls } from './SunControls';
 import { useTelemetry } from './useTelemetry';
 
-export type ExperimentId = 'bh-showcase' | 'kerr-bh' | 'phase0-spike';
-export const EXPERIMENT_IDS: readonly ExperimentId[] = ['bh-showcase', 'kerr-bh', 'phase0-spike'];
+export type ExperimentId = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'phase0-spike';
+export const EXPERIMENT_IDS: readonly ExperimentId[] = ['bh-showcase', 'kerr-bh', 'sun-showcase', 'phase0-spike'];
 const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
   'bh-showcase': 'experiments.selector.bhShowcase',
   'kerr-bh': 'experiments.selector.kerrBh',
+  'sun-showcase': 'experiments.selector.sunShowcase',
   'phase0-spike': 'experiments.selector.phase0',
 };
 
@@ -83,6 +85,9 @@ const EMPHASIZED_KEYS = new Set([
   'properTimeDifferenceS',
   'kerrSpin',
   'frameDragOmegaM',
+  'sunProbeLayer',
+  'sunProbeTempK',
+  'sunDiffusionYears',
 ]);
 
 function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
@@ -441,7 +446,7 @@ export function Hud({
   const display = values.displayMode === 'exaggerated' ? 'exaggerated' : 'real';
   const bhView = isPhase0 ? null : tel.experiment.state?.view;
   // 地表・落下・分割はいずれも「ドラッグ：視線、ホイール：視野角」
-  const surface = bhView === 'surface' || bhView === 'infall' || bhView === 'split' || bhView === 'prograde';
+  const surface = bhView === 'surface' || bhView === 'infall' || bhView === 'split' || bhView === 'prograde' || bhView === 'photosphere';
   const overlays = (
     <>
       {bhView === 'split' && <SplitOverlay tel={tel} t={t} />}
@@ -505,6 +510,8 @@ export function Hud({
             <Phase0Controls tel={tel} t={t} send={send} />
           ) : activeId === 'kerr-bh' ? (
             <KerrControls tel={tel} t={t} send={send} />
+          ) : activeId === 'sun-showcase' ? (
+            <SunControls tel={tel} t={t} send={send} />
           ) : (
             <BhShowcaseControls tel={tel} t={t} send={send} />
           )}

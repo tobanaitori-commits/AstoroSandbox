@@ -113,12 +113,23 @@ export function CaptureOverlay({ controller, state, t }: { controller: CaptureCo
   );
 }
 
+/** キーフレームの視点名の i18n キー（'overview' は実験ごとに意味が違う） */
+function viewLabelKey(view: CameraKeyframe['view'], experimentId: string | null): string {
+  if (view === 'zamo' || view === 'prograde') return `kerrBh.observers.${view}`;
+  if (view === 'photosphere' || view === 'interior' || (view === 'overview' && experimentId === 'sun-showcase')) {
+    return `sunShowcase.views.${view}`;
+  }
+  return `bhShowcase.views.${view}`;
+}
+
 function KeyframeList({
   keyframes,
+  experimentId,
   t,
   onDelete,
   disabled,
 }: {
+  experimentId: string | null;
   keyframes: readonly CameraKeyframe[];
   t: TranslateFn;
   onDelete: (i: number) => void;
@@ -132,7 +143,7 @@ function KeyframeList({
           <span className="font-mono-num text-slate-200">
             {t('capture.keyframeRow', {
               time: k.timeSec.toFixed(2),
-              view: t(k.view === 'zamo' || k.view === 'prograde' ? `kerrBh.observers.${k.view}` : `bhShowcase.views.${k.view}`),
+              view: t(viewLabelKey(k.view, experimentId)),
             })}
           </span>
           <button
@@ -287,7 +298,7 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
               {t('capture.addKeyframe')}
             </ToggleButton>
           </div>
-          <KeyframeList keyframes={state.keyframes} t={t} disabled={active} onDelete={(i) => controller.removeKeyframe(i)} />
+          <KeyframeList keyframes={state.keyframes} experimentId={tel.experimentId} t={t}disabled={active} onDelete={(i) => controller.removeKeyframe(i)} />
           <div className="mt-1 flex flex-wrap gap-1">
             {tel.pathPreviewing ? (
               <ToggleButton active onClick={() => controller.stopPreview()}>

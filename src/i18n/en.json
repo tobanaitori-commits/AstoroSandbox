@@ -162,12 +162,59 @@
     "jet": "Jet",
     "jetNeedsSpin": "The jet has zero strength at χ = 0 (strength ∝ χ²)."
   },
+  "sunShowcase": {
+    "presets": {
+      "solarOverview": "The whole Sun (granulation, sunspots, corona)",
+      "photosphereHalpha": "Standing above the photosphere (Hα: prominences and spicules)",
+      "solarInteriorWalk": "Interior cutaway and the photon random walk"
+    },
+    "presetDesc": {
+      "solarOverview": "The Sun in visible light. The limb is darker and redder than the centre (limb darkening). Sunspots look dark because they are cooler than their surroundings.",
+      "photosphereHalpha": "The chromosphere in the hydrogen Hα line. Prominences follow magnetic loops, and countless thin jets (spicules) rise from the horizon.",
+      "solarInteriorWalk": "One eighth of the Sun is cut away. Energy released as light at the centre works its way out through countless scatterings."
+    },
+    "views": {
+      "overview": "Overview",
+      "photosphere": "On the photosphere",
+      "interior": "Interior cutaway"
+    },
+    "viewDesc": {
+      "overview": "The whole Sun from space. Drag to orbit, wheel to change the distance.",
+      "photosphere": "An imaginary viewpoint about 11,000 km above the photosphere. Drag to look around, wheel for field of view.",
+      "interior": "Colours on the cut faces follow temperature (standard solar model). The cyan arc is the probe depth; its values appear in the telemetry."
+    },
+    "observers": {
+      "overview": "Outside the Sun (overview)",
+      "photosphere": "Above the photosphere (imaginary observer)",
+      "interior": "Cutaway of the interior model"
+    },
+    "layers": {
+      "core": "Core (nuclear fusion)",
+      "radiative": "Radiative zone",
+      "convective": "Convective zone",
+      "photosphere": "Photosphere"
+    },
+    "bandDesc": {
+      "visible": "The photosphere itself (about 5772 K): granulation, sunspots and limb darkening.",
+      "h-alpha": "656.3 nm. Fibrils of the chromosphere, bright plage, dark filaments and prominences at the limb. False colour.",
+      "uv": "Ultraviolet. Loops over active regions and a bright network. The pattern is artistic (limb darkening uses near-UV continuum values). False colour.",
+      "xray": "X-rays. The photosphere is essentially dark; we see the corona at millions of kelvin. Dark areas are coronal holes. False colour.",
+      "ir": "Infrared (about 1.6 μm). Weak limb darkening and low sunspot contrast. False colour."
+    },
+    "probe": "Depth probe (distance from centre)",
+    "probeValue": "{value} R☉",
+    "restartWalk": "Restart photon from the centre (new path)",
+    "walkNote": "The 0.05 R☉ step is hugely exaggerated. The real mean free path inside is a few millimetres or less, with more than 10²² scatterings.",
+    "walkNotEscaped": "Did not escape within the shown steps",
+    "spots": "Sunspots",
+    "corona": "Corona"
+  },
   "capture": {
-    "title": "Capture mode (MP4 export)",
+    "title":"Capture mode (MP4 export)",
     "expand": "Open",
     "collapse": "Close",
     "summary": "Exports a deterministic offline-rendered 1080p MP4 (16:9 or Shorts 9:16).",
-    "unsupportedExperiment": "This experiment does not support capture mode (available in the black hole experiments).",
+    "unsupportedExperiment": "This experiment does not support capture mode (available in the black hole and Sun experiments).",
     "supportChecking": "Checking the WebCodecs H.264 encoder…",
     "aspect": "Aspect ratio / resolution",
     "aspect16x9": "16:9 (1920×1080)",
@@ -231,7 +278,13 @@
       "clockRate": "dτ/dt = {value}",
       "mass": "M_BH = {value} M☉",
       "spin": "χ = {value}",
-      "radiusM": "r = {value} r_g"
+      "radiusM": "r = {value} r_g",
+      "sunTime": "display time t = {value} s",
+      "sunBand": "band: {value}",
+      "sunTeff": "T_eff = {value} K",
+      "sunProbeRadius": "r = {value} R☉",
+      "sunProbeTemp": "T = {value} K",
+      "sunWalkSteps": "shown steps = {value}"
     }
   },
   "modes": {
@@ -323,7 +376,26 @@
     "jetModel": "Relativistic jets (strength ∝ χ², speed β = 0.9, brightness ∝ g⁴; the launching mechanism is not computed)",
     "jetAppearance": "Paraboloidal shape, width, knots and colour temperature of the jets (artistic)",
     "kerrDiskDisplayTemperature": "Absolute visible disk temperature (display value, peak 10000 K)",
-    "kerrPlayback": "Playback speed and exposure adjustment near the horizon (the rate is shown in the HUD)"
+    "kerrPlayback": "Playback speed and exposure adjustment near the horizon (the rate is shown in the HUD)",
+    "solarLimbVisible": "Visible-light limb darkening (quadratic law with observed 550 nm coefficients)",
+    "solarLimbBands": "Limb darkening in other bands (rounded representative values showing the trend)",
+    "solarBlackbody": "Colour of the photosphere (blackbody at about 5772 K)",
+    "solarBandContrast": "Brightness contrast from temperature differences (each point treated as a blackbody)",
+    "solarGranulation": "Granulation pattern (exaggerated size, artistic motion)",
+    "solarSpots": "Placement and shape of sunspots (not real active regions)",
+    "solarCorona": "Corona and streamers (brightness hugely exaggerated; in reality faint, seen e.g. during total eclipses)",
+    "solarBandAppearance": "Chromosphere, active-region and coronal-hole patterns in each band",
+    "solarProminenceModel": "Prominences: optically thin volume approximating magnetic loops as half-elliptical tubes",
+    "solarProminenceShape": "Placement, thickness and flow texture of the prominences",
+    "solarSpicules": "Shape, placement and brightness of spicules",
+    "solarObserver": "A viewpoint above the photosphere (no one could actually be there)",
+    "solarPlayback": "Playback and rotation speed (far faster than reality)",
+    "solarHelioseismology": "Base of the convective zone at 0.713 R☉ (measured by helioseismology)",
+    "solarInteriorModel": "Interior temperature, density, pressure and mass (based on the BS05(OP) / Model S standard solar models)",
+    "solarPhotonDiffusion": "Theory of photon diffusion time (diffusion approximation t ≈ R²/(l c))",
+    "solarTableRounded": "The table is a log interpolation of rounded values; mean free path and diffusion time are order-of-magnitude estimates",
+    "solarInteriorColors": "Colouring of the cut faces and the convection-cell pattern",
+    "solarWalkExaggerated": "Photon path (step hugely exaggerated and folded into one eighth of the sphere)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -398,7 +470,27 @@
     "orbitPeriodS": "Orbital period (coordinate time) [s]",
     "jetRelativePower": "Relative jet power χ²",
     "radiativeEfficiency": "Accretion radiative efficiency η = 1 − E_ISCO",
-    "precessionPeriodS": "Precession period (coordinate time) [s]"
+    "precessionPeriodS": "Precession period (coordinate time) [s]",
+    "sunRadiusKm": "Solar radius R☉ [km]",
+    "sunEffectiveTempK": "Effective temperature [K]",
+    "sunLuminosityW": "Luminosity [W]",
+    "sunLimbIntensity": "Brightness near the limb I(μ=0.2)/I(1)",
+    "sunEyeAltitudeKm": "Eye height above the photosphere [km]",
+    "sunHorizonDistanceKm": "Distance to the horizon [km]",
+    "sunHorizonDipDeg": "Horizon dip [°]",
+    "sunProbeRadius": "Probe radius r [R☉]",
+    "sunProbeDepthKm": "Probe depth below the surface [km]",
+    "sunProbeLayer": "Layer",
+    "sunProbeTempK": "Temperature T [K]",
+    "sunProbeDensity": "Density ρ [kg/m³]",
+    "sunProbePressure": "Pressure P [Pa]",
+    "sunProbeMass": "Enclosed mass M(r) [M☉]",
+    "sunProbeMeanFreePath": "Photon mean free path (order of magnitude) [m]",
+    "sunLightCrossingS": "Straight light time across R☉ [s]",
+    "sunDiffusionYears": "Diffusion time through the radiative zone (order of magnitude) [yr]",
+    "sunWalkSteps": "Photon steps (as shown)",
+    "sunWalkRadius": "Photon distance from centre [R☉]",
+    "sunWalkEscapeSteps": "Steps to escape (as shown)"
   },
   "experiments": {
     "phase0Spike": {
@@ -413,7 +505,12 @@
       "title": "Phase 2: Kerr black hole (rotating spacetime)",
       "units": "G = c = M = 1 (length r_g = GM/c², time r_g/c) / display converted to km and s for the selected mass"
     },
+    "sunShowcase": {
+      "title": "Phase 2: The Sun (a star)",
+      "units": "Lengths in R☉ = 695,700 km / physical quantities in SI (K, kg/m³, Pa)"
+    },
     "selector": {
+      "sunShowcase": "Phase 2: The Sun (a star)",
       "kerrBh": "Phase 2: Kerr black hole",
       "bhShowcase": "Phase 1: Black hole",
       "phase0": "Phase 0: Technical spike"

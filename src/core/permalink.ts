@@ -3,7 +3,9 @@
  *
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
- * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - sun-showcase：preset / view（overview | photosphere | interior）/ probe（深さプローブ [R_sun], 0〜1）/ band / tm /
+ *           spots / corona。例：?exp=sun-showcase&preset=solar-interior-walk&view=interior&probe=0.713&band=visible&tm=scientific
  * - kerr-bh：preset / obs（zamo | prograde）/ chi / tilt [deg] / r（順行軌道半径 [r_g = GM/c²]）/ jet / disk / mass / band / tm。
  *           数値は範囲へクランプする。
  * - preset：JSON プリセット ID（src/data/presets/bh-showcase.json）。明示したパラメータがプリセットを上書きする。
@@ -41,16 +43,30 @@ import {
   type KerrObserverMode,
   type KerrPresetId,
 } from '../experiments/kerr-bh/params';
+import {
+  DEFAULT_SUN_PRESET_ID,
+  SUN_PRESET_IDS,
+  SUN_VIEWS,
+  clampProbeRadius,
+  sunPresetById,
+  sunPresetToConfig,
+  type SunPresetId,
+  type SunViewMode,
+} from '../experiments/sun-showcase/params';
 import { clampSpin } from '../physics/kerr';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
 import type { ToneMappingMode } from '../render/post/postMath';
 
-export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'phase0-spike';
-export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = ['bh-showcase', 'kerr-bh', 'phase0-spike'];
+export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'phase0-spike';
+export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = ['bh-showcase', 'kerr-bh', 'sun-showcase', 'phase0-spike'];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId;
+  preset?: BhPresetId | KerrPresetId | SunPresetId;
+  /** sun-showcase の深さプローブ [R_sun] */
+  probe?: number;
+  spots?: boolean;
+  corona?: boolean;
   /** kerr-bh の観測者モード */
   obs?: KerrObserverMode;
   chi?: number;
@@ -58,7 +74,7 @@ export interface PermalinkState {
   /** kerr-bh の順行軌道半径 [r_g] */
   r?: number;
   jet?: boolean;
-  view?: ViewMode;
+  view?: ViewMode | SunViewMode;
   mass?: MassPreset;
   band?: ObservationBand;
   tm?: ToneMappingMode;
@@ -146,6 +162,61 @@ function kerrConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── sun-showcase ─────────────────────────────
+
+/** 値の集まり（クエリ or telemetry().state）から sun-showcase の状態を検証して取り出す */
+function sunState(get: (key: string) => unknown, keys: { probe: string; tm: string }): PermalinkState {
+  const out: PermalinkState = { exp: 'sun-showcase' };
+  const preset = oneOf(SUN_PRESET_IDS, get('preset'));
+  const view = oneOf(SUN_VIEWS, get('view'));
+  const band = oneOf(BANDS, get('band'));
+  const tm = oneOf(TONE_MAPS, get(keys.tm));
+  const raw = get(keys.probe);
+  const probe = raw === null || raw === undefined || String(raw).trim() === '' ? Number.NaN : Number(raw);
+  if (preset) out.preset = preset;
+  if (view) out.view = view;
+  if (Number.isFinite(probe)) out.probe = roundRadius(clampProbeRadius(probe));
+  if (band) out.band = band;
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function decodeSun(params: URLSearchParams): PermalinkState {
+  const out = sunState((k) => params.get(k), { probe: 'probe', tm: 'tm' });
+  const spots = parseBool(params.get('spots'));
+  const corona = parseBool(params.get('corona'));
+  if (spots !== undefined) out.spots = spots;
+  if (corona !== undefined) out.corona = corona;
+  return out;
+}
+
+function sunFromState(state: Record<string, TelemetryValue>): PermalinkState {
+  const out = sunState((k) => state[k], { probe: 'probeRadius', tm: 'toneMapping' });
+  if (typeof state.spots === 'boolean') out.spots = state.spots;
+  if (typeof state.corona === 'boolean') out.corona = state.corona;
+  return out;
+}
+
+function sunConfig(s: PermalinkState): PresetConfig {
+  const base = sunPresetById(s.preset ?? DEFAULT_SUN_PRESET_ID) ?? sunPresetById(DEFAULT_SUN_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...sunPresetToConfig(base) };
+  const view = oneOf(SUN_VIEWS, s.view);
+  if (view && view !== base.params.view) {
+    c.view = view;
+    // プリセットのカメラは元の視点専用（距離と視野角は意味が違う）
+    delete c.cameraDistance;
+    delete c.elevationDeg;
+    delete c.yawDeg;
+    delete c.fovDeg;
+  }
+  if (s.probe !== undefined) c.probeRadius = s.probe;
+  if (s.band) c.band = s.band;
+  if (s.tm) c.toneMapping = s.tm;
+  if (s.spots !== undefined) c.spots = s.spots;
+  if (s.corona !== undefined) c.corona = s.corona;
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -170,6 +241,14 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.mass) parts.push(['mass', s.mass]);
     if (s.band) parts.push(['band', s.band]);
     if (s.tm) parts.push(['tm', s.tm]);
+  } else if (s.exp === 'sun-showcase') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.view) parts.push(['view', s.view]);
+    if (s.probe !== undefined && Number.isFinite(s.probe)) parts.push(['probe', String(roundRadius(s.probe))]);
+    if (s.band) parts.push(['band', s.band]);
+    if (s.tm) parts.push(['tm', s.tm]);
+    if (s.spots !== undefined) parts.push(['spots', s.spots ? '1' : '0']);
+    if (s.corona !== undefined) parts.push(['corona', s.corona ? '1' : '0']);
   }
   return `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
@@ -190,6 +269,7 @@ export function decodePermalink(search: string): PermalinkState {
   const exp = oneOf(PERMALINK_EXPERIMENTS, params.get('exp')) ?? 'bh-showcase';
   const out: PermalinkState = { exp };
   if (exp === 'kerr-bh') return decodeKerr(params);
+  if (exp === 'sun-showcase') return decodeSun(params);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -224,6 +304,7 @@ export function decodePermalink(search: string): PermalinkState {
  */
 export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undefined {
   if (s.exp === 'kerr-bh') return kerrConfig(s);
+  if (s.exp === 'sun-showcase') return sunConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -247,6 +328,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
 /** 実験が telemetry().state に出している状態から、共有用のパーマリンク状態を作る */
 export function permalinkFromState(exp: PermalinkExperiment, state: Record<string, TelemetryValue>): PermalinkState {
   if (exp === 'kerr-bh') return kerrFromState(state);
+  if (exp === 'sun-showcase') return sunFromState(state);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

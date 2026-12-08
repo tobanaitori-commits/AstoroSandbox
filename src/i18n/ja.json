@@ -162,12 +162,59 @@
     "jet": "ジェット",
     "jetNeedsSpin": "χ = 0 ではジェットの強度はゼロです（強度 ∝ χ²）。"
   },
+  "sunShowcase": {
+    "presets": {
+      "solarOverview": "太陽の全景（粒状斑・黒点・コロナ）",
+      "photosphereHalpha": "光球の上に立つ（Hα：プロミネンスとスピキュール）",
+      "solarInteriorWalk": "内部の断面と光子のランダムウォーク"
+    },
+    "presetDesc": {
+      "solarOverview": "可視光の太陽。中心より縁が暗く赤みを帯びる（周縁減光）。黒点は周囲より低温のため暗く見える。",
+      "photosphereHalpha": "水素の Hα 線で彩層を見る。磁力線のループに沿ったプロミネンスと、無数の細い噴き出し（スピキュール）が地平から立ち上がる。",
+      "solarInteriorWalk": "太陽を 8 分の 1 切り欠いて中を見る。中心で生まれた光のエネルギーが、散乱を繰り返しながら外へ出ていく。"
+    },
+    "views": {
+      "overview": "俯瞰",
+      "photosphere": "光球に立つ",
+      "interior": "内部の断面"
+    },
+    "viewDesc": {
+      "overview": "宇宙から太陽全体を見る。ドラッグで回り込み、ホイールで距離を変える。",
+      "photosphere": "光球の約 1.1 万 km 上に立つ仮想の視点。ドラッグで視線、ホイールで視野角。",
+      "interior": "断面の色は温度（標準太陽モデル）。水色の弧がプローブの深さで、値はテレメトリに出る。"
+    },
+    "observers": {
+      "overview": "太陽の外から（俯瞰）",
+      "photosphere": "光球の上空（仮想の観測者）",
+      "interior": "内部モデルの断面図"
+    },
+    "layers": {
+      "core": "中心核（核融合）",
+      "radiative": "放射層",
+      "convective": "対流層",
+      "photosphere": "光球"
+    },
+    "bandDesc": {
+      "visible": "光球そのもの（約 5772 K）。粒状斑・黒点・周縁減光が見える。",
+      "h-alpha": "656.3 nm。彩層の繊維状の模様、明るいプラージュ、暗いフィラメント、縁のプロミネンス。偽色表示。",
+      "uv": "紫外線。活動領域のループと網目模様が明るい。模様は演出（周縁減光は近紫外連続光の値）。偽色表示。",
+      "xray": "X 線。光球はほぼ光らず、数百万 K のコロナが見える。暗い部分はコロナホール。偽色表示。",
+      "ir": "赤外線（約 1.6 μm）。周縁減光が弱く、黒点との明暗差も小さい。偽色表示。"
+    },
+    "probe": "深さプローブ（中心からの距離）",
+    "probeValue": "{value} R☉",
+    "restartWalk": "光子を中心から再スタート（新しい経路）",
+    "walkNote": "歩幅 0.05 R☉ は大幅な誇張です。実際の内部の平均自由行程は数 mm 以下で、散乱は 10²² 回を超えます。",
+    "walkNotEscaped": "表示の歩数内では脱出せず",
+    "spots": "黒点",
+    "corona": "コロナ"
+  },
   "capture": {
-    "title": "撮影モード（MP4 書き出し）",
+    "title":"撮影モード（MP4 書き出し）",
     "expand": "開く",
     "collapse": "閉じる",
     "summary": "1080p（16:9 / Shorts 9:16）の決定的オフライン描画で MP4 を書き出します。",
-    "unsupportedExperiment": "この実験は撮影モードに対応していません（ブラックホールの実験で利用できます）。",
+    "unsupportedExperiment": "この実験は撮影モードに対応していません（ブラックホールと太陽の実験で利用できます）。",
     "supportChecking": "WebCodecs の H.264 エンコーダを確認中…",
     "aspect": "アスペクト比・解像度",
     "aspect16x9": "16:9（1920×1080）",
@@ -231,7 +278,13 @@
       "clockRate": "dτ/dt = {value}",
       "mass": "M_BH = {value} M☉",
       "spin": "χ = {value}",
-      "radiusM": "r = {value} r_g"
+      "radiusM": "r = {value} r_g",
+      "sunTime": "表示時刻 t = {value} s",
+      "sunBand": "観測波長：{value}",
+      "sunTeff": "T_eff = {value} K",
+      "sunProbeRadius": "r = {value} R☉",
+      "sunProbeTemp": "T = {value} K",
+      "sunWalkSteps": "表示上の歩数 = {value}"
     }
   },
   "modes": {
@@ -323,7 +376,26 @@
     "jetModel": "相対論的ジェット（強度 ∝ χ²、速さ β = 0.9、明るさ ∝ g⁴。生成機構は計算しない）",
     "jetAppearance": "ジェットの放物面の形・太さ・節の模様・色温度（演出）",
     "kerrDiskDisplayTemperature": "可視光の円盤温度の絶対値（最高 10000 K の表示温度）",
-    "kerrPlayback": "再生速度と、地平面近くでの露出の調整（倍率は HUD に表示）"
+    "kerrPlayback": "再生速度と、地平面近くでの露出の調整（倍率は HUD に表示）",
+    "solarLimbVisible": "可視光の周縁減光（550 nm の観測係数による 2 次式）",
+    "solarLimbBands": "他の波長の周縁減光（傾向を表す丸めた代表値）",
+    "solarBlackbody": "光球の色（約 5772 K の黒体放射）",
+    "solarBandContrast": "温度差から明暗を決める計算（各点を黒体とみなす）",
+    "solarGranulation": "粒状斑の模様（大きさは誇張、動きは演出）",
+    "solarSpots": "黒点の配置と形（実在の活動領域ではない）",
+    "solarCorona": "コロナとストリーマー（明るさは大幅な誇張。実際は皆既日食時などに見える淡さ）",
+    "solarBandAppearance": "各波長の彩層・活動領域・コロナホールの模様",
+    "solarProminenceModel": "プロミネンス：磁力線ループを半楕円の管で近似した光学的に薄いボリューム",
+    "solarProminenceShape": "プロミネンスの配置・太さ・流れの模様",
+    "solarSpicules": "スピキュールの形・配置・明るさ",
+    "solarObserver": "光球の上空に立つ視点（実際には存在できない）",
+    "solarPlayback": "再生速度と自転の速さ（実際より大幅に速い）",
+    "solarHelioseismology": "対流層の底 0.713 R☉（日震学による測定）",
+    "solarInteriorModel": "内部の温度・密度・圧力・質量（標準太陽モデル BS05(OP) / Model S に基づく）",
+    "solarPhotonDiffusion": "光子の拡散時間の理論（拡散近似 t ≈ R²/(l c)）",
+    "solarTableRounded": "表は丸めた代表値の対数補間。平均自由行程と拡散時間は桁の見積もり",
+    "solarInteriorColors": "断面の色分けと対流セルの模様",
+    "solarWalkExaggerated": "光子の軌跡（歩幅を大幅に誇張し、8 分の 1 の領域に折り返して表示）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -398,7 +470,27 @@
     "orbitPeriodS": "公転周期（座標時）[s]",
     "jetRelativePower": "ジェット相対強度 χ²",
     "radiativeEfficiency": "降着の放射効率 η = 1 − E_ISCO",
-    "precessionPeriodS": "歳差の周期（座標時）[s]"
+    "precessionPeriodS": "歳差の周期（座標時）[s]",
+    "sunRadiusKm": "太陽半径 R☉ [km]",
+    "sunEffectiveTempK": "有効温度 [K]",
+    "sunLuminosityW": "光度 [W]",
+    "sunLimbIntensity": "周縁付近の明るさ I(μ=0.2)/I(1)",
+    "sunEyeAltitudeKm": "目の高さ（光球から）[km]",
+    "sunHorizonDistanceKm": "地平線までの距離 [km]",
+    "sunHorizonDipDeg": "地平線の伏角 [°]",
+    "sunProbeRadius": "プローブの半径 r [R☉]",
+    "sunProbeDepthKm": "プローブの深さ（表面から）[km]",
+    "sunProbeLayer": "層",
+    "sunProbeTempK": "温度 T [K]",
+    "sunProbeDensity": "密度 ρ [kg/m³]",
+    "sunProbePressure": "圧力 P [Pa]",
+    "sunProbeMass": "内側の質量 M(r) [M☉]",
+    "sunProbeMeanFreePath": "光子の平均自由行程（桁の目安）[m]",
+    "sunLightCrossingS": "光が R☉ を直進する時間 [s]",
+    "sunDiffusionYears": "拡散で放射層を抜ける時間（桁の目安）[年]",
+    "sunWalkSteps": "光子の歩数（表示上）",
+    "sunWalkRadius": "光子の中心からの距離 [R☉]",
+    "sunWalkEscapeSteps": "脱出までの歩数（表示上）"
   },
   "experiments": {
     "phase0Spike": {
@@ -413,7 +505,12 @@
       "title": "Phase 2：カー・ブラックホール（回転する時空）",
       "units": "G = c = M = 1（長さ r_g = GM/c²、時間 r_g/c）／ 表示は選択した質量で km・秒に換算"
     },
+    "sunShowcase": {
+      "title": "Phase 2：太陽（恒星）",
+      "units": "長さ R☉ = 695,700 km ／ 物理量は SI（K, kg/m³, Pa）"
+    },
     "selector": {
+      "sunShowcase": "Phase 2：太陽（恒星）",
       "kerrBh": "Phase 2：カー・ブラックホール",
       "bhShowcase": "Phase 1：ブラックホール",
       "phase0": "Phase 0：技術スパイク"

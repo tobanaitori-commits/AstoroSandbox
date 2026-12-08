@@ -8,6 +8,8 @@ import type { Float64Vec3 } from './floatingOrigin';
  *   - surface / infall / split：yaw / pitch = 視線の方位角・仰角 [rad]、distance = 視野角 [deg]（リグの distance を FOV に流用）
  *   - zamo（kerr-bh）：overview と同じ（距離の単位は r_g = GM/c²）
  *   - prograde（kerr-bh）：yaw / pitch = 視線、distance = 視野角 [deg]、orbitRadius = 軌道半径 [r_g]（対数空間で補間）
+ *   - overview（sun-showcase）：同上（距離の単位は R_sun）／ interior（sun-showcase）：overview と同じ意味
+ *   - photosphere（sun-showcase）：yaw / pitch = 視線、distance = 視野角 [deg]
  *
  * 補間（evaluateCameraPath）：
  *   - 同じ視点モードが続く区間内は、非一様ノットの Catmull-Rom 接線（m_i = (p_{i+1} − p_{i−1}) / (t_{i+1} − t_{i−1})）による
@@ -23,7 +25,7 @@ import type { Float64Vec3 } from './floatingOrigin';
  *   - 落下開始半径 startRadius も区間の左端の値を保持する（連続に変えると毎フレーム落下がリスタートしてしまうため）。
  */
 
-export const CAMERA_VIEWS = ['overview', 'surface', 'infall', 'split', 'zamo', 'prograde'] as const;
+export const CAMERA_VIEWS = ['overview', 'surface', 'infall', 'split', 'zamo', 'prograde', 'photosphere', 'interior'] as const;
 export type CameraViewMode = (typeof CAMERA_VIEWS)[number];
 
 /** リグ（OrbitCameraRig.rotate）と同じ仰角の上限 [rad] */

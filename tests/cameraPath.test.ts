@@ -203,6 +203,16 @@ describe('evaluateCameraPath: view modes', () => {
     expect(mid.orbitRadius).toBeUndefined();
   });
 
+  it('sun-showcase views: accepted, and never blended with each other', () => {
+    expect(CAMERA_VIEWS).toContain('photosphere');
+    expect(CAMERA_VIEWS).toContain('interior');
+    const frames = [kf(0, { view: 'interior', distance: 3.6 }), kf(2, { view: 'photosphere', distance: 75 })];
+    const mid = evaluateCameraPath(frames, 1)!;
+    expect(mid.view).toBe('interior');
+    expect(mid.distance).toBeCloseTo(3.6, 12);
+    expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
+  });
+
   it('JSON round-trips every view mode', () => {
     const frames: CameraKeyframe[] = CAMERA_VIEWS.map((view, i) => ({
       timeSec: i * 1.5,

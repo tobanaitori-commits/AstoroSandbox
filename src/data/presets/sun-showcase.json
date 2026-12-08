@@ -1,0 +1,55 @@
+{
+  "experiment": "sun-showcase",
+  "version": 1,
+  "defaultPreset": "solar-overview",
+  "presets": [
+    {
+      "id": "solar-overview",
+      "titleKey": "sunShowcase.presets.solarOverview",
+      "descKey": "sunShowcase.presetDesc.solarOverview",
+      "params": {
+        "view": "overview",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "spots": true,
+        "corona": true,
+        "probeRadius": 0.5,
+        "cameraDistance": 3.8,
+        "elevationDeg": 8,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "photosphere-halpha",
+      "titleKey": "sunShowcase.presets.photosphereHalpha",
+      "descKey": "sunShowcase.presetDesc.photosphereHalpha",
+      "params": {
+        "view": "photosphere",
+        "band": "h-alpha",
+        "toneMapping": "cinematic",
+        "spots": true,
+        "corona": true,
+        "probeRadius": 0.5,
+        "elevationDeg": 4,
+        "yawDeg": 0,
+        "fovDeg": 75
+      }
+    },
+    {
+      "id": "solar-interior-walk",
+      "titleKey": "sunShowcase.presets.solarInteriorWalk",
+      "descKey": "sunShowcase.presetDesc.solarInteriorWalk",
+      "params": {
+        "view": "interior",
+        "band": "visible",
+        "toneMapping": "scientific",
+        "spots": true,
+        "corona": false,
+        "probeRadius": 0.713,
+        "cameraDistance": 3.6,
+        "elevationDeg": 32,
+        "yawDeg": 42
+      }
+    }
+  ]
+}
