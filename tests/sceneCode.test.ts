@@ -193,3 +193,24 @@ describe('6C（ADR 0021 §6）：シーンの時間の速さ（手動）', () =>
     expect(decodeSceneCode(encodeSceneCode(doc))!.time).toEqual({ log10Rate: 3.25 });
   });
 });
+
+describe('ADR 0022：シーンの観測者', () => {
+  const withObs = (observer: unknown) =>
+    parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'black_hole', mass: 10, spin: 0, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+      observer,
+    });
+  it('読み、符号で往復しても変わらない', () => {
+    const doc = withObs({ mode: 'fall', body: 1, radiusRs: 2.2, yawDeg: 34.4, elevationDeg: 25, split: true });
+    expect(doc.observer).toEqual({ mode: 'fall', body: 1, radiusRs: 2.2, yawDeg: 34.4, elevationDeg: 25, split: true });
+    expect(decodeSceneCode(encodeSceneCode(doc))!.observer).toEqual(doc.observer);
+    const orbit = withObs({ mode: 'orbit', body: 1, radiusRs: 10 });
+    expect(decodeSceneCode(encodeSceneCode(orbit))!.observer).toEqual({ mode: 'orbit', body: 1, radiusRs: 10, yawDeg: 0, elevationDeg: 0 });
+  });
+  it('ない天体の観測者は捨てる', () => {
+    expect(withObs({ mode: 'fall', body: 7, radiusRs: 5 }).observer).toBeUndefined();
+  });
+});

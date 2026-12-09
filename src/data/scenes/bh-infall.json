@@ -1,0 +1,43 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "black_hole",
+      "mass": 10,
+      "spin": 0,
+      "disk": 1,
+      "diskTiltDeg": 0,
+      "jet": 0,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 1,
+    "distance": 0.000212250257,
+    "yawDeg": 0,
+    "elevationDeg": 0,
+    "fovDeg": 80
+  },
+  "observer": {
+    "mode": "fall",
+    "body": 1,
+    "radiusRs": 5,
+    "yawDeg": 34.3774677078,
+    "elevationDeg": 25
+  }
+}

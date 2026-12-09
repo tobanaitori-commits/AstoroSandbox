@@ -4,6 +4,7 @@
  */
 import { RATE_LOG10_RANGE } from '../core/timeControl';
 import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
+import { parseObserver, type SceneObserver } from './observer';
 
 export type Vec3 = [number, number, number];
 
@@ -22,6 +23,8 @@ export interface SceneDoc {
   view?: SceneView;
   /** 開いたときの時間の速さ（任意。書けば手動：1 実秒あたり基準の時計が 10^log10Rate 秒、ADR 0021 §6） */
   time?: { log10Rate: number };
+  /** 観測者（任意。書かなければ自由なカメラ、ADR 0022） */
+  observer?: SceneObserver;
 }
 
 /**
@@ -113,6 +116,8 @@ export function parseScene(raw: unknown): SceneDoc {
     if (finite(fovDeg)) view.fovDeg = Math.max(VIEW_FOV_RANGE.min, Math.min(VIEW_FOV_RANGE.max, fovDeg));
     doc.view = view;
   }
+  const observer = parseObserver(raw.observer, seen);
+  if (observer) doc.observer = observer;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
     doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
@@ -128,5 +133,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     gravity: { ...doc.gravity },
     ...(doc.view ? { view: { ...doc.view } } : {}),
     ...(doc.time ? { time: { ...doc.time } } : {}),
+    ...(doc.observer ? { observer: { ...doc.observer } } : {}),
   };
 }

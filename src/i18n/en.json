@@ -1123,7 +1123,8 @@
     "sbExactSky": "Near a BH, other bodies and the sky are bent as if at infinity (images of nearby bodies are slightly off)",
     "sbExactKerr": "Spinning BH near the camera: drawn exactly by Kerr–Schild ray tracing (D-shaped shadow, frame dragging)",
     "sbExactNs": "Neutron star near the camera: drawn exactly by PG-coordinate ray tracing (far side visible, gravitational redshift)",
-    "sbExactNsSpin": "Frame dragging and oblateness from the neutron star spin are ignored (spherical exterior spacetime)"
+    "sbExactNsSpin": "Frame dragging and oblateness from the neutron star spin are ignored (spherical exterior spacetime)",
+    "sbObserverOneBody": "The observer's motion is computed exactly in the spacetime of one reference body (other bodies' gravity does not act on the observer)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1393,7 +1394,11 @@
     "sbCompactness": "Max GM/(rc²)",
     "sbCOverV": "c / v estimate (1/√(GM/(rc²)))",
     "sbCameraObserver": "Camera observer",
-    "sbExactDistanceRs": "Distance from the exactly drawn body [r_s]"
+    "sbExactDistanceRs": "Distance from the exactly drawn body [r_s]",
+    "sbObserverRadiusRs": "Observer radius [r_s]",
+    "sbObserverProperTimeS": "Observer proper time [s]",
+    "sbObserverClockRate": "Observer clock rate dτ/dt",
+    "sbObserverHorizon": "Horizon"
   },
   "experiments": {
     "phase0Spike": {
@@ -1634,6 +1639,14 @@
         "title": "Pulsar: seeing the far side (from compact-objects, 1.4 M☉, 12 km)",
         "desc": "A neutron star bends light so strongly that parts of its far side are visible. It spins at 30 Hz and the beams from its magnetic axis sweep around (frame dragging and oblateness from the spin are ignored)."
       },
+      "kerr-extreme-time-dilation": {
+        "title": "Time dilation of an observer near the ISCO (from kerr-bh, χ = 0.998)",
+        "desc": "Seen by an observer on a prograde circular orbit at 1.3 r_g (0.65 r_s) in the equatorial plane of a near-maximally spinning black hole. The observer's clock runs much slower than a distant one (see the clock rate in the HUD)."
+      },
+      "bh-infall": {
+        "title": "Falling into a black hole (from bh-showcase, 10 M☉, from 5 r_s)",
+        "desc": "Through the eyes of an observer released from rest at 5 r_s, falling across the horizon to just before the singularity. For 10 M☉ the proper time from horizon to singularity is about 10⁻⁴ s. Changing the mass leaves the view the same and only rescales time."
+      },
       "empty": {
         "title": "Empty",
         "desc": "Empty space. Right-click to place any body."
@@ -1697,7 +1710,8 @@
       "lsun": "{v} L☉",
       "kms": "{v} km/s",
       "myr": "{v} Myr",
-      "hz": "{v} Hz"
+      "hz": "{v} Hz",
+      "rs": "r_s"
     },
     "pick": {
       "edgeOn": "Looking at the placement plane edge-on (no point to place)",
@@ -1746,7 +1760,23 @@
       "static": "Observer holding still (hovering)",
       "raindrop": "Observer free-falling from infinity (raindrop)",
       "zamo": "Locally non-rotating observer dragged by the spin (ZAMO)",
-      "uncomputed": "Not computed: inside a spinning BH horizon or a neutron star (the camera is somewhere we cannot draw)"
+      "uncomputed": "Not computed: inside a spinning BH horizon or a neutron star (the camera is somewhere we cannot draw)",
+      "hover": "Observer holding position (scene observer)",
+      "orbit": "Observer on a circular orbit (scene observer)",
+      "fall": "Observer falling freely from rest (scene observer)"
+    },
+    "observer": {
+      "title": "Observer",
+      "free": "Free camera",
+      "hover": "Hover",
+      "orbit": "Orbit",
+      "fall": "Fall",
+      "radius": "Radius",
+      "note": "Places an observer around the selected black hole or neutron star and renders exactly through its eyes. Drag to look around; the time rate follows the observer automatically. Falling into a spinning black hole is not computed (6E).",
+      "split": "Show a hovering observer on the left",
+      "inside": "Inside (heading to the singularity)",
+      "outside": "Outside",
+      "stopped": "Stopped (before the singularity / at the surface)"
     }
   }
 }

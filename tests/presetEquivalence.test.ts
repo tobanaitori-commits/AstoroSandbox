@@ -203,3 +203,75 @@ describe('6C-2 のプリセットの時間の速さ（ADR 0021 §6）', () => {
     expect(spinHz * 10 ** doc.time!.log10Rate).toBeCloseTo(displaySpinHz(spinHz), 4);
   });
 });
+
+// ───────────── 6C-3：観測者のプリセット（ADR 0022） ─────────────
+
+import { observerPose, startObserver, advanceObserver } from '../src/world/observer';
+import { kerrCircularOrbitTetrad, rotateAboutSpinAxis } from '../src/physics/kerr';
+import { advanceFreeFallFromRest, createFreeFallFromRest, freeFallFromRestTetrad } from '../src/physics/schwarzschild';
+import { presetById as bhPresetById } from '../src/experiments/bh-showcase/params';
+
+describe('kerr-bh extreme-time-dilation を sandbox で（ADR 0022）', () => {
+  it('順行の円軌道の観測者の位置・テトラッド・視線・視野角・時間の速さが kerr-bh と同じ', () => {
+    const k = kerrPresetById('extreme-time-dilation')!.params;
+    const doc = sandboxPresetScene('kerr-extreme-time-dilation');
+    const bh = doc.bodies[0].spec as unknown as Record<string, number>;
+    expect(bh.mass).toBe(MASS_SOLAR[k.mass]);
+    expect(bh.spin).toBe(k.spin);
+    expect(bh.disk).toBe(k.disk ? 1 : 0);
+    const o = doc.observer!;
+    expect(o.mode).toBe('orbit');
+    expect(2 * o.radiusRs).toBeCloseTo(k.orbitRadius!, 12);
+    // kerr-bh：azimuth = 0 で +x 軸上の [√(r² + χ²), 0, 0]、テトラッドは kerrAxisymmetricTetrad(円軌道の u)
+    const rt = startObserver(o, 'kerr', k.spin, 0);
+    const pose = observerPose(rt, o, 'kerr', k.spin, 0);
+    const pos0: Float64Vec3 = [Math.hypot(k.orbitRadius!, k.spin), 0, 0];
+    expect(maxAbsDiff(pose.pos, pos0)).toBeLessThan(1e-12);
+    const ref = kerrAxisymmetricTetrad(pos0, k.spin, kerrCircularOrbitTetrad(pos0, k.spin).u);
+    expect(maxAbsDiff(pose.tetrad!.u, ref.u)).toBeLessThan(1e-12);
+    // 視線：kerr-bh の rig.yaw・pitch（BH 方向を基準）と視野角 = rig.distance
+    const cam = sceneCamera(doc.view);
+    expect(cam.yawDeg).toBe(k.yawDeg);
+    expect(cam.elevationDeg).toBe(k.elevationDeg);
+    expect(cam.fovDeg).toBe(k.fovDeg);
+    // 時間：1 実秒で kerr-bh の SIM_SPEED.prograde [r_g/c]
+    const rgOverC = bh.mass * (GM_SUN_SI / C_SI ** 3);
+    expect(10 ** doc.time!.log10Rate / rgOverC).toBeCloseTo(SIM_SPEED.prograde, 4);
+    // 1/4 周後も kerr-bh の azimuth の進め方（Ω dT で rotateAboutSpinAxis）と同じ位置
+    const omega = 1 / (k.orbitRadius! ** 1.5 + k.spin);
+    const dTg = Math.PI / 2 / omega;
+    const later = observerPose(advanceObserver(rt, o, 'kerr', k.spin, 0, dTg / 2), o, 'kerr', k.spin, 0);
+    expect(maxAbsDiff(later.pos, rotateAboutSpinAxis(pos0, Math.PI / 2))).toBeLessThan(1e-9);
+  });
+});
+
+describe('bh-showcase infall-comparison を sandbox で（ADR 0022）', () => {
+  it('10 M☉・5 r_s から静止解放、落下の向き（方位 0.6 rad・仰角 25°）・視野角 80°、同じ座標時で半径・固有時間・テトラッドが同じ', () => {
+    const b = bhPresetById('infall-comparison')!.params;
+    const doc = sandboxPresetScene('bh-infall');
+    const bh = doc.bodies[0].spec as unknown as Record<string, number>;
+    expect(bh.mass).toBe(MASS_SOLAR[b.mass as keyof typeof MASS_SOLAR]);
+    expect(bh.spin).toBe(0);
+    expect(bh.disk).toBe(b.disk ? 1 : 0);
+    const o = doc.observer!;
+    expect(o.mode).toBe('fall');
+    expect(o.radiusRs).toBe(b.startRadius);
+    // bh-showcase の FALL_DIR（index.ts）：方位 0.6 rad、仰角 25°
+    const FALL_DIR = [Math.sin(0.6) * Math.cos((25 * Math.PI) / 180), Math.sin((25 * Math.PI) / 180), Math.cos(0.6) * Math.cos((25 * Math.PI) / 180)];
+    let rt = startObserver(o, 'schwarzschild', 0, 0);
+    let ref = createFreeFallFromRest(b.startRadius!);
+    for (let i = 0; i < 25; i++) {
+      rt = advanceObserver(rt, o, 'schwarzschild', 0, 0, 0.4);
+      ref = advanceFreeFallFromRest(ref, 0.4, 0.12);
+    }
+    const pose = observerPose(rt, o, 'schwarzschild', 0, 0);
+    expect(maxAbsDiff(pose.pos, FALL_DIR.map((x) => x * ref.r))).toBeLessThan(1e-9);
+    expect(rt.properTime).toBeCloseTo(ref.tau, 10);
+    expect(maxAbsDiff(pose.tetrad!.u, freeFallFromRestTetrad(pose.pos, b.startRadius!).u)).toBeLessThan(1e-12);
+    // 視線は BH の方向（yaw = pitch = 0）、視野角 80°（bh-showcase の落下の既定）
+    const cam = sceneCamera(doc.view);
+    expect([cam.yawDeg, cam.elevationDeg, cam.fovDeg]).toEqual([0, 0, 80]);
+    // 時間の速さはシーンに書かない（観測者の自動の速さ = bh-showcase の 0.55 r^{3/2}）
+    expect(doc.time).toBeUndefined();
+  });
+});

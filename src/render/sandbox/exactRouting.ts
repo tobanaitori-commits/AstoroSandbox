@@ -57,7 +57,8 @@ export function exactKindOf(cls: BodyClass, spin: number): ExactKind | null {
   return null;
 }
 
-export type CameraObserverKind = 'static' | 'raindrop' | 'zamo' | 'uncomputed';
+/** hover・orbit・fall はシーンの観測者（ADR 0022） */
+export type CameraObserverKind = 'static' | 'raindrop' | 'zamo' | 'uncomputed' | 'hover' | 'orbit' | 'fall';
 
 /**
  * カメラの観測者（ADR 0021 §2.2）。

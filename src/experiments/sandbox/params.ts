@@ -1,8 +1,10 @@
 import bhCompanion from '../../data/scenes/bh-companion.json';
+import bhInfall from '../../data/scenes/bh-infall.json';
 import bhPrecession from '../../data/scenes/bh-precession.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
 import innerSolarSystem from '../../data/scenes/inner-solar-system.json';
+import kerrExtremeTimeDilation from '../../data/scenes/kerr-extreme-time-dilation.json';
 import kerrHighSpinShadow from '../../data/scenes/kerr-high-spin-shadow.json';
 import kerrRelativisticJet from '../../data/scenes/kerr-relativistic-jet.json';
 import pythagorean from '../../data/scenes/pythagorean.json';
@@ -35,6 +37,9 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *       近点が 1 周あたり 6πGM/(a(1−e²)c²) ≈ 17.8° 進む（nbody-lab と同じ無次元の条件）。恒星の潮汐破壊半径（約 160 R☉）は近点（約 357 R☉）より内側。
  *     - kerr-high-spin-shadow・kerr-relativistic-jet：kerr-bh の同名のプリセット（質量 10⁸ M☉、カメラは ZAMO）を、
  *       BH 1 個とシーンの視点（距離 = kerr-bh の r_g 単位の距離 × GM/c²、方位角・仰角・視野角は同じ値）で作ったもの（ADR 0021 §6）。
+ *     - kerr-extreme-time-dilation：kerr-bh の同名（χ = 0.998、1.3 r_g = 0.65 r_s の順行の円軌道の観測者、ADR 0022）。速さは kerr-bh の 1.5 r_g/c 毎秒。
+ *     - bh-infall：bh-showcase の infall-comparison（10 M☉、5 r_s から静止解放で落下、落下の向きは方位 0.6 rad・仰角 25°、視野角 80°、ADR 0022）。
+ *       bh-showcase の公転する惑星（r = 10 R_s）は入れていない（6C-3 後半）。
  *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
  */
 
@@ -48,7 +53,9 @@ export const SANDBOX_PRESET_IDS = [
   'neutron-star-binary',
   'kerr-high-spin-shadow',
   'kerr-relativistic-jet',
+  'kerr-extreme-time-dilation',
   'pulsar-lensing',
+  'bh-infall',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -64,7 +71,9 @@ const RAW: Record<SandboxPresetId, unknown> = {
   pythagorean,
   'kerr-high-spin-shadow': kerrHighSpinShadow,
   'kerr-relativistic-jet': kerrRelativisticJet,
+  'kerr-extreme-time-dilation': kerrExtremeTimeDilation,
   'pulsar-lensing': pulsarLensing,
+  'bh-infall': bhInfall,
   empty,
 };
 

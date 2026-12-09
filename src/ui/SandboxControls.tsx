@@ -4,7 +4,8 @@ import { PLACE_PLANES, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params'
 import type { TranslateFn } from '../i18n';
 import { BODY_RANGES, STAR_INITIAL_MASSES, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
 import { decodeSceneCode, sceneToText } from '../world/sceneCode';
-import { EARTH_MASS, EARTH_RADIUS } from '../world/units';
+import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '../world/observer';
+import { EARTH_MASS, EARTH_RADIUS, schwarzschildRadius } from '../world/units';
 import { ValueSlider } from './CometControls';
 import { formatNumber } from './format';
 import { Panel, SubHeading, ToggleButton } from './primitives';
@@ -257,6 +258,53 @@ function SceneFile({ code, error, t, send }: { code: string; error: boolean; t: 
   );
 }
 
+/** 観測者を置く（ADR 0022）：選んだ BH・中性子星のまわりに、止まる・周回・落下の観測者を置き、その目で描く */
+const OBSERVER_DEFAULT_RS: Record<SceneObserver['mode'], number> = { hover: 5, orbit: 10, fall: 5 };
+
+function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const spec = row.spec;
+  if (spec.class !== 'black_hole' && spec.class !== 'neutron_star') return null;
+  const chi = spec.class === 'black_hole' ? spec.spin : 0;
+  const kind: ObserverBodyKind = spec.class === 'neutron_star' ? 'neutron_star' : chi > 0 ? 'kerr' : 'schwarzschild';
+  const starRadiusRs = kind === 'neutron_star' ? row.radius / schwarzschildRadius(row.mass) : 0;
+  const here = num(s.observerBody) === row.id;
+  const mode = here && typeof s.observerMode === 'string' ? s.observerMode : 'free';
+  const place = (m: SceneObserver['mode'], radiusRs?: number) => {
+    const range = observerRadiusRange(m, kind, chi, starRadiusRs);
+    const r = radiusRs ?? (here && mode !== 'free' ? num(s.observerRadiusRs) : OBSERVER_DEFAULT_RS[m]);
+    send('observer', { mode: m, body: row.id, radiusRs: Math.max(range.min, Math.min(range.max, r)) });
+  };
+  const range = mode !== 'free' ? observerRadiusRange(mode as SceneObserver['mode'], kind, chi, starRadiusRs) : null;
+  return (
+    <div className="mt-2 border-t border-slate-800 pt-2">
+      <div className="text-[11px] text-slate-400">{t('sandbox.observer.title')}</div>
+      <div className="mt-1 flex flex-wrap gap-1">
+        <ToggleButton active={mode === 'free'} onClick={() => mode !== 'free' && send('observer', 'free')}>
+          {t('sandbox.observer.free')}
+        </ToggleButton>
+        {(['hover', 'orbit', 'fall'] as const).map((m) => (
+          <ToggleButton key={m} active={mode === m} onClick={() => place(m)}>
+            {t(`sandbox.observer.${m}`)}
+          </ToggleButton>
+        ))}
+      </div>
+      {range && (
+        <ValueSlider
+          label={t('sandbox.observer.radius')}
+          range={{ min: range.min, max: Math.min(range.max, 200), default: range.min }}
+          value={num(s.observerRadiusRs)}
+          step={0.01}
+          digits={2}
+          log
+          format={(v) => `${v} ${t('sandbox.units.rs')}`}
+          onChange={(v) => place(mode as SceneObserver['mode'], v)}
+        />
+      )}
+      <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.observer.note')}</p>
+    </div>
+  );
+}
+
 function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]; t: TranslateFn }) {
   const ref = rows.find((r) => r.id === row.refId);
   const line = (label: string, value: string) => (
@@ -337,6 +385,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </h3>
           <NameField key={row.id} row={row} t={t} send={send} />
           <BodyEditor row={row} t={t} send={send} />
+          <ObserverEditor row={row} s={s} t={t} send={send} />
           <Derived row={row} rows={rows} t={t} />
           <div className="mt-2 flex flex-wrap gap-1">
             <ToggleButton active={row.id === focus} onClick={() => send('focus', row.id === focus ? -1 : row.id)}>

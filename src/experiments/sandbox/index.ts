@@ -48,6 +48,18 @@ import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandb
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
 import type { SceneDoc, Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
+import {
+  advanceObserver,
+  observerAutoRate,
+  observerLookBasis,
+  observerPose,
+  parseObserver,
+  startObserver,
+  type ObserverBodyKind,
+  type ObserverPose,
+  type ObserverRuntime,
+  type SceneObserver,
+} from '../../world/observer';
 import { C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
@@ -107,8 +119,15 @@ const SNAP_FRACTION = 0.25;
 const OFFLINE_STRIP_ROWS = 180;
 
 /** 撮影の前のリアルタイムの状態（ADR 0018 §2.2） */
+/** 巻き戻しの状態：世界と観測者（ADR 0022 §2.3） */
+interface SandboxSnapshot {
+  world: WorldSnapshot;
+  obs: ObserverRuntime | null;
+}
+
 interface RealtimeBackup {
   world: WorldSnapshot;
+  obs: ObserverRuntime | null;
   contact: World['contact'];
   time: TimeControlState;
   lastAdvance: FrameAdvance;
@@ -137,7 +156,7 @@ class SandboxExperiment implements ExperimentModule {
   private readonly world = new World();
   private preset: SandboxPresetId | null = DEFAULT_SANDBOX_PRESET_ID;
   private time: TimeControlState = { ...DEFAULT_TIME_CONTROL };
-  private readonly snapshots = new SnapshotRing<WorldSnapshot>(12);
+  private readonly snapshots = new SnapshotRing<SandboxSnapshot>(12);
   private startSnapshotId: number | null = null;
   private stepRequested = false;
   private lastAdvance: FrameAdvance = { dT: 0, limited: false, referenceSecondsPerRealSecond: 0 };
@@ -181,6 +200,13 @@ class SandboxExperiment implements ExperimentModule {
   private exact: ExactView | null = null;
   private exactId: number | null = null;
   private exactKind: CameraObserverKind | null = null;
+  /** シーンの観測者（ADR 0022）。null なら自由なカメラ */
+  private observer: SceneObserver | null = null;
+  private obsRt: ObserverRuntime | null = null;
+  /** 観測者の今の姿勢（step で更新） */
+  private obsPose: ObserverPose | null = null;
+  /** 観測者の基準の天体の性質（変わったら観測者を置き直す） */
+  private obsKey = '';
   private readonly camera = new THREE.PerspectiveCamera(FOV_DEG, 1, NEAR, FAR);
   private camPos: Float64Vec3 = [0, 0, 0];
   private scale = 1;
@@ -235,10 +261,53 @@ class SandboxExperiment implements ExperimentModule {
     this.time = doc.time
       ? applyTimeAction({ ...this.time, paused: false }, { kind: 'rate', log10Rate: doc.time.log10Rate })
       : { ...this.time, paused: false, mode: 'auto' };
-    this.snapshots.clear();
-    this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.world.snapshot());
     this.trails.clear();
+    this.setObserver(doc.observer ?? null);
+    this.snapshots.clear();
+    this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.snap());
     this.activateCamera(ctx);
+  }
+
+  private snap(): SandboxSnapshot {
+    return { world: this.world.snapshot(), obs: this.obsRt };
+  }
+
+  // ── 観測者（ADR 0022）────────────────────────────────────────
+
+  /** 観測者の基準の天体：描き方・スピン・半径 [r_s]・r_s [R☉]。観測者を置けない天体なら null */
+  private observerBody(): { kind: ObserverBodyKind; chi: number; starRadiusRs: number; rs: number } | null {
+    const o = this.observer;
+    const b = o ? this.world.body(o.body) : undefined;
+    if (!b) return null;
+    const chi = b.spec.class === 'black_hole' ? b.spec.spin : 0;
+    const kind = exactKindOf(b.spec.class, chi);
+    if (!kind) return null;
+    const rs = schwarzschildRadius(b.derived.mass);
+    return { kind, chi, starRadiusRs: kind === 'neutron_star' ? b.derived.radius / rs : 0, rs };
+  }
+
+  /** 観測者を置く（null で自由なカメラ）。置けない天体なら自由なカメラ */
+  private setObserver(o: SceneObserver | null): void {
+    this.observer = o;
+    this.obsRt = null;
+    this.obsPose = null;
+    this.obsKey = '';
+    const ob = this.observerBody();
+    if (!o || !ob) {
+      this.observer = null;
+      return;
+    }
+    this.obsRt = startObserver(o, ob.kind, ob.chi, ob.starRadiusRs);
+    this.obsKey = `${ob.kind}|${ob.chi}|${ob.rs}|${ob.starRadiusRs}`;
+    this.post?.resetHistory();
+  }
+
+  /** 天体の編集のあと：基準の天体が消えたら自由なカメラへ、性質が変わったら置き直す */
+  private syncObserver(): void {
+    if (!this.observer) return;
+    const ob = this.observerBody();
+    if (!ob) this.setObserver(null);
+    else if (`${ob.kind}|${ob.chi}|${ob.rs}|${ob.starRadiusRs}` !== this.obsKey) this.setObserver(this.observer);
   }
 
   /** 質量中心（質量がなければ原点） */
@@ -290,11 +359,12 @@ class SandboxExperiment implements ExperimentModule {
     if (command.type === 'time') {
       const a = command.action;
       if (a.kind === 'step') this.stepRequested = true;
-      else if (a.kind === 'snapshot') this.snapshots.push('time.snapshot.manual', this.world.time, this.world.snapshot());
+      else if (a.kind === 'snapshot') this.snapshots.push('time.snapshot.manual', this.world.time, this.snap());
       else if (a.kind === 'restore') {
         const e = this.snapshots.get(a.id);
         if (!e) return;
-        this.world.restore(e.data);
+        this.world.restore(e.data.world);
+        this.obsRt = e.data.obs;
         this.trails.clear();
         this.time = { ...this.time, paused: true };
         this.rewoundUntil = this.elapsed + REWIND_NOTICE_SECONDS;
@@ -349,6 +419,47 @@ class SandboxExperiment implements ExperimentModule {
           const r = this.world.body(id)?.derived.radius ?? 0;
           if (r > 0 && ctx.cameraRig.distance > 400 * r) ctx.cameraRig.distance = Math.max(DISTANCE_LIMITS.min, 8 * r);
         }
+        this.resetMotion();
+        return;
+      }
+      case 'observer': {
+        // 観測者を置く／外す（ADR 0022）。value：{ mode, body, radiusRs, yawDeg?, elevationDeg?, split? } か 'free'
+        const rig = ctx.cameraRig;
+        if (!rec) {
+          const o = this.observer;
+          if (!o) return;
+          // 自由なカメラへ：観測者のいた方向から、その天体を見る
+          this.setObserver(null);
+          this.focusId = o.body;
+          rig.yaw = THREE.MathUtils.degToRad(o.yawDeg);
+          rig.pitch = THREE.MathUtils.degToRad(o.elevationDeg);
+          rig.distance = Math.max(DISTANCE_LIMITS.min, Math.min(DISTANCE_LIMITS.max, this.scale));
+          this.preset = null;
+          this.resetMotion();
+          return;
+        }
+        // 向きを書かなければ、今のカメラの向き（注視する天体から見た方向）に置く
+        const same = this.observer && this.observer.body === rec.body;
+        const raw = {
+          ...rec,
+          yawDeg: rec.yawDeg ?? (same ? this.observer!.yawDeg : THREE.MathUtils.radToDeg(rig.yaw)),
+          elevationDeg: rec.elevationDeg ?? (same ? this.observer!.elevationDeg : THREE.MathUtils.radToDeg(rig.pitch)),
+        };
+        const o = parseObserver(raw, new Set(this.world.bodies.map((b) => b.spec.id)));
+        if (!o) return;
+        const wasFree = !this.observer;
+        this.setObserver(o);
+        if (!this.observer) return;
+        this.focusId = o.body;
+        this.selectedId = o.body;
+        if (wasFree) {
+          // 天体の方向を向く
+          rig.yaw = 0;
+          rig.pitch = 0;
+        }
+        this.time = { ...this.time, paused: false };
+        this.pushStartSnapshot();
+        this.preset = null;
         this.resetMotion();
         return;
       }
@@ -474,13 +585,14 @@ class SandboxExperiment implements ExperimentModule {
       this.focusId = null;
     }
     for (const id of [...this.trails.keys()]) if (!has(id)) this.trails.delete(id);
+    this.syncObserver();
     this.preset = null;
     this.post?.resetHistory();
   }
 
   private pushStartSnapshot(): void {
     if (this.startSnapshotId !== null && this.snapshots.latestId() === this.startSnapshotId) this.snapshots.remove(this.startSnapshotId);
-    this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.world.snapshot());
+    this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.snap());
   }
 
   // ── 時間 ──────────────────────────────────────────────────
@@ -492,7 +604,11 @@ class SandboxExperiment implements ExperimentModule {
   step(ctx: EngineContext, dt: number): void {
     this.elapsed = ctx.elapsedSeconds;
     const T = this.dynamicalTime();
-    const autoRate = Number.isFinite(T) ? T / AUTO_SECONDS_PER_DYNAMICAL_TIME : IDLE_AUTO_RATE;
+    // 観測者がいれば、その運動に合わせた自動の速さ（落下：0.55 r^{3/2} r_s/c 毎秒、周回：1 周 20 秒、ADR 0022 §2.3）
+    const ob = this.observerBody();
+    const obsRate = ob && this.obsRt ? observerAutoRate(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs) : null;
+    const autoRate =
+      obsRate !== null && ob ? (obsRate * ob.rs) / C : Number.isFinite(T) ? T / AUTO_SECONDS_PER_DYNAMICAL_TIME : IDLE_AUTO_RATE;
     // 1 フレームの上限：力学的な時間の半分（数値積分の手間を抑える。適応刻みなので精度は変わらない）
     const maxDT = Number.isFinite(T) ? 0.5 * T : 100 * YEAR;
     const st = ctx.capture ? { ...this.time, paused: false } : this.time;
@@ -513,9 +629,10 @@ class SandboxExperiment implements ExperimentModule {
       if (r.contact && !ctx.capture) {
         // 撮影中は時間制御も巻き戻しの一覧も変えない（世界が進まないだけ、ADR 0018 §2.1）
         this.time = { ...this.time, paused: true };
-        this.snapshots.push('time.snapshot.contact', this.world.time, this.world.snapshot());
+        this.snapshots.push('time.snapshot.contact', this.world.time, this.snap());
       }
       this.sampleTrails(adv.dT, T);
+      if (ob && this.obsRt) this.obsRt = advanceObserver(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs, (adv.dT * C) / ob.rs);
     } else {
       this.compactness = this.world.maxCompactness();
     }
@@ -526,7 +643,18 @@ class SandboxExperiment implements ExperimentModule {
     this.camYaw = ctx.cameraRig.yaw;
     this.camPitch = ctx.cameraRig.pitch;
     this.camPos = ctx.cameraRig.position();
-    this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1));
+    this.obsPose = ob && this.obsRt ? observerPose(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs) : null;
+    let look: { fwd: Float64Vec3; up: Float64Vec3 } | null = null;
+    if (this.obsPose && ob) {
+      // 観測者に乗ったカメラ：位置は観測者、ドラッグ（rig の yaw・pitch）は視線の向き（ADR 0022 §2.2）
+      const unit = ob.kind === 'kerr' ? ob.rs / 2 : ob.rs;
+      const bp = this.world.position(this.observer!.body);
+      const q = this.obsPose.pos;
+      this.camPos = [bp[0] + q[0] * unit, bp[1] + q[1] * unit, bp[2] + q[2] * unit];
+      this.scale = Math.hypot(q[0], q[1], q[2]) * unit;
+      look = observerLookBasis(this.obsPose.dir, ctx.cameraRig.yaw, ctx.cameraRig.pitch);
+    }
+    this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1), look);
     this.routeExact();
     const pa = this.pixelAngle();
     if (this.hasPrev) {
@@ -566,15 +694,16 @@ class SandboxExperiment implements ExperimentModule {
     return (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(this.heightPx, 1);
   }
 
-  private updateCamera(aspect: number): void {
+  private updateCamera(aspect: number, look: { fwd: Float64Vec3; up: Float64Vec3 } | null = null): void {
     const cam = this.camera;
     const half = Math.tan(THREE.MathUtils.degToRad(this.fovDeg) / 2);
     cam.aspect = aspect;
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.min(1, aspect)));
     const t = this.target();
-    const fwd = [t[0] - this.camPos[0], t[1] - this.camPos[1], t[2] - this.camPos[2]];
+    const fwd = look ? look.fwd : [t[0] - this.camPos[0], t[1] - this.camPos[1], t[2] - this.camPos[2]];
     cam.position.set(0, 0, 0);
-    cam.up.set(0, 1, 0);
+    if (look) cam.up.set(look.up[0], look.up[1], look.up[2]);
+    else cam.up.set(0, 1, 0);
     cam.lookAt(fwd[0], fwd[1], fwd[2]);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
@@ -655,7 +784,9 @@ class SandboxExperiment implements ExperimentModule {
   /** どの BH を厳密に描くか（step ごと） */
   private routeExact(): void {
     const prev = this.exactId;
-    this.exactId = this.exact ? chooseExactBody(this.exactCandidates(), this.camPos, prev) : null;
+    // 観測者がいれば、その基準の天体を距離に関係なく厳密に描く（ADR 0022 §2.1）
+    if (this.exact && this.obsPose && this.observer) this.exactId = this.observer.body;
+    else this.exactId = this.exact ? chooseExactBody(this.exactCandidates(), this.camPos, prev) : null;
     if (this.exactId === null) this.exactKind = null;
     if (prev !== this.exactId) this.post?.resetHistory();
   }
@@ -697,7 +828,11 @@ class SandboxExperiment implements ExperimentModule {
     const beta: Float64Vec3 = [v[0] / C, v[1] / C, v[2] / C];
     const starRadiusRs = kind === 'neutron_star' ? b.derived.radius / rs : 0;
     let obs: { kind: CameraObserverKind; tetrad: ReturnType<typeof cameraObserver>['tetrad'] | null };
-    if (kind === 'kerr') obs = kerrCameraObserver(u.pos, chi, beta);
+    if (this.obsPose && this.observer?.body === id) {
+      // シーンの観測者（ADR 0022）：位置とテトラッドは基準の天体の時空で厳密に決めたもの
+      u.pos = this.obsPose.pos;
+      obs = this.obsPose.tetrad ? { kind: this.observer.mode, tetrad: this.obsPose.tetrad } : { kind: 'uncomputed', tetrad: null };
+    } else if (kind === 'kerr') obs = kerrCameraObserver(u.pos, chi, beta);
     else if (kind === 'neutron_star' && Math.hypot(...u.pos) <= starRadiusRs) obs = { kind: 'uncomputed', tetrad: null };
     else obs = cameraObserver(u.pos, beta);
     this.exactKind = obs.kind;
@@ -787,6 +922,7 @@ class SandboxExperiment implements ExperimentModule {
     this.stepRequested = false;
     this.realtimeBackup = {
       world: this.world.snapshot(),
+      obs: this.obsRt,
       contact: this.world.contact,
       time: { ...this.time },
       lastAdvance: this.lastAdvance,
@@ -809,6 +945,7 @@ class SandboxExperiment implements ExperimentModule {
     this.realtimeBackup = null;
     if (b) {
       this.world.restore(b.world);
+      this.obsRt = b.obs;
       this.world.contact = b.contact;
       this.time = b.time;
       this.lastAdvance = b.lastAdvance;
@@ -1025,6 +1162,7 @@ class SandboxExperiment implements ExperimentModule {
     };
     if (this.fovDeg !== FOV_DEG) doc.view.fovDeg = this.fovDeg;
     if (this.time.mode === 'manual') doc.time = { log10Rate: this.time.log10Rate };
+    if (this.observer) doc.observer = { ...this.observer };
     return doc;
   }
 
@@ -1049,6 +1187,7 @@ class SandboxExperiment implements ExperimentModule {
         badges.push({ elementKey: 'badges.sbExactNsSpin', badge: 'APPROXIMATION' });
       } else badges.push({ elementKey: 'badges.sbExactBh', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbExactSky', badge: 'APPROXIMATION' });
+      if (this.observer) badges.push({ elementKey: 'badges.sbObserverOneBody', badge: 'APPROXIMATION' });
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
@@ -1078,6 +1217,9 @@ class SandboxExperiment implements ExperimentModule {
       dragging: this.drag !== null,
       sceneError: this.sceneError,
       sceneCode: encodeSceneCode(this.currentScene()),
+      observerMode: this.observer?.mode ?? 'free',
+      observerBody: this.observer?.body ?? -1,
+      observerRadiusRs: this.observer?.radiusRs ?? 0,
     };
     const focus = this.focusId;
     bodies.forEach((b, i) => {
@@ -1111,12 +1253,30 @@ class SandboxExperiment implements ExperimentModule {
         sbCOverV: Number.isFinite(this.compactness) && this.compactness > 0 ? 1 / Math.sqrt(this.compactness) : 0,
         sbCameraObserver: `@sandbox.cameraObservers.${this.exactKind ?? 'distant'}`,
         ...this.exactValues(),
+        ...this.observerValues(),
       },
       badges,
       state,
       time: this.timeTelemetry(),
       edit: { canUndo: w.canUndo, canRedo: w.canRedo, canPaste: this.clipboard !== null },
     };
+  }
+
+  /** 観測者の半径・固有時間・時計の進み（ADR 0022 §2.3） */
+  private observerValues(): Record<string, TelemetryValue> {
+    const ob = this.observerBody();
+    const pose = this.obsPose;
+    if (!ob || !pose || !this.obsRt) return {};
+    const unitS = (ob.rs / C) * T0_SECONDS;
+    const out: Record<string, TelemetryValue> = {
+      sbObserverRadiusRs: pose.radiusRs,
+      sbObserverProperTimeS: this.obsRt.properTime * unitS,
+    };
+    if (Number.isFinite(pose.clockRate)) out.sbObserverClockRate = pose.clockRate;
+    if (this.observer!.mode === 'fall') {
+      out.sbObserverHorizon = pose.insideHorizon ? '@sandbox.observer.inside' : pose.stopped ? '@sandbox.observer.stopped' : '@sandbox.observer.outside';
+    }
+    return out;
   }
 
   /** 厳密に描いている BH からのカメラの距離 [r_s] と、カメラの時計の進み dτ/dt（ADR 0021） */
