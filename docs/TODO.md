@@ -152,7 +152,7 @@
 - [ ] Milestone 6C：汎用観測者と描画の振り分け（事前 ADR：近くの天体 1 つを厳密に描き、他は全天キューブマップ＋弱場レンズ `[APPROXIMATION]`） ← 現在の作業対象
   - 方針（2026-12-10、ユーザー決定、[`adr/0020`](./adr/0020-all-presets-from-sandbox.md)）：**すべてのプリセットは sandbox のシーンから作る。既存の実験は残す。** 載せ替えたプリセットは同等性テストで元の実験と同じ値が出ることを確かめる
   - [ ] 6C の事前 ADR（観測者・表示の設定をシーン JSON に入れる形、描画の振り分け）
-  - [ ] nbody `mercury-1pn-precession` を sandbox のプリセットへ（6B の部品だけでできる）
+  - [x] nbody `mercury-1pn-precession` → sandbox `bh-precession`（光速は変えず、いて座 A* の質量の BH と 1 M☉ の恒星で同じ無次元の条件 G(M+m)/(ac²) = 1/81・e = 0.5 を作った）。同等性テスト `tests/presetEquivalence.test.ts`：1 周あたりの近点移動が nbody-lab の実測と 1% 以内で一致
   - [ ] 載せ替え：`bh-showcase` 4 種（`planet-surface`・`infall-comparison`・`hover-vs-fall`・`time-clocks`）
   - [ ] 載せ替え：`kerr-bh` 3 種（`high-spin-shadow`・`relativistic-jet`・`extreme-time-dilation`）
   - [ ] 載せ替え：`compact-objects` 4 種（`pulsar-lensing`・`white-dwarf`・`brown-dwarf`・`gas-giant-ring`）

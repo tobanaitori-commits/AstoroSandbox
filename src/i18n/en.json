@@ -1603,6 +1603,10 @@
         "title": "Sun and Earth (+ a clock near Mercury)",
         "desc": "Earth orbits once a year. The clock near the Sun loses about 1.5 s per year against a distant clock at rest, from gravity and speed (Earth: about 0.5 s)."
       },
+      "bh-precession": {
+        "title": "Periapsis precession around a black hole (from nbody-lab's Mercury-like orbit)",
+        "desc": "A star circles a black hole as heavy as Sgr A* on an elliptical orbit every ~26 hours. Gravity is so strong that the 1PN effect advances the periapsis by about 18° per orbit, tracing a rosette (for Mercury it is 0.1 arcsec per orbit)."
+      },
       "bh-companion": {
         "title": "Black hole and companion (like Cygnus X-1)",
         "desc": "A 21 M☉ BH and a 25 M☉ star orbit at 0.2 au (about 4.8 days; the real Cygnus X-1 has 5.6 days). Mass transfer and the accretion disk are not computed."

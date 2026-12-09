@@ -1,4 +1,5 @@
 import bhCompanion from '../../data/scenes/bh-companion.json';
+import bhPrecession from '../../data/scenes/bh-precession.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
 import innerSolarSystem from '../../data/scenes/inner-solar-system.json';
@@ -23,6 +24,12 @@ import { parseScene, type SceneDoc } from '../../world/scene';
  *       (1, 3)・(−2, −1)・(1, −1) au（xz 面）に静止させる（重心が原点）。
  *     - inner-solar-system：太陽・水星・金星・地球・火星・木星。軌道は同じ面の円軌道の近似 [APPROXIMATION]
  *       （長半径・質量は NASA の惑星の諸元、半径は平均半径）。初期の位相は重ならないように選んだ値（観測の日付ではない）。
+ *   - ADR 0020（すべてのプリセットを sandbox から）：
+ *     - bh-precession：nbody-lab の mercury-1pn-precession（c/v = 9、e = 0.5、遠点から）を、光速を変えずに本物の天体で作ったもの。
+ *       いて座 A* の質量の BH（4.152 × 10⁶ M☉、GRAVITY Collaboration 2019, A&A 625, L10）と 1 M☉ の恒星（MIST）を
+ *       G(M+m)/(a c²) = 1/81（= (v/c)² の目安）、離心率 0.5 の軌道に置く（a ≈ 714 R☉ ≈ 3.32 au、周期 ≈ 26 時間）。
+ *       初期値はニュートンのケプラー軌道の遠点（nbody-lab と同じ）。近点で GM/(rc²) ≈ 0.025 なので 1PN の範囲内。
+ *       近点が 1 周あたり 6πGM/(a(1−e²)c²) ≈ 17.8° 進む（nbody-lab と同じ無次元の条件）。恒星の潮汐破壊半径（約 160 R☉）は近点（約 357 R☉）より内側。
  */
 
 export const SANDBOX_PRESET_IDS = [
@@ -30,6 +37,7 @@ export const SANDBOX_PRESET_IDS = [
   'inner-solar-system',
   'figure-eight',
   'pythagorean',
+  'bh-precession',
   'bh-companion',
   'neutron-star-binary',
   'empty',
@@ -40,6 +48,7 @@ export const DEFAULT_SANDBOX_PRESET_ID: SandboxPresetId = 'sun-earth';
 const RAW: Record<SandboxPresetId, unknown> = {
   'sun-earth': sunEarth,
   'bh-companion': bhCompanion,
+  'bh-precession': bhPrecession,
   'neutron-star-binary': nsBinary,
   'inner-solar-system': innerSolarSystem,
   'figure-eight': figureEight,
