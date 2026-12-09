@@ -46,7 +46,7 @@ import { lenseThirringPrecessionRate } from '../../physics/kerr';
 import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
-import type { SceneDoc, Vec3 } from '../../world/scene';
+import { VIEW_FOV_RANGE, type SceneDoc, type Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import {
   advanceObserver,
@@ -207,6 +207,8 @@ class SandboxExperiment implements ExperimentModule {
   private obsPose: ObserverPose | null = null;
   /** 観測者の基準の天体の性質（変わったら観測者を置き直す） */
   private obsKey = '';
+  /** 観測者のカメラ（rig.distance を視野角 [deg] として使う、ホイールで視野角）にしているか */
+  private obsCamActive = false;
   private readonly camera = new THREE.PerspectiveCamera(FOV_DEG, 1, NEAR, FAR);
   private camPos: Float64Vec3 = [0, 0, 0];
   private scale = 1;
@@ -302,6 +304,25 @@ class SandboxExperiment implements ExperimentModule {
     this.post?.resetHistory();
   }
 
+  /**
+   * 観測者のカメラでは rig.distance を視野角 [deg] に読み替える（ホイールで視野角、bh-showcase・kerr-bh と同じ）。
+   * 自由なカメラへ戻るときは、観測者のいた距離から見る。
+   */
+  private syncObserverCamera(ctx: EngineContext): void {
+    const rig = ctx.cameraRig;
+    const on = this.observer !== null;
+    if (on && !this.obsCamActive) {
+      rig.setLimits(VIEW_FOV_RANGE.min, VIEW_FOV_RANGE.max);
+      rig.distance = Math.max(VIEW_FOV_RANGE.min, Math.min(VIEW_FOV_RANGE.max, this.fovDeg));
+      this.obsCamActive = true;
+    } else if (!on && this.obsCamActive) {
+      rig.setLimits(DISTANCE_LIMITS.min, DISTANCE_LIMITS.max);
+      rig.distance = Math.max(DISTANCE_LIMITS.min, Math.min(DISTANCE_LIMITS.max, this.scale));
+      this.obsCamActive = false;
+    }
+    if (this.obsCamActive) this.fovDeg = rig.distance;
+  }
+
   /** 天体の編集のあと：基準の天体が消えたら自由なカメラへ、性質が変わったら置き直す */
   private syncObserver(): void {
     if (!this.observer) return;
@@ -329,6 +350,7 @@ class SandboxExperiment implements ExperimentModule {
     const rig = ctx.cameraRig;
     rig.setLimits(DISTANCE_LIMITS.min, DISTANCE_LIMITS.max);
     rig.distance = Math.min(DISTANCE_LIMITS.max, Math.max(DISTANCE_LIMITS.min, this.viewDistance));
+    this.obsCamActive = false;
     rig.yaw = THREE.MathUtils.degToRad(this.viewYawDeg);
     rig.pitch = THREE.MathUtils.degToRad(this.viewElevationDeg);
     this.camYaw = rig.yaw;
@@ -430,6 +452,7 @@ class SandboxExperiment implements ExperimentModule {
           if (!o) return;
           // 自由なカメラへ：観測者のいた方向から、その天体を見る
           this.setObserver(null);
+          this.syncObserverCamera(ctx);
           this.focusId = o.body;
           rig.yaw = THREE.MathUtils.degToRad(o.yawDeg);
           rig.pitch = THREE.MathUtils.degToRad(o.elevationDeg);
@@ -644,6 +667,7 @@ class SandboxExperiment implements ExperimentModule {
     this.camPitch = ctx.cameraRig.pitch;
     this.camPos = ctx.cameraRig.position();
     this.obsPose = ob && this.obsRt ? observerPose(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs) : null;
+    this.syncObserverCamera(ctx);
     let look: { fwd: Float64Vec3; up: Float64Vec3 } | null = null;
     if (this.obsPose && ob) {
       // 観測者に乗ったカメラ：位置は観測者、ドラッグ（rig の yaw・pitch）は視線の向き（ADR 0022 §2.2）

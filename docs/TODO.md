@@ -161,7 +161,7 @@
   - [x] 6C-2（後半・プリセット）：`kerr-high-spin-shadow`・`kerr-relativistic-jet`・`pulsar-lensing` を sandbox のプリセットに（同等性テスト付き）。シーン JSON に視点の方位角・仰角・視野角と手動の速さを足した。ADR 0021 §6
   - [x] 6C-3（前半）：シーンの観測者（止まる・周回・落下、基準の天体 1 つの時空で厳密、[`adr/0022`](./adr/0022-sandbox-observers.md)）。右のパネルの選んだ BH・中性子星から置ける。プリセット `kerr-extreme-time-dilation`・`bh-infall` を同等性テスト付きで
   - [ ] 6C-3（後半）：画面の分割（`hover-vs-fall`、`observer.split`）・公転する惑星の地表（`planet-surface`）・BH のまわりの時計（`time-clocks`、探査機を厳密な運動で）・表示の設定 `display`（格子）
-  - [ ] 観測者モードの実機確認：ドラッグで視線が回ること、ホイール（今は何もしない → 視野角にする）、地平面を越える落下の見え方、kerr の順行の観測者の見た目を kerr-bh と並べて（SwiftShader では両方とも黒い）
+  - [ ] 観測者モードの実機確認：ドラッグで視線・ホイールで視野角が変わること、地平面を越える落下の見え方、kerr の順行の観測者の見た目を kerr-bh と並べて（SwiftShader では両方とも黒い）
   - [ ] 中性子星の表面の格子（compact の `grid`）を sandbox でも出す → 6C-3 の `display` で
   - [ ] 実機確認：kerr の 2 プリセット・パルサーの見た目と fps（kerr-bh・compact-objects と並べて比べる）
   - [ ] 6C-1 の実機確認：BH に寄ったときの fps（キューブマップ 6 面＋レイトレーサー）、境目（1000／1300 r_s）での切り替わり、地平面の内側の見え方（SwiftShader では中心を向くと全面黒。bh-showcase の内側も SwiftShader では黒になるので実機で）、厳密に描くあいだ ◆ と格子が出ないこと
