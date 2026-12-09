@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { stellarStateAt, trackByMass } from '../src/physics/stellarEvolution';
 import { BODY_RANGES, deriveBody, whiteDwarfRadiusSolar } from '../src/world/bodies';
 import { parseScene, serializeScene, type SceneDoc } from '../src/world/scene';
-import { AU, C, KM, T0_SECONDS, schwarzschildRadius } from '../src/world/units';
+import { AU, C, KM, T0_SECONDS, YEAR, schwarzschildRadius } from '../src/world/units';
 import { SANDBOX_PRESET_IDS, sandboxPresetScene } from '../src/experiments/sandbox/params';
 import { World } from '../src/world/world';
 
@@ -258,5 +258,87 @@ describe('sandbox のシーンのプリセット', () => {
     w.advance(2 * Math.PI * Math.sqrt(AU ** 3 / (1 + 3.003489e-6)));
     const rel1 = w.relative(2, 1);
     expect(Math.hypot(rel1[0] - rel0[0], rel1[1] - rel0[1], rel1[2] - rel0[2]) / AU).toBeLessThan(2e-3);
+  });
+});
+
+describe('ADR 0017：プリセットの追加（既存の実験の三体・太陽系の内側）', () => {
+  it('8 の字解（Chenciner & Montgomery 2000）：1 周期（6.32591398 √(L³/GM)）で元の位置に戻る', () => {
+    const w = new World();
+    w.load(sandboxPresetScene('figure-eight'));
+    w.setOnePN(false);
+    const p0 = [1, 2, 3].map((id) => w.position(id));
+    w.advance(6.32591398 * Math.sqrt(AU ** 3));
+    expect(w.contact).toBeNull();
+    for (const [k, id] of [1, 2, 3].entries()) {
+      const p = w.position(id);
+      expect(Math.hypot(p[0] - p0[k][0], p[1] - p0[k][1], p[2] - p0[k][2]) / AU).toBeLessThan(1e-3);
+    }
+  });
+
+  it('ピタゴラスの三体：質量 3・4・5 が静止、重心は原点', () => {
+    const doc = sandboxPresetScene('pythagorean');
+    expect(doc.bodies.map((b) => (b.spec.class === 'black_hole' ? b.spec.mass : 0))).toEqual([3, 4, 5]);
+    const m = [3, 4, 5];
+    for (const k of [0, 1, 2]) {
+      expect(doc.bodies.reduce((s, b, i) => s + m[i] * b.position[k], 0)).toBeCloseTo(0, 6);
+      for (const b of doc.bodies) expect(b.velocity[k]).toBe(0);
+    }
+  });
+
+  it('太陽系の内側：1 年のあいだ、どの惑星も太陽からの距離が 1% 以内で変わらない（円軌道の近似）', () => {
+    const w = new World();
+    w.load(sandboxPresetScene('inner-solar-system'));
+    const ids = [2, 3, 4, 5, 6];
+    const d0 = ids.map((id) => Math.hypot(...w.relative(id, 1)));
+    for (let k = 0; k < 4; k++) {
+      w.advance(YEAR / 4);
+      ids.forEach((id, i) => expect(Math.abs(Math.hypot(...w.relative(id, 1)) / d0[i] - 1)).toBeLessThan(0.01));
+    }
+    expect(w.contact).toBeNull();
+  });
+});
+
+describe('ADR 0017：ドラッグの移動と名前', () => {
+  const sunPlanet = () => {
+    const w = new World({ onePN: false });
+    w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
+    w.add({ class: 'planet', mass: 3e-6, radius: 0.01 }, { point: [100, 0, 0], normal: Y_UP }, 'circular');
+    return w;
+  };
+
+  it('1 回のドラッグ（同じ key・つかんだ時刻）は 1 回の「元に戻す」にまとまり、速度は変えない', () => {
+    const w = sunPlanet();
+    const v0 = w.velocity(2);
+    expect(w.move(2, [110, 0, 0], 'drag:1', 1000)).toBeNull();
+    expect(w.move(2, [120, 0, 5], 'drag:1', 1000)).toBeNull();
+    expect(w.move(2, [130, 0, 10], 'drag:1', 1000)).toBeNull();
+    expect(w.position(2)).toEqual([130, 0, 10]);
+    expect(w.velocity(2)).toEqual(v0);
+    w.undo();
+    expect(w.position(2)).toEqual([100, 0, 0]);
+    w.undo();
+    expect(w.bodies.length).toBe(1);
+  });
+
+  it('天体の中へは動かせない（理由を返し、位置は変わらない）。天体が上限の数でも動かせる', () => {
+    const w = sunPlanet();
+    expect(w.move(2, [0.5, 0, 0], 'drag:2', 0)).toBe('insideBody');
+    expect(w.position(2)).toEqual([100, 0, 0]);
+    expect(w.canUndo).toBe(true);
+    const n0 = w.bodies.length;
+    for (let i = 0; w.bodies.length < 32; i++) w.add({ class: 'probe' }, { point: [200 + i, 0, 0], normal: Y_UP }, 'rest');
+    expect(w.bodies.length).toBeGreaterThan(n0);
+    expect(w.move(2, [150, 0, 0], 'drag:3', 0)).toBeNull();
+  });
+
+  it('名前の変更：40 文字まで、元に戻せる', () => {
+    const w = sunPlanet();
+    expect(w.update(1, { name: '太陽' })).toBe(true);
+    expect(w.body(1)!.spec.name).toBe('太陽');
+    w.update(2, { name: 'x'.repeat(60) });
+    expect(w.body(2)!.spec.name.length).toBe(40);
+    w.undo();
+    w.undo();
+    expect(w.body(1)!.spec.name).toBe('');
   });
 });

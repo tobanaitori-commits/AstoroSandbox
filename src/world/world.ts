@@ -59,7 +59,15 @@ interface EditBody {
 interface EditState {
   bodies: EditBody[];
   onePN: boolean;
+  /**
+   * この状態を当てはめるときに、保存した位置・速度へ戻す天体（ドラッグ・円軌道にするで運動を変えた天体、ADR 0017 §2.2）。
+   * それ以外の今もある天体は運動を続ける
+   */
+  restoreMotion: number[];
 }
+
+/** 名前の長さの上限（scene.ts の読み込みと同じ） */
+const NAME_MAX = 40;
 
 /** 強い重力の目印のしきい値 GM/(rc²)（ADR 0016 §2.3） */
 export const STRONG_FIELD_COMPACTNESS = 0.05;
@@ -210,10 +218,10 @@ export class World {
     return best;
   }
 
-  /** 置けない理由（置けるなら null） */
+  /** 置けない理由（置けるなら null）。exclude（動かしている天体）を指定したときは数の上限を見ない */
   placementIssue(point: Vec3, radius = 0, exclude = -1): PlaceIssue | null {
     if (!point.every(Number.isFinite)) return 'invalid';
-    if (this.specs.length >= MAX_BODIES) return 'tooMany';
+    if (exclude < 0 && this.specs.length >= MAX_BODIES) return 'tooMany';
     for (let i = 0; i < this.s.count; i++) {
       if (this.specs[i].id === exclude) continue;
       const d = len(sub(point, [this.s.x[i], this.s.y[i], this.s.z[i]]));
@@ -224,9 +232,10 @@ export class World {
 
   // ── 状態の組み立て ────────────────────────────────────────
 
-  private capture(): EditState {
+  private capture(restoreMotion: readonly number[] = []): EditState {
     return {
       onePN: this.onePN,
+      restoreMotion: [...restoreMotion],
       bodies: this.specs.map((spec, i) => ({
         spec,
         pos: [this.s.x[i], this.s.y[i], this.s.z[i]],
@@ -248,8 +257,8 @@ export class World {
     this.version++;
   }
 
-  private commit(next: EditBody[], key?: string, timeMs?: number): void {
-    this.history.record(this.capture(), key !== undefined ? { key, time: timeMs } : {});
+  private commit(next: EditBody[], key?: string, timeMs?: number, restoreMotion: readonly number[] = []): void {
+    this.history.record(this.capture(restoreMotion), key !== undefined ? { key, time: timeMs } : {});
     this.rebuild(next);
   }
 
@@ -263,7 +272,7 @@ export class World {
     this.rebuild(
       target.bodies.map((b) => {
         const cur = now.get(b.spec.id);
-        return cur ? { ...cur, spec: b.spec } : b;
+        return cur && !target.restoreMotion.includes(b.spec.id) ? { ...cur, spec: b.spec } : b;
       }),
     );
   }
@@ -313,7 +322,8 @@ export class World {
     const i = this.indexOf(id);
     if (i < 0) return false;
     const cur = this.specs[i];
-    const next = clampSpec({ ...cur, ...patch, id: cur.id, class: cur.class } as BodySpec);
+    const p = typeof patch.name === 'string' ? { ...patch, name: patch.name.slice(0, NAME_MAX) } : patch;
+    const next = clampSpec({ ...cur, ...p, id: cur.id, class: cur.class } as BodySpec);
     if (JSON.stringify(next) === JSON.stringify(cur)) return false;
     const list = this.capture().bodies;
     list[i] = { ...list[i], spec: next };
@@ -329,8 +339,21 @@ export class World {
     const p = pos ?? list[i].pos;
     const v = vel === 'circular' ? this.circularVelocity(p, normal, this.derived[i].mass, id) : (vel ?? list[i].vel);
     list[i] = { ...list[i], pos: [...p], vel: [...v] };
-    this.commit(list, key, timeMs);
+    this.commit(list, key, timeMs, [id]);
     return true;
+  }
+
+  /**
+   * ドラッグで位置だけを動かす（速度は変えない、ADR 0017 §2.2）。他の天体と重なる位置へは動かさず、理由を返す。
+   * 1 回のドラッグは同じ key と同じ timeMs（つかんだ時刻）で呼ぶと 1 回の「元に戻す」にまとまる。
+   */
+  move(id: number, pos: Vec3, key: string, timeMs: number): PlaceIssue | null {
+    const i = this.indexOf(id);
+    if (i < 0) return 'invalid';
+    const issue = this.placementIssue(pos, this.derived[i].radius, id);
+    if (issue) return issue;
+    this.setMotion(id, pos, null, key, timeMs);
+    return null;
   }
 
   setOnePN(on: boolean): void {
@@ -342,14 +365,14 @@ export class World {
   }
 
   undo(): boolean {
-    const prev = this.history.undo(this.capture());
+    const prev = this.history.undo(this.capture(this.history.peekUndo()?.restoreMotion));
     if (!prev) return false;
     this.applyEdit(prev);
     return true;
   }
 
   redo(): boolean {
-    const next = this.history.redo(this.capture());
+    const next = this.history.redo(this.capture(this.history.peekRedo()?.restoreMotion));
     if (!next) return false;
     this.applyEdit(next);
     return true;

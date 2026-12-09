@@ -300,7 +300,12 @@ export class CoreEngine {
   /** 読み込み中の実験が撮影（オフライン描画＋カメラキーフレーム）に対応しているか */
   get captureSupported(): boolean {
     const m = this.module;
-    return !!m && typeof m.renderOfflineFrame === 'function' && typeof m.applyCameraKeyframe === 'function' && typeof m.captureCameraSnapshot === 'function';
+    return (
+      !!m &&
+      typeof m.renderOfflineFrame === 'function' &&
+      typeof m.applyCameraKeyframe === 'function' &&
+      typeof m.captureCameraSnapshot === 'function'
+    );
   }
 
   get experimentId(): string | null {
@@ -587,11 +592,24 @@ export class CoreEngine {
     let downX = 0;
     let downY = 0;
     let moved = false;
+    // 実験が物をつかんでいるとき（ADR 0017 §2.1）：動きは視線の回転ではなく実験へ
+    let grabbing = false;
+    const mods = (e: PointerEvent) => ({ shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey });
     const down = (e: PointerEvent) => {
       // 視線のドラッグは左ボタン（タッチ・ペンを含む）だけ。右ボタンはメニュー
       if (e.button !== 0) return;
       dragging = true;
       moved = false;
+      grabbing = false;
+      const mod = this.module;
+      if (mod?.dragStart && !this.offlineActive) {
+        const ndc = this.toNdc(e.clientX, e.clientY);
+        try {
+          grabbing = ndc !== null && mod.dragStart(ndc[0], ndc[1], mods(e));
+        } catch {
+          grabbing = false;
+        }
+      }
       lastX = downX = e.clientX;
       lastY = downY = e.clientY;
       c.setPointerCapture(e.pointerId);
@@ -599,6 +617,11 @@ export class CoreEngine {
     const move = (e: PointerEvent) => {
       if (!dragging) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) >= 3) moved = true;
+      if (grabbing) {
+        const ndc = this.toNdc(e.clientX, e.clientY, true);
+        if (ndc && moved) this.module?.dragMove?.(ndc[0], ndc[1], mods(e));
+        return;
+      }
       this.rig.rotate(e.clientX - lastX, e.clientY - lastY);
       lastX = e.clientX;
       lastY = e.clientY;
@@ -606,6 +629,12 @@ export class CoreEngine {
     const up = (e: PointerEvent) => {
       const wasClick = dragging && !moved && e.type === 'pointerup';
       dragging = false;
+      if (grabbing) {
+        grabbing = false;
+        if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
+        this.module?.dragEnd?.();
+        return;
+      }
       if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
       if (wasClick) this.emitCanvasPointer({ kind: 'click', clientX: e.clientX, clientY: e.clientY });
     };
@@ -649,15 +678,23 @@ export class CoreEngine {
     for (const fn of this.canvasListeners) fn(e);
   }
 
-  /** 実験が画面上の点（クライアント座標）を解釈する。撮影中・未対応の実験・キャンバスの外は null */
-  pick(clientX: number, clientY: number): PickInfo | null {
-    const mod = this.module;
-    if (!mod?.pick || this.offlineActive) return null;
+  /** クライアント座標 → 描画の NDC（キャンバスの外は null。allowOutside ならキャンバスの外も返す：ドラッグ中） */
+  private toNdc(clientX: number, clientY: number, allowOutside = false): [number, number] | null {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const x = (2 * (clientX - rect.left)) / rect.width - 1;
     const y = 1 - (2 * (clientY - rect.top)) / rect.height;
-    if (Math.abs(x) > 1 || Math.abs(y) > 1) return null;
+    if (!allowOutside && (Math.abs(x) > 1 || Math.abs(y) > 1)) return null;
+    return [x, y];
+  }
+
+  /** 実験が画面上の点（クライアント座標）を解釈する。撮影中・未対応の実験・キャンバスの外は null */
+  pick(clientX: number, clientY: number): PickInfo | null {
+    const mod = this.module;
+    if (!mod?.pick || this.offlineActive) return null;
+    const ndc = this.toNdc(clientX, clientY);
+    if (!ndc) return null;
+    const [x, y] = ndc;
     try {
       return mod.pick(x, y);
     } catch {

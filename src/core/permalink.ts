@@ -5,7 +5,8 @@
  *
  * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'nbody-lab' |
  *           'supernova-lab' | 'stellar-evolution' | 'wormhole-lab' | 'sandbox' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
- * - sandbox：preset（sun-earth | bh-companion | neutron-star-binary | empty）だけ。置いた天体のシーン JSON の共有は 6B の後半。
+ * - sandbox：preset（SANDBOX_PRESET_IDS）/ scene（編集したシーンの符号：src/world/sceneCode.ts、ADR 0017 §2.5。preset より優先）/
+ *           plane（xz | xy | yz | view）/ ex（見やすく：1 | 0）。壊れた scene は捨てる（既定のプリセットで開く）。
  * - wormhole-lab：preset / view（traverse | time_machine）/ shape（ellis | dneg）/ a・mw（dneg の円筒半長・レンズ幅 [ρ]）/
  *           l（カメラの符号付き固有距離 ℓ [ρ]。負 = 喉の向こう側）/ beta / trip [yr] / sep [ly] / grid / tm。
  * - stellar-evolution：preset / m（初期質量 [M☉]：1 | 5 | 15 | 25）/ scale（exaggerated | real）/
@@ -150,7 +151,14 @@ import {
   type WormholePresetId,
   type WormholeViewId,
 } from '../experiments/wormhole-lab/params';
-import { DEFAULT_SANDBOX_PRESET_ID, SANDBOX_PRESET_IDS, type SandboxPresetId } from '../experiments/sandbox/params';
+import {
+  DEFAULT_SANDBOX_PRESET_ID,
+  PLACE_PLANES,
+  SANDBOX_PRESET_IDS,
+  type PlacePlane,
+  type SandboxPresetId,
+} from '../experiments/sandbox/params';
+import { decodeSceneCode } from '../world/sceneCode';
 import { WORMHOLE_SHAPES, type WormholeShape } from '../physics/wormhole';
 import { clampSpin } from '../physics/kerr';
 import { INTEGRATOR_KINDS, type IntegratorKind } from '../physics/nbodyIntegrators';
@@ -252,6 +260,10 @@ export interface PermalinkState {
   r0?: number;
   disk?: boolean;
   grid?: boolean;
+  /** sandbox：編集したシーンの符号（ADR 0017 §2.5）・置く面・見やすく */
+  scene?: string;
+  plane?: PlacePlane;
+  exaggerate?: boolean;
 }
 
 function oneOf<T extends string>(list: readonly T[], v: unknown): T | undefined {
@@ -663,11 +675,20 @@ function stellarConfig(s: PermalinkState): PresetConfig {
 
 // ───────────────────────────── sandbox ─────────────────────────────
 
-/** sandbox はプリセットだけ（置いた天体を変えたあとは preset が空になり、既定のプリセットで開く） */
-function sandboxState(preset: unknown): PermalinkState {
+/**
+ * sandbox：プリセットのままなら preset、編集したら scene（シーンの符号。読めるものだけ）。置く面・見やすくも共有する。
+ * fromState では scene を持つのは preset が空のときだけ（プリセットのままの共有は短い URL にする）
+ */
+function sandboxState(get: (key: string) => unknown, fromQuery: boolean): PermalinkState {
   const out: PermalinkState = { exp: 'sandbox' };
-  const p = oneOf(SANDBOX_PRESET_IDS, preset);
+  const p = oneOf(SANDBOX_PRESET_IDS, get('preset'));
   if (p) out.preset = p;
+  const scene = get(fromQuery ? 'scene' : 'sceneCode');
+  if (typeof scene === 'string' && (fromQuery || !p) && decodeSceneCode(scene)) out.scene = scene;
+  const plane = oneOf(PLACE_PLANES, get('plane'));
+  if (plane) out.plane = plane;
+  const ex = fromQuery ? parseBool(get('ex') as string | null) : get('exaggerate');
+  if (typeof ex === 'boolean') out.exaggerate = ex;
   return out;
 }
 
@@ -809,6 +830,9 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.tm) parts.push(['tm', s.tm]);
   } else if (s.exp === 'sandbox') {
     if (s.preset) parts.push(['preset', s.preset]);
+    if (s.scene) parts.push(['scene', s.scene]);
+    if (s.plane) parts.push(['plane', s.plane]);
+    if (s.exaggerate !== undefined) parts.push(['ex', s.exaggerate ? '1' : '0']);
   } else if (s.exp === 'supernova-lab') {
     if (s.preset) parts.push(['preset', s.preset]);
     if (s.view) parts.push(['view', s.view]);
@@ -845,7 +869,7 @@ export function decodePermalink(search: string): PermalinkState {
   if (exp === 'supernova-lab') return supernovaState((k) => params.get(k), true);
   if (exp === 'stellar-evolution') return stellarState((k) => params.get(k), true);
   if (exp === 'wormhole-lab') return wormholeState((k) => params.get(k), true);
-  if (exp === 'sandbox') return sandboxState(params.get('preset'));
+  if (exp === 'sandbox') return sandboxState((k) => params.get(k), true);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -887,7 +911,13 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
   if (s.exp === 'supernova-lab') return supernovaConfig(s);
   if (s.exp === 'stellar-evolution') return stellarConfig(s);
   if (s.exp === 'wormhole-lab') return wormholeConfig(s);
-  if (s.exp === 'sandbox') return { preset: s.preset ?? DEFAULT_SANDBOX_PRESET_ID };
+  if (s.exp === 'sandbox') {
+    const c: Record<string, string | number | boolean> = { preset: s.preset ?? DEFAULT_SANDBOX_PRESET_ID };
+    if (s.scene) c.scene = s.scene;
+    if (s.plane) c.plane = s.plane;
+    if (s.exaggerate !== undefined) c.exaggerate = s.exaggerate;
+    return c;
+  }
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -918,7 +948,7 @@ export function permalinkFromState(exp: PermalinkExperiment, state: Record<strin
   if (exp === 'supernova-lab') return supernovaState((k) => state[k], false);
   if (exp === 'stellar-evolution') return stellarState((k) => state[k], false);
   if (exp === 'wormhole-lab') return wormholeState((k) => state[k], false);
-  if (exp === 'sandbox') return sandboxState(state.preset);
+  if (exp === 'sandbox') return sandboxState((k) => state[k], false);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

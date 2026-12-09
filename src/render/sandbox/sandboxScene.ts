@@ -13,6 +13,7 @@ import {
   glowFragment,
   lineFragment,
   lineVertex,
+  handleFragment,
   ringFragment,
 } from './sandboxShaders';
 
@@ -59,6 +60,8 @@ const COMPRESS_FROM = 1e3;
 /** 見やすくするときの最小の半径 [px] */
 const MIN_BODY_PX = 4;
 const PROBE_PX = 5;
+/** ◆ のハンドルの半分の大きさ [px] */
+const HANDLE_PX = 7;
 const GRID_RINGS = 7;
 const GRID_SEGMENTS = 128;
 const GRID_SPOKES = 12;
@@ -107,6 +110,9 @@ export class SandboxScene {
   private readonly gridPos: THREE.BufferAttribute;
   private readonly gridFade: THREE.BufferAttribute;
   private readonly grid: THREE.LineSegments;
+  /** 選んだ天体の ◆ のハンドル（ドラッグでつかむ所、ADR 0017 §2.2）[ILLUSTRATIVE] */
+  private readonly handle: THREE.Mesh;
+  private readonly handleU: Record<string, THREE.IUniform>;
 
   constructor(
     noise: THREE.Data3DTexture,
@@ -208,6 +214,12 @@ export class SandboxScene {
       this.scene.add(body, glow, ring, trail);
       this.slots.push({ body, bodyU, glow, glowU, ring, ringU, trail, trailPos, trailFade, trailU });
     }
+    this.handleU = { uCenter: { value: new THREE.Vector3() }, uSize: { value: 1 }, uColor: { value: new THREE.Color(1.5, 1.5, 1.5) } };
+    this.handle = new THREE.Mesh(quad, this.additive(billboardVertex, handleFragment, this.handleU, { depthTest: false }));
+    this.handle.frustumCulled = false;
+    this.handle.renderOrder = 5;
+    this.handle.visible = false;
+    this.scene.add(this.handle);
   }
 
   /** ワールド座標 → 描画座標（カメラが原点、注視距離で割り、遠方は対数的に縮める）。戻り値の k は半径に掛ける倍率 */
@@ -252,6 +264,7 @@ export class SandboxScene {
         this.lenses[i].set(tmp.x, tmp.y, tmp.z, b.radius * k);
       });
 
+    this.handle.visible = false;
     this.slots.forEach((slot, i) => {
       const b = s.bodies[i];
       const visible = !!b;
@@ -319,6 +332,11 @@ export class SandboxScene {
       const ru = slot.ringU;
       (ru.uCenter.value as THREE.Vector3).copy(tmp);
       const selected = b.id === s.selectedId;
+      if (selected) {
+        (this.handleU.uCenter.value as THREE.Vector3).copy(tmp);
+        this.handleU.uSize.value = HANDLE_PX * pxWorld;
+        this.handle.visible = true;
+      }
       const small = rReal < 3 * pxWorld;
       const ringR = Math.max(r * 1.35, (b.cls === 'probe' ? PROBE_PX : MIN_BODY_PX) * pxWorld + 5 * pxWorld);
       ru.uSize.value = ringR;

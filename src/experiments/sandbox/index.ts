@@ -10,6 +10,7 @@ import {
 } from '../../core/timeControl';
 import type {
   BadgeEntry,
+  DragModifiers,
   EngineCommand,
   EngineContext,
   ExperimentModule,
@@ -27,7 +28,8 @@ import { SkyCubemap } from '../../render/raytracer/skyCubemap';
 import { galacticRotationRowMajor } from '../../render/raytracer/skyfield';
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type NewBodySpec } from '../../world/bodies';
-import type { Vec3 } from '../../world/scene';
+import type { SceneDoc, Vec3 } from '../../world/scene';
+import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import { KM_PER_S_PER_UNIT, T0_SECONDS, YEAR } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
@@ -40,6 +42,7 @@ import {
   type PlacePlane,
   type SandboxPresetId,
 } from './params';
+import { DragSession } from './drag';
 
 /**
  * Phase 6 / Milestone 6B：サンドボックス（ADR 0016）。BH・恒星・中性子星・白色矮星・惑星・時計を 1 つの世界に自由に置く。
@@ -50,8 +53,11 @@ import {
  * 時間：共通の時間制御（ADR 0013）。座標時 t で進める。自動の速さは「いちばん短い力学的な時間が画面で 20 秒」。
  * 接触したら止める（接触の物理は未計算。元に戻す・巻き戻しで続ける）。
  *
- * UI コマンド（type 'experiment'）：preset, add, addAuto, select, focus, remove, copy, paste, update, circular, onePN,
- *   exaggerate, plane
+ * UI コマンド（type 'experiment'）：preset, add, addAuto, select, focus, remove, copy, paste, update（name を含む）, circular, onePN,
+ *   exaggerate, plane, loadScene（シーン JSON の文字列）
+ *
+ * ドラッグ（ADR 0017 §2.2）：選んだ天体を、置く面に平行な面の上で動かす（Shift で 1 軸、Ctrl で格子の 1/4 に吸い付く）。
+ * 速度は変えない。ドラッグの間は時間を進めず、カメラの注視点も止める。1 回のドラッグは 1 回の「元に戻す」。
  */
 
 const FOV_DEG = 45;
@@ -67,6 +73,9 @@ const IDLE_AUTO_RATE = 86400 / T0_SECONDS;
 const REWIND_NOTICE_SECONDS = 2.5;
 /** 画面で天体を選べる最小の半径 [px] */
 const PICK_MIN_PX = 9;
+/** 格子の目盛り（注視距離に対する割合）と、吸い付きの目盛り（格子の目盛りに対する割合） */
+const GRID_STEP_FRACTION = 0.2;
+const SNAP_FRACTION = 0.25;
 
 const len = (a: readonly number[]) => Math.hypot(a[0], a[1], a[2]);
 
@@ -100,6 +109,13 @@ class SandboxExperiment implements ExperimentModule {
   private exaggerate = true;
   private plane: PlacePlane = 'xz';
   private clipboard: NewBodySpec | null = null;
+  /** ドラッグ中（ADR 0017 §2.2） */
+  private drag: { session: DragSession; id: number; key: string; timeMs: number; target: Float64Vec3 } | null = null;
+  private dragSerial = 0;
+  /** 読み込みに失敗したシーン JSON（知らせの表示用） */
+  private sceneError = false;
+  /** 円軌道の近似で始めたプリセット（太陽系の内側）を開いた（バッジ用） */
+  private circularApprox = false;
 
   private readonly trails = new Map<number, number[]>();
   private trailClock = 0;
@@ -134,11 +150,20 @@ class SandboxExperiment implements ExperimentModule {
     if (typeof preset?.exaggerate === 'boolean') this.exaggerate = preset.exaggerate;
     if (typeof preset?.plane === 'string' && (PLACE_PLANES as readonly string[]).includes(preset.plane))
       this.plane = preset.plane as PlacePlane;
-    this.loadPreset(ctx, id);
+    // 共有されたシーン（ADR 0017 §2.5）：読めればそれを、壊れていればプリセットを開く
+    const shared = typeof preset?.scene === 'string' ? decodeSceneCode(preset.scene) : null;
+    if (shared) this.loadDoc(ctx, shared, null);
+    else this.loadPreset(ctx, id);
   }
 
   private loadPreset(ctx: EngineContext, id: SandboxPresetId): void {
-    const doc = sandboxPresetScene(id);
+    this.loadDoc(ctx, sandboxPresetScene(id), id);
+  }
+
+  private loadDoc(ctx: EngineContext, doc: SceneDoc, id: SandboxPresetId | null): void {
+    this.drag = null;
+    this.sceneError = false;
+    this.circularApprox = id === 'inner-solar-system';
     this.preset = id;
     this.world.load(doc);
     this.selectedId = null;
@@ -178,6 +203,7 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   private target(): Float64Vec3 {
+    if (this.drag) return [...this.drag.target] as Float64Vec3;
     if (this.focusId !== null && this.world.indexOf(this.focusId) >= 0) return [...this.world.position(this.focusId)] as Float64Vec3;
     return [...this.center] as Float64Vec3;
   }
@@ -233,7 +259,7 @@ class SandboxExperiment implements ExperimentModule {
         if (typeof cls !== 'string' || !(BODY_CLASSES as readonly string[]).includes(cls)) return;
         const point = this.vecOf(rec, 'x', 'y', 'z');
         if (!point) return;
-        const normal = this.vecOf(rec, 'nx', 'ny', 'nz') ?? PLANE_NORMAL[this.plane];
+        const normal = this.vecOf(rec, 'nx', 'ny', 'nz') ?? this.planeNormal();
         const motion: PlaceMotion = rec.motion === 'rest' ? 'rest' : 'circular';
         this.place(defaultSpec(cls as BodyClass), point, normal, motion);
         return;
@@ -276,7 +302,7 @@ class SandboxExperiment implements ExperimentModule {
       case 'paste': {
         if (!this.clipboard) return;
         const point = rec ? this.vecOf(rec, 'x', 'y', 'z') : null;
-        if (point) this.place(this.clipboard, point, (rec && this.vecOf(rec, 'nx', 'ny', 'nz')) ?? PLANE_NORMAL[this.plane], 'circular');
+        if (point) this.place(this.clipboard, point, (rec && this.vecOf(rec, 'nx', 'ny', 'nz')) ?? this.planeNormal(), 'circular');
         else this.placeAuto(this.clipboard);
         return;
       }
@@ -295,7 +321,7 @@ class SandboxExperiment implements ExperimentModule {
       }
       case 'circular': {
         const id = idOf(v);
-        if (id !== null && this.world.setMotion(id, null, 'circular', undefined, undefined, PLANE_NORMAL[this.plane])) this.afterEdit();
+        if (id !== null && this.world.setMotion(id, null, 'circular', undefined, undefined, this.planeNormal())) this.afterEdit();
         return;
       }
       case 'onePN':
@@ -310,6 +336,13 @@ class SandboxExperiment implements ExperimentModule {
       case 'plane':
         if (typeof v === 'string' && (PLACE_PLANES as readonly string[]).includes(v)) this.plane = v as PlacePlane;
         return;
+      case 'loadScene': {
+        // ファイルから読み込んだシーン JSON（ADR 0017 §2.5）。形式が違えば今のシーンのまま知らせる
+        const doc = typeof v === 'string' ? parseSceneText(v) : null;
+        if (doc) this.loadDoc(ctx, doc, null);
+        else this.sceneError = true;
+        return;
+      }
       default:
         return;
     }
@@ -322,6 +355,19 @@ class SandboxExperiment implements ExperimentModule {
 
   private lastIssue: PlaceIssue | null = null;
 
+  /** 視線の向き（カメラから注視点へ、単位ベクトル） */
+  private viewDir(): Vec3 {
+    const t = this.target();
+    const d: Vec3 = [t[0] - this.camPos[0], t[1] - this.camPos[1], t[2] - this.camPos[2]];
+    const l = len(d);
+    return l > 0 ? [d[0] / l, d[1] / l, d[2] / l] : [0, 0, -1];
+  }
+
+  /** 置く面の法線（view は視線の向き、ADR 0017 §2.3） */
+  private planeNormal(): Vec3 {
+    return this.plane === 'view' ? this.viewDir() : [...PLANE_NORMAL[this.plane]];
+  }
+
   private place(spec: NewBodySpec, point: Vec3, normal: Vec3, motion: PlaceMotion): boolean {
     const r = this.world.add(spec, { point, normal }, motion);
     this.lastIssue = r.ok ? null : r.issue;
@@ -333,7 +379,7 @@ class SandboxExperiment implements ExperimentModule {
 
   /** 場所を指定しないで置く：注視点のまわり（置く面の中）の空いている所に、円軌道で */
   private placeAuto(spec: NewBodySpec): void {
-    const n = PLANE_NORMAL[this.plane];
+    const n = this.planeNormal();
     const a: Vec3 = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
     const u: Vec3 = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]];
     const ul = len(u);
@@ -384,13 +430,13 @@ class SandboxExperiment implements ExperimentModule {
     // 1 フレームの上限：力学的な時間の半分（数値積分の手間を抑える。適応刻みなので精度は変わらない）
     const maxDT = Number.isFinite(T) ? 0.5 * T : 100 * YEAR;
     const st = ctx.capture ? { ...this.time, paused: false } : this.time;
-    const blocked = this.world.contact !== null;
+    const blocked = this.world.contact !== null || this.drag !== null;
     const adv = advanceForFrame(st, {
       dtReal: dt,
       autoDT: autoRate * dt,
       refRate: 1,
       timeUnitSeconds: T0_SECONDS,
-      stepRequested: this.stepRequested && !ctx.capture,
+      stepRequested: this.stepRequested && !ctx.capture && !this.drag,
       maxDT,
     });
     this.stepRequested = false;
@@ -475,7 +521,10 @@ class SandboxExperiment implements ExperimentModule {
     }));
   }
 
+  /** 置く面・格子の中心：view では選んだ天体（なければ注視点）、ほかは注視点 */
   private gridCenter(): Float64Vec3 {
+    if (this.plane === 'view' && this.selectedId !== null && this.world.indexOf(this.selectedId) >= 0)
+      return [...this.world.position(this.selectedId)] as Float64Vec3;
     return this.target();
   }
 
@@ -504,7 +553,7 @@ class SandboxExperiment implements ExperimentModule {
       pixelAngle: this.pixelAngle(),
       exaggerate: this.exaggerate,
       selectedId: this.selectedId,
-      grid: { center: this.gridCenter(), normal: PLANE_NORMAL[this.plane], step: this.scale * 0.2 },
+      grid: { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
       band: 0,
       bandTheta: VISIBLE_BAND_THETA,
     });
@@ -524,11 +573,16 @@ class SandboxExperiment implements ExperimentModule {
 
   // ── 画面上の点の解釈（ADR 0014 §2.2）─────────────────────────
 
-  pick(ndcX: number, ndcY: number): PickInfo | null {
+  /** 画面の点（NDC）の向き（ワールド、単位ベクトル）。カメラは原点に置いて向きだけを持つ */
+  private rayDir(ndcX: number, ndcY: number): Vec3 {
     const cam = this.camera;
     cam.updateMatrixWorld(true);
     const d = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(cam).normalize();
-    const dir: Vec3 = [d.x, d.y, d.z];
+    return [d.x, d.y, d.z];
+  }
+
+  pick(ndcX: number, ndcY: number): PickInfo | null {
+    const dir = this.rayDir(ndcX, ndcY);
     const pa = this.pixelAngle();
     // 天体：見えている大きさ（最小 PICK_MIN_PX）の球と光線の交わり。いちばん手前
     let best: { id: number; t: number } | null = null;
@@ -543,7 +597,7 @@ class SandboxExperiment implements ExperimentModule {
       const miss2 = Math.max(0, dist * dist - along * along);
       if (miss2 <= rPick * rPick && (!best || along < best.t)) best = { id: b.spec.id, t: along };
     }
-    const normal = PLANE_NORMAL[this.plane];
+    const normal = this.planeNormal();
     const hit = best ? { kind: 'body', index: best.id } : null;
     // 置く面（注視点を通る）との交わり
     const c = this.gridCenter();
@@ -554,6 +608,53 @@ class SandboxExperiment implements ExperimentModule {
     if (t > 200 * this.scale) return { target: hit, point: null, normal: null, reasonKey: 'sandbox.pick.tooFar' };
     const point: [number, number, number] = [this.camPos[0] + t * dir[0], this.camPos[1] + t * dir[1], this.camPos[2] + t * dir[2]];
     return { target: hit, point, normal: [...normal] };
+  }
+
+  // ── ドラッグ（ADR 0017 §2.2）────────────────────────────────
+
+  dragStart(ndcX: number, ndcY: number): boolean {
+    const id = this.selectedId;
+    if (id === null || this.world.indexOf(id) < 0) return false;
+    const info = this.pick(ndcX, ndcY);
+    if (info?.target?.kind !== 'body' || info.target.index !== id) return false;
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const session = DragSession.begin({
+      body: [...this.world.position(id)] as Vec3,
+      origin: this.camPos,
+      dir: this.rayDir(ndcX, ndcY),
+      normal: this.planeNormal(),
+      viewDir: this.viewDir(),
+      viewUp: [up.x, up.y, up.z],
+      gridCenter: this.gridCenter(),
+    });
+    if (!session) return false;
+    this.drag = { session, id, key: `drag:${++this.dragSerial}`, timeMs: performance.now(), target: this.target() };
+    return true;
+  }
+
+  dragMove(ndcX: number, ndcY: number, mods: DragModifiers): void {
+    const d = this.drag;
+    if (!d || this.world.indexOf(d.id) < 0) return;
+    const snap = mods.ctrl ? this.scale * GRID_STEP_FRACTION * SNAP_FRACTION : 0;
+    const p = d.session.move(this.camPos, this.rayDir(ndcX, ndcY), { shift: mods.shift, snap });
+    if (!p) return;
+    const issue = this.world.move(d.id, p, d.key, d.timeMs);
+    this.lastIssue = issue;
+    if (!issue) this.afterEdit();
+  }
+
+  dragEnd(): void {
+    if (!this.drag) return;
+    this.drag = null;
+    this.lastIssue = null;
+    this.trails.clear();
+  }
+
+  /** 今の状態を時刻 0 のシーンにしたもの（共有・書き出し、ADR 0017 §2.5） */
+  private currentScene(): SceneDoc {
+    const doc = this.world.toScene();
+    doc.view = { focus: this.focusId, distance: this.scale };
+    return doc;
   }
 
   // ── テレメトリ ────────────────────────────────────────────
@@ -572,6 +673,7 @@ class SandboxExperiment implements ExperimentModule {
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
     if (has('white_dwarf') || has('neutron_star')) badges.push({ elementKey: 'badges.sbDisplayTemp', badge: 'ILLUSTRATIVE' });
     if (has('planet')) badges.push({ elementKey: 'badges.sbPlanetShading', badge: 'ILLUSTRATIVE' });
+    if (this.circularApprox) badges.push({ elementKey: 'badges.sbCircularOrbits', badge: 'APPROXIMATION' });
     if (this.exaggerate) badges.push({ elementKey: 'badges.sbMinSize', badge: 'ILLUSTRATIVE' });
     badges.push({ elementKey: 'badges.sbMarkers', badge: 'ILLUSTRATIVE' });
     this.badges = badges;
@@ -592,6 +694,9 @@ class SandboxExperiment implements ExperimentModule {
       compactness: this.compactness,
       simTimeS: w.time * T0_SECONDS,
       lastIssue: this.lastIssue ?? '',
+      dragging: this.drag !== null,
+      sceneError: this.sceneError,
+      sceneCode: encodeSceneCode(this.currentScene()),
     };
     const focus = this.focusId;
     bodies.forEach((b, i) => {

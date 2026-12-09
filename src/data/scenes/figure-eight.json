@@ -1,0 +1,64 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000.0,
+      "position": [
+        208.5821285,
+        0.0,
+        -52.27163559
+      ],
+      "velocity": [
+        0.03179245005,
+        0.0,
+        0.02948489323
+      ]
+    },
+    {
+      "id": 2,
+      "name": "",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000.0,
+      "position": [
+        -208.5821285,
+        0.0,
+        52.27163559
+      ],
+      "velocity": [
+        0.03179245005,
+        0.0,
+        0.02948489323
+      ]
+    },
+    {
+      "id": 3,
+      "name": "",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000.0,
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        -0.0635849001,
+        0.0,
+        -0.05896978646
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": null,
+    "distance": 688.1028981
+  }
+}

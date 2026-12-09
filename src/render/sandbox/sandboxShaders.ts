@@ -114,6 +114,21 @@ void main() {
 }
 `;
 
+/** ◆ のハンドル（選んだ天体をつかむ所、ADR 0017 §2.2）：縁取りと薄い塗り */
+export const handleFragment = /* glsl */ `
+${HEADER}
+uniform vec3 uColor;
+in vec2 vUv;
+void main() {
+  float d = abs(vUv.x) + abs(vUv.y);
+  if (d >= 1.0) discard;
+  float w = fwidth(d);
+  float edge = smoothstep(0.72 - w, 0.72, d) * (1.0 - smoothstep(1.0 - w, 1.0, d));
+  float a = max(edge, 0.18);
+  fragColor = sbOutput(uColor * a, a);
+}
+`;
+
 export const lineVertex = /* glsl */ `
 in float aFade;
 out float vFade;

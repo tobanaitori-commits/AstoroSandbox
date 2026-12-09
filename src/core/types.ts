@@ -95,6 +95,12 @@ export interface PickInfo {
   reasonKey?: string;
 }
 
+/** ドラッグ中の修飾キー（ADR 0017 §2.1） */
+export interface DragModifiers {
+  shift: boolean;
+  ctrl: boolean;
+}
+
 /** 共通の時間制御パネルに出す状態（ADR 0013 §1.1） */
 export interface TimeTelemetry {
   paused: boolean;
@@ -237,6 +243,13 @@ export interface ExperimentModule {
    * 未実装の実験では右クリック・クリックで何もしない
    */
   pick?(ndcX: number, ndcY: number): PickInfo | null;
+  /**
+   * 左ボタンを押したときに、実験が物をつかむか（ADR 0017 §2.1）。true ならその後の動きは視線の回転ではなく dragMove へ、
+   * 離したら dragEnd（クリックとしては扱わない）。撮影中は呼ばない。計算は実験の中（rAF 側）で行い、React を通らない
+   */
+  dragStart?(ndcX: number, ndcY: number, mods: DragModifiers): boolean;
+  dragMove?(ndcX: number, ndcY: number, mods: DragModifiers): void;
+  dragEnd?(): void;
   /** 品質プリセット・解像度の変更通知 */
   onResize?(ctx: EngineContext): void;
 

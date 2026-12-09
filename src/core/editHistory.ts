@@ -75,6 +75,16 @@ export class EditHistory<T> {
     return structuredClone(next);
   }
 
+  /** 次の undo で返る状態（取り出さない、複製しない。読むだけ） */
+  peekUndo(): Readonly<T> | null {
+    return this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1] : null;
+  }
+
+  /** 次の redo で返る状態（取り出さない、複製しない。読むだけ） */
+  peekRedo(): Readonly<T> | null {
+    return this.redoStack.length > 0 ? this.redoStack[this.redoStack.length - 1] : null;
+  }
+
   clear(): void {
     this.undoStack = [];
     this.redoStack = [];

@@ -1,7 +1,9 @@
+import { useRef, useState } from 'react';
 import type { EngineTelemetry, TelemetryValue } from '../core/types';
 import { PLACE_PLANES, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params';
 import type { TranslateFn } from '../i18n';
 import { BODY_RANGES, STAR_INITIAL_MASSES, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
+import { decodeSceneCode, sceneToText } from '../world/sceneCode';
 import { EARTH_MASS, EARTH_RADIUS } from '../world/units';
 import { ValueSlider } from './CometControls';
 import { formatNumber } from './format';
@@ -135,6 +137,82 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
   }
 }
 
+/** 名前の欄（ADR 0017 §2.4）。入力中はテレメトリ（10〜15 Hz）で上書きしないよう手元に持つ。天体を選び直すと key で作り直す */
+function NameField({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; send: SendFn }) {
+  const [value, setValue] = useState(row.spec.name);
+  return (
+    <label className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
+      {t('sandbox.name')}
+      <input
+        type="text"
+        maxLength={40}
+        value={value}
+        placeholder={t('sandbox.namePlaceholder')}
+        onChange={(e) => {
+          setValue(e.target.value);
+          send('update', { id: row.id, name: e.target.value });
+        }}
+        className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-xs text-slate-100 placeholder:text-slate-600"
+      />
+    </label>
+  );
+}
+
+/** 読み込むファイルの大きさの上限 [byte]（天体 32 個のシーン JSON は数十 KB） */
+const SCENE_FILE_MAX_BYTES = 1_000_000;
+
+/** シーン JSON の書き出し・読み込み（ADR 0017 §2.5）。ファイルはブラウザの中だけで扱い、外へ送らない */
+function SceneFile({ code, error, t, send }: { code: string; error: boolean; t: TranslateFn; send: SendFn }) {
+  const input = useRef<HTMLInputElement>(null);
+  const exportJson = () => {
+    const doc = decodeSceneCode(code);
+    if (!doc) return;
+    const url = URL.createObjectURL(new Blob([sceneToText(doc)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'astrosandbox-scene.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <>
+      <div className="flex flex-wrap gap-1">
+        <ToggleButton active={false} onClick={exportJson}>
+          {t('sandbox.exportJson')}
+        </ToggleButton>
+        <ToggleButton active={false} onClick={() => input.current?.click()}>
+          {t('sandbox.importJson')}
+        </ToggleButton>
+        <input
+          ref={input}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            if (f.size > SCENE_FILE_MAX_BYTES) {
+              send('loadScene', '');
+              return;
+            }
+            f.text().then(
+              (text) => send('loadScene', text),
+              () => send('loadScene', ''),
+            );
+          }}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="mt-1 text-[11px] leading-snug text-amber-300">
+          {t('sandbox.sceneError')}
+        </p>
+      )}
+      <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('sandbox.sceneNote')}</p>
+    </>
+  );
+}
+
 function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]; t: TranslateFn }) {
   const ref = rows.find((r) => r.id === row.refId);
   const line = (label: string, value: string) => (
@@ -213,6 +291,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           <h3 className="text-xs font-semibold text-slate-100">
             {CLASS_ICON[row.spec.class]} {bodyLabel(row.spec, t)}
           </h3>
+          <NameField key={row.id} row={row} t={t} send={send} />
           <BodyEditor row={row} t={t} send={send} />
           <Derived row={row} rows={rows} t={t} />
           <div className="mt-2 flex flex-wrap gap-1">
@@ -231,6 +310,9 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </div>
         </div>
       )}
+
+      <SubHeading>{t('sandbox.scene')}</SubHeading>
+      <SceneFile code={typeof s.sceneCode === 'string' ? s.sceneCode : ''} error={s.sceneError === true} t={t} send={send} />
 
       <SubHeading>{t('sandbox.gravity')}</SubHeading>
       <ToggleButton active={s.onePN !== false} onClick={() => send('onePN', s.onePN === false)}>
@@ -316,6 +398,11 @@ export function SandboxBanners({ tel, t }: { tel: EngineTelemetry; t: TranslateF
           className="pointer-events-none rounded border border-amber-400/70 bg-amber-950/80 px-3 py-1.5 text-xs text-amber-100"
         >
           {t('sandbox.contactBanner', { a: name(num(s.contactA)), b: name(num(s.contactB)) })}
+        </div>
+      )}
+      {s.dragging === true && (
+        <div className="pointer-events-none rounded border border-cyan-400/60 bg-cyan-950/70 px-3 py-1 text-[11px] text-cyan-100">
+          {t(s.lastIssue === 'insideBody' ? 'sandbox.dragBlocked' : 'sandbox.dragging')}
         </div>
       )}
       {s.strongField === true && s.contact !== true && (

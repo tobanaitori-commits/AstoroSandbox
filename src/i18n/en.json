@@ -9,7 +9,7 @@
     "controlsHintSurface": "Drag: look around / Wheel: field of view / H: toggle HUD",
     "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover.",
     "controlsHintClocks": "Drag: look around / Wheel: field of view / Right-click: place & actions / Click: select / Space: pause / Ctrl+Z: undo / H: HUD",
-    "controlsHintSandbox": "Drag: orbit / Wheel: zoom / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
+    "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
   },
   "hud": {
     "telemetry": "Telemetry",
@@ -1119,7 +1119,8 @@
     "sbDisplayTemp": "White dwarf / neutron star colour temperatures are fixed values (no cooling computed)",
     "sbPlanetShading": "Planet colours and brightness (light compressed by square root)",
     "sbMinSize": "\"Easy to see\": small bodies are drawn at least 4 px",
-    "sbMarkers": "Selection / clock / BH rings, trails and the placement grid are markers"
+    "sbMarkers": "Selection / clock / BH rings, trails and the placement grid are markers",
+    "sbCircularOrbits": "Planet orbits: start as coplanar circles (approximation)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1573,13 +1574,13 @@
     "cameraClock": "Camera: distant observer at rest in the inertial frame (coordinate time t)",
     "bodies": "Bodies",
     "emptyHint": "Nothing here yet. Right-click empty space and choose “Place here”, or use “Add ▾” above.",
-    "addHint": "Right-click: place & actions / Click: select / F: follow / Delete: remove",
+    "addHint": "Right-click: place & actions / Click: select / Drag the selected body (◆): move it (Shift: one axis, Ctrl: snap to grid) / F: follow / Delete: remove",
     "following": "following",
     "gravity": "Gravity",
     "onePN": "1PN (first general-relativistic correction)",
     "onePNNote": "Off = Newtonian gravity only. Undo reverts the switch.",
     "placing": "Placement plane",
-    "planeNote": "The plane used for right-click placement and orbit orientation. It passes through the view centre.",
+    "planeNote": "The plane for right-click placement, orbit orientation and dragging. Coordinate planes pass through the view centre; 'perpendicular to view' passes through the selected body.",
     "display": "Display",
     "exaggerate": "Easy to see (minimum size)",
     "exaggerateNote": "Off = true size (distant bodies may vanish below a pixel).",
@@ -1596,7 +1597,8 @@
     "planes": {
       "xz": "xz plane (y up)",
       "xy": "xy plane",
-      "yz": "yz plane"
+      "yz": "yz plane",
+      "view": "Perpendicular to view (through the selection)"
     },
     "presets": {
       "sun-earth": {
@@ -1614,6 +1616,18 @@
       "empty": {
         "title": "Empty",
         "desc": "Empty space. Right-click to place any body."
+      },
+      "inner-solar-system": {
+        "title": "Inner Solar System (Mercury to Jupiter)",
+        "desc": "Sun, Mercury, Venus, Earth, Mars and Jupiter. Orbits are approximated as coplanar circles (the real ones are slightly elliptical and inclined). Jupiter's pull slowly perturbs the inner planets."
+      },
+      "figure-eight": {
+        "title": "Three-body figure-eight (from nbody-lab)",
+        "desc": "Three equal-mass stars chase each other along one figure-eight path (Chenciner & Montgomery 2000). One lap takes about a year. Nudge one to watch it fall apart."
+      },
+      "pythagorean": {
+        "title": "Pythagorean three-body (from nbody-lab)",
+        "desc": "BHs of 3, 4 and 5 M☉ are released from rest at the corners of a 3-4-5 right triangle (Burrau 1913). They approach and recede repeatedly until one is ejected."
       }
     },
     "params": {
@@ -1687,6 +1701,15 @@
       "issue": {
         "tooMany": "No more room (32 max)"
       }
-    }
+    },
+    "name": "Name",
+    "namePlaceholder": "(empty: kind and number)",
+    "scene": "Scene",
+    "exportJson": "Export JSON",
+    "importJson": "Import JSON",
+    "sceneNote": "Exports the current positions and velocities (a scene that restarts at time 0). Files are read and written only inside this browser and never sent anywhere. The Share link contains the same scene.",
+    "sceneError": "Could not load the file (not an AstroSandbox scene JSON).",
+    "dragBlocked": "A body cannot be moved inside another body.",
+    "dragging": "Moving (time is paused until you release)"
   }
 }
