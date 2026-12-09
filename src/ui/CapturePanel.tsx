@@ -121,6 +121,9 @@ function viewLabelKey(view: CameraKeyframe['view'], experimentId: string | null)
   if (view === 'binary_bh' || view === 'precession' || view === 'tde' || view === 'three_body') {
     return `nbodyLab.views.${view}`;
   }
+  if (view === 'sn1987a' || view === 'type_ia' || view === 'light_echo') {
+    return `supernovaLab.views.${view}`;
+  }
   if (view === 'zamo' || view === 'prograde') return `kerrBh.observers.${view}`;
   if (view === 'neutron_star' || view === 'white_dwarf' || view === 'brown_dwarf' || view === 'gas_giant') {
     return `compactObjects.bodies.${view}`;

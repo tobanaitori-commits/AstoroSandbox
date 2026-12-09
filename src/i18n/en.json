@@ -404,6 +404,98 @@
     "system": "Initial setup",
     "systemNote": "The Pythagorean problem has repeated close encounters, where a fixed step picks up large errors."
   },
+  "supernovaLab": {
+    "presets": {
+      "sn1987aNeutrino": "SN 1987A: neutrinos arrive first",
+      "typeIaDetonation": "Type Ia: a white dwarf is blown apart",
+      "lightEchoRetarded": "Light echo: faster than light, apparently"
+    },
+    "presetDesc": {
+      "sn1987aNeutrino": "The supernova seen in the Large Magellanic Cloud in 1987. Eleven neutrinos arrive first, the star brightens a few hours later, and months later the rings light up from the near side to the far side.",
+      "typeIaDetonation": "A white dwarf gains gas from its companion. Near 1.38 M☉ runaway nuclear burning destroys the whole star and nothing is left at the centre.",
+      "lightEchoRetarded": "The flash lights up sheets of dust in turn. The echo ring appears to expand faster than light."
+    },
+    "scene": "Scene",
+    "views": {
+      "sn1987a": "SN 1987A",
+      "type_ia": "Type Ia",
+      "light_echo": "Light-echo lab"
+    },
+    "viewDesc": {
+      "sn1987a": "A blue supergiant collapses. Sizes are exaggerated; the unit of length is the radius of the equatorial ring (0.65 ly). Drag to orbit, wheel to zoom.",
+      "type_ia": "A binary of a white dwarf and a red giant. The surviving companion is swept by the blast.",
+      "light_echo": "A star at the centre, with three dust sheets between it and the observer. Rings mark where bodies are now; bright points show where they appear to be."
+    },
+    "observers": {
+      "sn1987a": "Lighting follows the arrival times at Earth",
+      "type_ia": "Looking at the binary from outside",
+      "light_echo": "Brightness follows what a distant observer records"
+    },
+    "phases": {
+      "progenitor": "Before collapse (blue supergiant)",
+      "neutrino": "Neutrino burst",
+      "shock": "Shock crossing the star (no change outside)",
+      "breakout": "Shock breakout",
+      "expansion": "Expansion",
+      "ring": "Rings lighting up",
+      "tail": "Radioactive tail",
+      "accretion": "Accretion",
+      "detonation": "Thermonuclear runaway",
+      "debris": "Debris expanding",
+      "heating": "Radioactive heating",
+      "peak": "Around maximum light",
+      "decline": "Decline",
+      "waiting": "Before the flash arrives",
+      "firstEcho": "First echoes",
+      "spreading": "Echoes spreading"
+    },
+    "stages": {
+      "progenitor": "Progenitor",
+      "neutrino": "Neutrinos",
+      "breakout": "Breakout",
+      "ring": "Rings",
+      "tail": "Light-curve tail",
+      "accretion": "Accretion",
+      "detonation": "Detonation",
+      "peak": "Maximum",
+      "decline": "Decline",
+      "waiting": "Before flash",
+      "firstEcho": "Flash",
+      "spreading": "After 1 year"
+    },
+    "scales": {
+      "realtime": "1× (real time)",
+      "halfHour": "30 min/s",
+      "day": "1 day/s",
+      "tenDays": "10 days/s",
+      "twoMonths": "60 days/s"
+    },
+    "duration": {
+      "seconds": "{value} s",
+      "hours": "{value} h",
+      "days": "{value} d"
+    },
+    "decay": {
+      "none": "No explosion yet",
+      "ni": "⁵⁶Ni → ⁵⁶Co dominates",
+      "co": "⁵⁶Co → ⁵⁶Fe dominates",
+      "coTail": "⁵⁶Co tail (mean life 111.4 d)"
+    },
+    "ringRange": "{min} to {max} days",
+    "playback": "Playback",
+    "replay": "Replay",
+    "autoTimeScale": "Automatic time scale",
+    "jump": "Jump to stage",
+    "manualScale": "Manual speed (time per screen second)",
+    "timeNote": "The automatic scale plays the 13-second neutrino burst in real time, then switches to hours, days and months.",
+    "neutrinoChart": "Neutrino events recorded by Kamiokande II",
+    "neutrinoChartCaption": "Kamiokande II, 11 events. Left to right: 0 to 12.4 s. Height: energy.",
+    "sheetDistance": "Distance to the first dust sheet",
+    "lightYearValue": "{value} ly",
+    "sheetNote": "The sheets are at 1, 2 and 3.2 times this distance. The echo radius on the first sheet is ρ = √(2ctd + (ct)²).",
+    "earthView": "View from Earth",
+    "earthViewNote": "The order of lighting is what an observer at Earth records. Other viewpoints show it mapped into 3D."
+  },
   "capture": {
     "title":"Capture mode (MP4 export)",
     "expand": "Open",
@@ -507,7 +599,13 @@
       "tdeMass": "M_BH = {value} M☉",
       "tdeRatio": "r_t / r_+ = {value}",
       "tbEnergy": "|ΔE/E₀| = {value}",
-      "tbIntegrator": "integrator: {value}"
+      "tbIntegrator": "integrator: {value}",
+      "snTime": "t = {value}",
+      "snNeutrinos": "neutrinos detected = {value}",
+      "snLuminosity": "L = {value} W",
+      "iaMass": "M_WD = {value} M☉",
+      "echoRadius": "ρ = {value} ly",
+      "echoSpeed": "apparent speed = {value} c"
     }
   },
   "modes": {
@@ -683,7 +781,28 @@
     "tdeAppearance": "Exaggerated debris spread, star and horizon sizes and time; colours and glow",
     "tdeJet": "Relativistic jet (shape and brightness are artistic; launching is not computed)",
     "nbIntegrators": "4th-order symplectic (Yoshida) and adaptive Runge–Kutta (Dormand–Prince) methods",
-    "nbThreeBodyScale": "The three bodies drawn as small black holes of exaggerated size"
+    "nbThreeBodyScale": "The three bodies drawn as small black holes of exaggerated size",
+    "snProgenitor": "Progenitor Sanduleak −69° 202 (blue supergiant, ~18 M☉, 45 R☉) at 51.4 kpc",
+    "snNeutrinos": "Neutrinos: 11 events in Kamiokande II (arrival times, energies), 8 in IMB, 5 in Baksan",
+    "snOpticalRise": "Optical brightening recorded about 3 hours after the neutrinos",
+    "snRings": "Triple ring system (equatorial ring radius ~0.65 ly, inclination ~43°)",
+    "snRadioactive": "Radioactive heating ⁵⁶Ni → ⁵⁶Co → ⁵⁶Fe",
+    "snRingDelay": "Light-travel delay of the rings Δt = (r/c)(1 − cos θ)",
+    "snBreakoutTime": "Shock breakout set at 2.5 h (observations allow about 2–3 h)",
+    "snLightCurve": "Light curve: rounded representative points, then radioactive heating",
+    "snRingModel": "Rings glow at once when the flash arrives; outer-ring geometry is simplified",
+    "snEjectaAppearance": "Size, clumps and colours of the star, ejecta and shock",
+    "snNeutrinoShell": "Neutrino shells (neutrinos are invisible; size and speed are for display)",
+    "snRemnant": "Central point marking the remnant",
+    "iaChandrasekhar": "Ignition near the Chandrasekhar limit (1.38 / 1.44 M☉); no remnant is left",
+    "iaLightCurve": "Type Ia light curve (maximum equals radioactive heating, then γ-ray leakage)",
+    "iaAccretion": "Accretion stream and disk, with millions of years compressed to seconds",
+    "iaAppearance": "Sizes, colours, expansion law and the stripping of the companion",
+    "echoParaboloid": "Equal-delay paraboloid and apparent superluminal expansion ρ = √(2ctd + (ct)²)",
+    "echoDust": "Thin dust sheets with single scattering",
+    "echoAppearance": "Dust texture, brightness and width of the flash",
+    "echoBodies": "Bodies orbiting the star (shown at retarded times; sizes and orbits are for display)",
+    "snTimeCompression": "Apparent time compression (playback speed changes with the stage)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -872,7 +991,29 @@
     "tbAngularError": "Relative angular-momentum error",
     "tbStep": "Latest time step",
     "tbMinSeparation": "Closest separation so far",
-    "tbTime": "Simulation time"
+    "tbTime": "Simulation time",
+    "snElapsed": "Elapsed time",
+    "snPhase": "Stage",
+    "snTimeScale": "Time per screen second",
+    "snNeutrinoCount": "Neutrinos detected (Kamiokande II)",
+    "snNeutrinoMeV": "Latest event energy [MeV]",
+    "snOtherDetectors": "Counts at other detectors",
+    "snLuminosityW": "Luminosity [W]",
+    "snDecayStage": "Radioactive decay",
+    "snHeatingW": "Radioactive heating [W]",
+    "snRingDelayRange": "Ring light-up delay",
+    "snRingLitPercent": "Equatorial ring lit [%]",
+    "snDistanceLy": "Distance [ly]",
+    "iaWdMassSolar": "White dwarf mass [M☉]",
+    "iaIgnitionMassSolar": "Ignition mass [M☉]",
+    "iaRemnantMassSolar": "Remnant mass at centre [M☉]",
+    "iaNiMassSolar": "⁵⁶Ni produced [M☉]",
+    "iaEnergyJ": "Explosion energy [J]",
+    "echoSheetLy": "Distance to first dust sheet d [ly]",
+    "echoRadiusLy": "Echo radius ρ [ly]",
+    "echoSpeedC": "Apparent expansion speed [c]",
+    "echoYears": "Time since the flash arrived [yr]",
+    "echoBodiesLit": "Bodies seen lit"
   },
   "experiments": {
     "phase0Spike": {
@@ -903,7 +1044,12 @@
       "title": "Phase 3: N-body, post-Newtonian & TDE (3B)",
       "units": "Binary: G = c = M = 1 / Precession: G = M = a = 1 / Three-body: G = 1 / TDE: display r_t = 1 (physics in SI)"
     },
+    "supernovaLab": {
+      "title": "Phase 4: Supernovae & light echoes (4A)",
+      "units": "Time in s and days / luminosity W / mass M☉ / distance ly (c = 1 ly per year)"
+    },
     "selector": {
+      "supernovaLab": "Phase 4: Supernovae & light echoes (4A)",
       "nbodyLab": "Phase 3: N-body, post-Newtonian & TDE (3B)",
       "cometShowcase": "Phase 3: Earth, comet & impacts (3A)",
       "compactObjects": "Phase 2: Compact objects & gas giant",

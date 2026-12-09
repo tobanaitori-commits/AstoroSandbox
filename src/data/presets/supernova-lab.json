@@ -1,0 +1,51 @@
+{
+  "experiment": "supernova-lab",
+  "defaultPreset": "sn1987a-neutrino",
+  "presets": [
+    {
+      "id": "sn1987a-neutrino",
+      "titleKey": "supernovaLab.presets.sn1987aNeutrino",
+      "descKey": "supernovaLab.presetDesc.sn1987aNeutrino",
+      "params": {
+        "view": "sn1987a",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "autoTimeScale": true,
+        "sheetDistanceLy": 1.5,
+        "cameraDistance": 10,
+        "elevationDeg": 0,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "type-ia-detonation",
+      "titleKey": "supernovaLab.presets.typeIaDetonation",
+      "descKey": "supernovaLab.presetDesc.typeIaDetonation",
+      "params": {
+        "view": "type_ia",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "autoTimeScale": true,
+        "sheetDistanceLy": 1.5,
+        "cameraDistance": 15,
+        "elevationDeg": 32,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "light-echo-retarded",
+      "titleKey": "supernovaLab.presets.lightEchoRetarded",
+      "descKey": "supernovaLab.presetDesc.lightEchoRetarded",
+      "params": {
+        "view": "light_echo",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "autoTimeScale": true,
+        "sheetDistanceLy": 1.5,
+        "cameraDistance": 30,
+        "elevationDeg": 18,
+        "yawDeg": 35
+      }
+    }
+  ]
+}

@@ -404,6 +404,98 @@
     "system": "初期配置",
     "systemNote": "ピタゴラス問題では何度も近接遭遇が起きます。固定刻みでは、その瞬間に誤差が大きくなります。"
   },
+  "supernovaLab": {
+    "presets": {
+      "sn1987aNeutrino": "SN 1987A：ニュートリノが先に届く",
+      "typeIaDetonation": "Ia 型：白色矮星がまるごと吹き飛ぶ",
+      "lightEchoRetarded": "光エコー：見かけは光より速い"
+    },
+    "presetDesc": {
+      "sn1987aNeutrino": "1987 年に大マゼラン雲で観測された超新星です。まず 11 個のニュートリノが届き、数時間後に星が明るくなり、数か月後にリングが手前から奥へ順に光ります。",
+      "typeIaDetonation": "白色矮星が伴星からガスを受け取ります。1.38 M☉ 付近で核融合が暴走して星全体が壊れ、中心には何も残りません。",
+      "lightEchoRetarded": "閃光がダストの層を順に照らします。光の輪は、見かけ上は光より速く広がります。"
+    },
+    "scene": "シーン",
+    "views": {
+      "sn1987a": "SN 1987A",
+      "type_ia": "Ia 型",
+      "light_echo": "光エコー実験室"
+    },
+    "viewDesc": {
+      "sn1987a": "青色超巨星がつぶれます。大きさは誇張しています。長さの単位は赤道リングの半径（0.65 光年）です。ドラッグで周回、ホイールで距離を変えます。",
+      "type_ia": "白色矮星と赤色巨星の連星です。生き残った伴星は爆風にさらされます。",
+      "light_echo": "中心の星と観測者の間に、3 枚のダスト層があります。輪は天体の「いまの位置」、明るい点は「見えている位置」です。"
+    },
+    "observers": {
+      "sn1987a": "光り方は地球に届く時刻の順",
+      "type_ia": "連星を外から見る",
+      "light_echo": "明るさは遠くの観測者が記録する順"
+    },
+    "phases": {
+      "progenitor": "崩壊の前（青色超巨星）",
+      "neutrino": "ニュートリノ・バースト",
+      "shock": "衝撃波が星の中を進む（外見は変化なし）",
+      "breakout": "衝撃波が表面に出る",
+      "expansion": "膨張",
+      "ring": "リングの点灯",
+      "tail": "放射性崩壊の尾",
+      "accretion": "ガスの降着",
+      "detonation": "熱核暴走",
+      "debris": "破片の膨張",
+      "heating": "放射性崩壊で加熱",
+      "peak": "極大光度の前後",
+      "decline": "減光",
+      "waiting": "閃光が届く前",
+      "firstEcho": "最初の光エコー",
+      "spreading": "光エコーの広がり"
+    },
+    "stages": {
+      "progenitor": "親星",
+      "neutrino": "ニュートリノ",
+      "breakout": "表面突破",
+      "ring": "リング",
+      "tail": "減光の尾",
+      "accretion": "降着",
+      "detonation": "爆発",
+      "peak": "極大",
+      "decline": "減光",
+      "waiting": "閃光の前",
+      "firstEcho": "閃光",
+      "spreading": "1 年後"
+    },
+    "scales": {
+      "realtime": "1×（実時間）",
+      "halfHour": "30 分/秒",
+      "day": "1 日/秒",
+      "tenDays": "10 日/秒",
+      "twoMonths": "60 日/秒"
+    },
+    "duration": {
+      "seconds": "{value} 秒",
+      "hours": "{value} 時間",
+      "days": "{value} 日"
+    },
+    "decay": {
+      "none": "爆発の前",
+      "ni": "⁵⁶Ni → ⁵⁶Co が主役",
+      "co": "⁵⁶Co → ⁵⁶Fe が主役",
+      "coTail": "⁵⁶Co の尾（平均寿命 111.4 日）"
+    },
+    "ringRange": "{min}〜{max} 日",
+    "playback": "再生",
+    "replay": "最初から",
+    "autoTimeScale": "時間倍率の自動切替",
+    "jump": "段階へ移動",
+    "manualScale": "手動の速さ（画面 1 秒あたり）",
+    "timeNote": "自動では、13 秒間のニュートリノ・バーストを実時間で再生し、その後は時間・日・月の単位に切り替えます。",
+    "neutrinoChart": "カミオカンデ II が記録したニュートリノ事象",
+    "neutrinoChartCaption": "カミオカンデ II の 11 事象。横：0〜12.4 秒、高さ：エネルギー。",
+    "sheetDistance": "最初のダスト層までの距離",
+    "lightYearValue": "{value} 光年",
+    "sheetNote": "ダスト層はこの距離の 1 倍・2 倍・3.2 倍に置きます。最初の層の光の輪の半径は ρ = √(2ctd + (ct)²) です。",
+    "earthView": "地球から見る",
+    "earthViewNote": "光る順番は地球の観測者が記録するものです。他の方向からは、それを立体に置いた様子を見ています。"
+  },
   "capture": {
     "title":"撮影モード（MP4 書き出し）",
     "expand": "開く",
@@ -507,7 +599,13 @@
       "tdeMass": "M_BH = {value} M☉",
       "tdeRatio": "r_t / r_+ = {value}",
       "tbEnergy": "|ΔE/E₀| = {value}",
-      "tbIntegrator": "積分器：{value}"
+      "tbIntegrator": "積分器：{value}",
+      "snTime": "t = {value}",
+      "snNeutrinos": "ニュートリノ検出 = {value}",
+      "snLuminosity": "L = {value} W",
+      "iaMass": "M_WD = {value} M☉",
+      "echoRadius": "ρ = {value} 光年",
+      "echoSpeed": "見かけの速さ = {value} c"
     }
   },
   "modes": {
@@ -683,7 +781,28 @@
     "tdeAppearance": "破片の広がり・星と地平面の大きさ・時間の誇張、色と光り方",
     "tdeJet": "相対論的ジェット（形と明るさは演出。生成は計算しない）",
     "nbIntegrators": "4 次シンプレクティック法（吉田）と適応 Runge–Kutta 法（Dormand–Prince）",
-    "nbThreeBodyScale": "3 体を誇張した大きさの小さな BH として表示"
+    "nbThreeBodyScale": "3 体を誇張した大きさの小さな BH として表示",
+    "snProgenitor": "親星 Sanduleak −69° 202（青色超巨星、約 18 M☉・45 R☉）、距離 51.4 kpc",
+    "snNeutrinos": "ニュートリノ：カミオカンデ II の 11 事象（到達時刻・エネルギー）、IMB 8 事象、Baksan 5 事象",
+    "snOpticalRise": "可視光の増光はニュートリノの約 3 時間後に記録された",
+    "snRings": "3 重の星周リング（赤道リングの半径 約 0.65 光年・傾斜 約 43°）",
+    "snRadioactive": "放射性崩壊による加熱 ⁵⁶Ni → ⁵⁶Co → ⁵⁶Fe",
+    "snRingDelay": "リングの点灯の遅れ Δt = (r/c)(1 − cos θ)",
+    "snBreakoutTime": "衝撃波が表面に出る時刻は 2.5 時間と仮定（観測上は約 2〜3 時間）",
+    "snLightCurve": "光度曲線：丸めた代表点と、その後の放射性加熱",
+    "snRingModel": "閃光が届くとリングはすぐ光ると仮定。外側のリングの形は簡略化",
+    "snEjectaAppearance": "星・放出物・衝撃波の大きさ、塊の模様、色",
+    "snNeutrinoShell": "ニュートリノの球殻（本来は見えない。大きさと速さは表示用）",
+    "snRemnant": "中心の残骸を示す点",
+    "iaChandrasekhar": "チャンドラセカール限界の近くで発火（1.38 / 1.44 M☉）。残骸は残らない",
+    "iaLightCurve": "Ia 型の光度曲線（極大は放射性加熱と等しく、その後はガンマ線が漏れる）",
+    "iaAccretion": "降着の流れと円盤（百万年以上を数秒に圧縮）",
+    "iaAppearance": "大きさ・色・膨張の仕方、伴星のガスがはぎ取られる様子",
+    "echoParaboloid": "等しい遅れの放物面と見かけの超光速 ρ = √(2ctd + (ct)²)",
+    "echoDust": "薄いダスト層の単散乱",
+    "echoAppearance": "ダストの模様、明るさ、閃光の幅",
+    "echoBodies": "周回する小天体（遅延時刻の位置に表示。大きさと軌道は表示用）",
+    "snTimeCompression": "見かけの時間圧縮（段階ごとに再生速度が変わる）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -872,7 +991,29 @@
     "tbAngularError": "角運動量の相対誤差",
     "tbStep": "直近の時間刻み",
     "tbMinSeparation": "最小の天体間距離",
-    "tbTime": "シミュレーション時間"
+    "tbTime": "シミュレーション時間",
+    "snElapsed": "経過時間",
+    "snPhase": "段階",
+    "snTimeScale": "時間の倍率（画面 1 秒あたり）",
+    "snNeutrinoCount": "ニュートリノ検出数（カミオカンデ II）",
+    "snNeutrinoMeV": "直近の事象のエネルギー [MeV]",
+    "snOtherDetectors": "他の検出器の事象数",
+    "snLuminosityW": "光度 [W]",
+    "snDecayStage": "放射性崩壊",
+    "snHeatingW": "放射性加熱 [W]",
+    "snRingDelayRange": "リング点灯の遅れ",
+    "snRingLitPercent": "赤道リングの点灯割合 [%]",
+    "snDistanceLy": "距離 [光年]",
+    "iaWdMassSolar": "白色矮星の質量 [M☉]",
+    "iaIgnitionMassSolar": "発火質量 [M☉]",
+    "iaRemnantMassSolar": "中心に残る残骸の質量 [M☉]",
+    "iaNiMassSolar": "生成される ⁵⁶Ni [M☉]",
+    "iaEnergyJ": "爆発エネルギー [J]",
+    "echoSheetLy": "最初のダスト層までの距離 d [光年]",
+    "echoRadiusLy": "光エコーの半径 ρ [光年]",
+    "echoSpeedC": "見かけの膨張速度 [c]",
+    "echoYears": "閃光の到達からの時間 [年]",
+    "echoBodiesLit": "光って見える小天体"
   },
   "experiments": {
     "phase0Spike": {
@@ -903,7 +1044,12 @@
       "title": "Phase 3：N 体・ポストニュートン・TDE（3B）",
       "units": "連星：G = c = M = 1 ／ 近点移動：G = M = a = 1 ／ 3 体：G = 1 ／ TDE：表示は r_t = 1（物理量は SI）"
     },
+    "supernovaLab": {
+      "title": "Phase 4：超新星・光エコー（4A）",
+      "units": "時間は秒・日 ／ 光度 W ／ 質量 M☉ ／ 距離 光年（c = 1 光年/年）"
+    },
     "selector": {
+      "supernovaLab": "Phase 4：超新星・光エコー（4A）",
       "nbodyLab": "Phase 3：N 体・ポストニュートン・TDE（3B）",
       "cometShowcase": "Phase 3：彗星・地球・衝突（3A）",
       "compactObjects": "Phase 2：コンパクト天体とガス惑星",

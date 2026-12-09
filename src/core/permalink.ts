@@ -4,7 +4,8 @@
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
  * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'nbody-lab' |
- *           'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ *           'supernova-lab' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - supernova-lab：preset / view（sn1987a | type_ia | light_echo）/ sheet（ダスト層の距離 [ly]）/ auto / band / tm。
  * - nbody-lab：preset / view（binary_bh | precession | tde | three_body）/ integ（yoshida4 | dopri45）/
  *           sys（figure8 | pythagorean）/ cv（c/v）/ q（質量比）/ mbh（BH 質量 [M☉]）/ pen（貫通度 β）/ pn / jet / band / tm。
  *           チャープ音の ON/OFF は共有しない（開いた直後は常に OFF）。
@@ -106,6 +107,16 @@ import {
   type NbodySystemId,
   type NbodyViewId,
 } from '../experiments/nbody-lab/params';
+import {
+  DEFAULT_SUPERNOVA_PRESET_ID,
+  SHEET_DISTANCE_RANGE,
+  SUPERNOVA_PRESET_IDS,
+  SUPERNOVA_VIEWS,
+  supernovaPresetById,
+  supernovaPresetToConfig,
+  type SupernovaPresetId,
+  type SupernovaViewId,
+} from '../experiments/supernova-lab/params';
 import { clampSpin } from '../physics/kerr';
 import { INTEGRATOR_KINDS, type IntegratorKind } from '../physics/nbodyIntegrators';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
@@ -118,6 +129,7 @@ export type PermalinkExperiment =
   | 'compact-objects'
   | 'comet-showcase'
   | 'nbody-lab'
+  | 'supernova-lab'
   | 'phase0-spike';
 export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'bh-showcase',
@@ -126,12 +138,15 @@ export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'compact-objects',
   'comet-showcase',
   'nbody-lab',
+  'supernova-lab',
   'phase0-spike',
 ];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId;
+  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId | SupernovaPresetId;
+  /** supernova-lab の最初のダスト層の距離 [ly]（autoTimeScale は comet-showcase と共用） */
+  sheetDistanceLy?: number;
   /** nbody-lab（jet は kerr-bh と共用） */
   integrator?: IntegratorKind;
   system?: NbodySystemId;
@@ -166,7 +181,7 @@ export interface PermalinkState {
   /** kerr-bh の順行軌道半径 [r_g] */
   r?: number;
   jet?: boolean;
-  view?: ViewMode | SunViewMode | CompactBodyId | CometViewId | NbodyViewId;
+  view?: ViewMode | SunViewMode | CompactBodyId | CometViewId | NbodyViewId | SupernovaViewId;
   mass?: MassPreset;
   band?: ObservationBand;
   tm?: ToneMappingMode;
@@ -495,6 +510,48 @@ function nbodyConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── supernova-lab ─────────────────────────────
+
+/** 値の集まり（クエリ or telemetry().state）から supernova-lab の状態を検証して取り出す */
+function supernovaState(get: (key: string) => unknown, fromQuery: boolean): PermalinkState {
+  const out: PermalinkState = { exp: 'supernova-lab' };
+  const preset = oneOf(SUPERNOVA_PRESET_IDS, get('preset'));
+  const view = oneOf(SUPERNOVA_VIEWS, get('view'));
+  const band = oneOf(BANDS, get('band'));
+  const tm = oneOf(TONE_MAPS, get(fromQuery ? 'tm' : 'toneMapping'));
+  if (preset) out.preset = preset;
+  if (view) out.view = view;
+  const raw = get(fromQuery ? 'sheet' : 'sheetDistanceLy');
+  if (raw !== null && raw !== undefined && String(raw).trim() !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n)) out.sheetDistanceLy = roundRadius(clampTo(SHEET_DISTANCE_RANGE, n));
+  }
+  const rawAuto = get(fromQuery ? 'auto' : 'autoTimeScale');
+  const auto = typeof rawAuto === 'boolean' ? rawAuto : typeof rawAuto === 'string' ? parseBool(rawAuto) : undefined;
+  if (auto !== undefined) out.autoTimeScale = auto;
+  if (band) out.band = band;
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function supernovaConfig(s: PermalinkState): PresetConfig {
+  const base = supernovaPresetById(s.preset ?? DEFAULT_SUPERNOVA_PRESET_ID) ?? supernovaPresetById(DEFAULT_SUPERNOVA_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...supernovaPresetToConfig(base) };
+  const view = oneOf(SUPERNOVA_VIEWS, s.view);
+  if (view && view !== base.params.view) {
+    c.view = view;
+    // プリセットのカメラは元のシーン専用
+    delete c.cameraDistance;
+    delete c.elevationDeg;
+    delete c.yawDeg;
+  }
+  if (s.sheetDistanceLy !== undefined) c.sheetDistanceLy = s.sheetDistanceLy;
+  if (s.autoTimeScale !== undefined) c.autoTimeScale = s.autoTimeScale;
+  if (s.band) c.band = s.band;
+  if (s.tm) c.toneMapping = s.tm;
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -563,6 +620,15 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.jet !== undefined) parts.push(['jet', s.jet ? '1' : '0']);
     if (s.band) parts.push(['band', s.band]);
     if (s.tm) parts.push(['tm', s.tm]);
+  } else if (s.exp === 'supernova-lab') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.view) parts.push(['view', s.view]);
+    if (s.sheetDistanceLy !== undefined && Number.isFinite(s.sheetDistanceLy)) {
+      parts.push(['sheet', String(roundRadius(s.sheetDistanceLy))]);
+    }
+    if (s.autoTimeScale !== undefined) parts.push(['auto', s.autoTimeScale ? '1' : '0']);
+    if (s.band) parts.push(['band', s.band]);
+    if (s.tm) parts.push(['tm', s.tm]);
   }
   return `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
@@ -587,6 +653,7 @@ export function decodePermalink(search: string): PermalinkState {
   if (exp === 'compact-objects') return compactState((k) => params.get(k), true);
   if (exp === 'comet-showcase') return cometState((k) => params.get(k), true);
   if (exp === 'nbody-lab') return nbodyState((k) => params.get(k), true);
+  if (exp === 'supernova-lab') return supernovaState((k) => params.get(k), true);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -625,6 +692,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
   if (s.exp === 'compact-objects') return compactConfig(s);
   if (s.exp === 'comet-showcase') return cometConfig(s);
   if (s.exp === 'nbody-lab') return nbodyConfig(s);
+  if (s.exp === 'supernova-lab') return supernovaConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -652,6 +720,7 @@ export function permalinkFromState(exp: PermalinkExperiment, state: Record<strin
   if (exp === 'compact-objects') return compactState((k) => state[k], false);
   if (exp === 'comet-showcase') return cometState((k) => state[k], false);
   if (exp === 'nbody-lab') return nbodyState((k) => state[k], false);
+  if (exp === 'supernova-lab') return supernovaState((k) => state[k], false);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

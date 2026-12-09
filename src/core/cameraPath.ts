@@ -16,6 +16,8 @@ import type { Float64Vec3 } from './floatingOrigin';
  *   - surface_comet（comet-showcase）：yaw / pitch = 視線、distance = 視野角 [deg]
  *   - binary_bh / precession / tde / three_body（nbody-lab）：overview と同じ
  *     （距離の単位は GM/c² / 軌道長半径 / 潮汐半径 / 系の長さ単位）
+ *   - sn1987a / type_ia / light_echo（supernova-lab）：overview と同じ
+ *     （距離の単位は赤道リング半径 / 表示単位 / ly）
  *
  * 補間（evaluateCameraPath）：
  *   - 同じ視点モードが続く区間内は、非一様ノットの Catmull-Rom 接線（m_i = (p_{i+1} − p_{i−1}) / (t_{i+1} − t_{i−1})）による
@@ -52,6 +54,9 @@ export const CAMERA_VIEWS = [
   'precession',
   'tde',
   'three_body',
+  'sn1987a',
+  'type_ia',
+  'light_echo',
 ] as const;
 export type CameraViewMode = (typeof CAMERA_VIEWS)[number];
 

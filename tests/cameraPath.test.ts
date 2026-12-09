@@ -240,6 +240,15 @@ describe('evaluateCameraPath: view modes', () => {
     expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
   });
 
+  it('supernova-lab views: accepted, and never blended with each other', () => {
+    for (const v of ['sn1987a', 'type_ia', 'light_echo'] as const) expect(CAMERA_VIEWS).toContain(v);
+    const frames = [kf(0, { view: 'sn1987a', distance: 10 }), kf(2, { view: 'light_echo', distance: 30 })];
+    const mid = evaluateCameraPath(frames, 1)!;
+    expect(mid.view).toBe('sn1987a');
+    expect(mid.distance).toBeCloseTo(10, 12);
+    expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
+  });
+
   it('JSON round-trips every view mode', () => {
     const frames: CameraKeyframe[] = CAMERA_VIEWS.map((view, i) => ({
       timeSec: i * 1.5,
