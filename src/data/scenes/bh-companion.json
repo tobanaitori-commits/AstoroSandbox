@@ -1,0 +1,47 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "black_hole",
+      "mass": 21.2,
+      "spin": 0.95,
+      "position": [
+        -23.2718783,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.560857225
+      ]
+    },
+    {
+      "id": 2,
+      "name": "",
+      "class": "star",
+      "initialMass": 25,
+      "ageYr": 4000000.0,
+      "position": [
+        19.7345528,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -0.475606927
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": null,
+    "distance": 129.01929340232857
+  }
+}

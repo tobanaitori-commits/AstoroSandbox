@@ -1,0 +1,442 @@
+import * as THREE from 'three';
+import type { Float64Vec3 } from '../../core/floatingOrigin';
+import { blackbodyLinearRgb } from '../../physics/blackbody';
+import { SOLAR_TEFF_K } from '../../physics/stellarEvolution';
+import type { BodyClass } from '../../world/bodies';
+import { AU } from '../../world/units';
+import { MAX_LENSES, lensSkyFragment, lensSkyVertex } from '../nbody/nbodyShaders';
+import {
+  MAX_LIGHTS,
+  billboardVertex,
+  bodyFragment,
+  bodyVertex,
+  glowFragment,
+  lineFragment,
+  lineVertex,
+  ringFragment,
+} from './sandboxShaders';
+
+/**
+ * sandbox のラスタ描画（ADR 0016 §2.7）。HdrPostPipeline.sceneTarget へ描く。
+ *
+ * 座標系：浮動原点（カメラが原点）。長さはカメラの注視距離 S で割った値にする（シーンの大きさによらず深度の精度を保つ）。
+ * S の 10³ 倍より遠い天体は、距離を対数的に縮め、半径も同じ割合で縮める（見かけの角度と前後の順は保つ）。
+ * 表示は update() に渡す状態だけで決まる。
+ */
+
+export interface SandboxRenderBody {
+  id: number;
+  cls: BodyClass;
+  /** ワールド座標（R☉） */
+  pos: Float64Vec3;
+  /** 実際の半径（R☉） */
+  radius: number;
+  teffK: number | null;
+  /** 軌跡（ワールド座標の xyz を古い順に） */
+  trail: readonly number[];
+}
+
+export interface SandboxFrame {
+  bodies: readonly SandboxRenderBody[];
+  /** カメラの位置（ワールド） */
+  camPos: Float64Vec3;
+  /** 注視距離（R☉）。描画の長さの単位 */
+  scale: number;
+  /** 1 画素の角度 [rad] */
+  pixelAngle: number;
+  /** 見やすく（画面上の最小の大きさを保つ）[ILLUSTRATIVE] */
+  exaggerate: boolean;
+  selectedId: number | null;
+  /** 置く面の格子（中心・法線・目盛りの基準の長さ） */
+  grid: { center: Float64Vec3; normal: Float64Vec3; step: number } | null;
+  band: number;
+  bandTheta: number;
+}
+
+const MAX_SLOTS = 32;
+const TRAIL_CAPACITY = 1024;
+const COMPRESS_FROM = 1e3;
+/** 見やすくするときの最小の半径 [px] */
+const MIN_BODY_PX = 4;
+const PROBE_PX = 5;
+const GRID_RINGS = 7;
+const GRID_SEGMENTS = 128;
+const GRID_SPOKES = 12;
+
+const CLASS_COLOR: Partial<Record<BodyClass, THREE.Color>> = {
+  black_hole: new THREE.Color(1.0, 0.62, 0.3),
+  planet: new THREE.Color(0.55, 0.75, 1.0),
+  probe: new THREE.Color(0.35, 0.95, 1.0),
+};
+
+interface Slot {
+  body: THREE.Mesh;
+  bodyU: Record<string, THREE.IUniform>;
+  glow: THREE.Mesh;
+  glowU: Record<string, THREE.IUniform>;
+  ring: THREE.Mesh;
+  ringU: Record<string, THREE.IUniform>;
+  trail: THREE.Line;
+  trailPos: THREE.BufferAttribute;
+  trailFade: THREE.BufferAttribute;
+  trailU: Record<string, THREE.IUniform>;
+}
+
+/** 黒体の色（最大の成分を 1 に） */
+function chroma(teffK: number): THREE.Color {
+  const [r, g, b] = blackbodyLinearRgb(teffK);
+  const m = Math.max(r, g, b, 1e-9);
+  return new THREE.Color(r / m, g / m, b / m);
+}
+
+export class SandboxScene {
+  readonly scene = new THREE.Scene();
+  readonly shared = {
+    uNoise: { value: null as THREE.Data3DTexture | null },
+    uBlackbody: { value: null as THREE.DataTexture | null },
+    uTime: { value: 0 },
+    uBand: { value: 0 },
+    uEncodeLdr: { value: 0 },
+  };
+  private readonly pixelAngle = { value: 0.001 };
+  private readonly bandTheta = { value: 26000 };
+  private readonly lenses = Array.from({ length: MAX_LENSES }, () => new THREE.Vector4());
+  private readonly slots: Slot[] = [];
+  private readonly materials: THREE.ShaderMaterial[] = [];
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly gridPos: THREE.BufferAttribute;
+  private readonly gridFade: THREE.BufferAttribute;
+  private readonly grid: THREE.LineSegments;
+
+  constructor(
+    noise: THREE.Data3DTexture,
+    blackbody: THREE.DataTexture,
+    skyCube: THREE.CubeTexture,
+    skyCubeLdr: boolean,
+    private readonly encodeLdr: boolean,
+  ) {
+    this.shared.uNoise.value = noise;
+    this.shared.uBlackbody.value = blackbody;
+    this.shared.uEncodeLdr.value = encodeLdr ? 1 : 0;
+
+    // 全天背景と BH のレンズ（nbody-lab と同じ弱場の重ね合わせ）
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 64, 48),
+      this.material(
+        lensSkyVertex,
+        lensSkyFragment,
+        {
+          uSkyCube: { value: skyCube },
+          uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
+          uPixelAngle: this.pixelAngle,
+          uBandTheta: this.bandTheta,
+          uSkyGain: { value: 0.4 },
+          uBh: { value: this.lenses },
+          uRimGain: { value: 0.35 },
+        },
+        { side: THREE.BackSide, depthTest: false, depthWrite: false },
+      ),
+    );
+    this.geometries.push(sky.geometry);
+    sky.frustumCulled = false;
+    sky.renderOrder = -10;
+    this.scene.add(sky);
+
+    // 置く面の格子
+    const gridVerts = GRID_RINGS * GRID_SEGMENTS * 2 + GRID_SPOKES * 2;
+    this.gridPos = new THREE.BufferAttribute(new Float32Array(3 * gridVerts), 3);
+    this.gridFade = new THREE.BufferAttribute(new Float32Array(gridVerts), 1);
+    this.gridPos.setUsage(THREE.DynamicDrawUsage);
+    this.gridFade.setUsage(THREE.DynamicDrawUsage);
+    const gridGeo = new THREE.BufferGeometry();
+    gridGeo.setAttribute('position', this.gridPos);
+    gridGeo.setAttribute('aFade', this.gridFade);
+    this.geometries.push(gridGeo);
+    this.grid = new THREE.LineSegments(
+      gridGeo,
+      this.additive(lineVertex, lineFragment, { uColor: { value: new THREE.Color(0.16, 0.24, 0.34) } }),
+    );
+    this.grid.frustumCulled = false;
+    this.grid.renderOrder = 1;
+    this.scene.add(this.grid);
+
+    const sphere = new THREE.SphereGeometry(1, 64, 40);
+    const quad = new THREE.PlaneGeometry(1, 1);
+    this.geometries.push(sphere, quad);
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const bodyU = {
+        uKind: { value: 0 },
+        uColor: { value: new THREE.Color() },
+        uLightDir: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
+        uLightColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
+      };
+      const body = new THREE.Mesh(sphere, this.material(bodyVertex, bodyFragment, bodyU));
+      body.frustumCulled = false;
+      body.renderOrder = 0;
+      const glowU = {
+        uCenter: { value: new THREE.Vector3() },
+        uSize: { value: 1 },
+        uColor: { value: new THREE.Color() },
+        uIntensity: { value: 0 },
+      };
+      const glow = new THREE.Mesh(quad, this.additive(billboardVertex, glowFragment, glowU));
+      glow.frustumCulled = false;
+      glow.renderOrder = 3;
+      const ringU = {
+        uCenter: { value: new THREE.Vector3() },
+        uSize: { value: 1 },
+        uColor: { value: new THREE.Color() },
+        uInner: { value: 0.8 },
+        uFill: { value: 0 },
+      };
+      const ring = new THREE.Mesh(quad, this.additive(billboardVertex, ringFragment, ringU, { depthTest: false }));
+      ring.frustumCulled = false;
+      ring.renderOrder = 4;
+      const trailPos = new THREE.BufferAttribute(new Float32Array(3 * TRAIL_CAPACITY), 3);
+      const trailFade = new THREE.BufferAttribute(new Float32Array(TRAIL_CAPACITY), 1);
+      trailPos.setUsage(THREE.DynamicDrawUsage);
+      trailFade.setUsage(THREE.DynamicDrawUsage);
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', trailPos);
+      tg.setAttribute('aFade', trailFade);
+      tg.setDrawRange(0, 0);
+      this.geometries.push(tg);
+      const trailU = { uColor: { value: new THREE.Color() } };
+      const trail = new THREE.Line(tg, this.additive(lineVertex, lineFragment, trailU));
+      trail.frustumCulled = false;
+      trail.renderOrder = 2;
+      this.scene.add(body, glow, ring, trail);
+      this.slots.push({ body, bodyU, glow, glowU, ring, ringU, trail, trailPos, trailFade, trailU });
+    }
+  }
+
+  /** ワールド座標 → 描画座標（カメラが原点、注視距離で割り、遠方は対数的に縮める）。戻り値の k は半径に掛ける倍率 */
+  private toView(p: Float64Vec3 | readonly number[], camPos: Float64Vec3, scale: number, out: THREE.Vector3, offset = 0): number {
+    const x = (p[offset] - camPos[0]) / scale;
+    const y = (p[offset + 1] - camPos[1]) / scale;
+    const z = (p[offset + 2] - camPos[2]) / scale;
+    const d = Math.hypot(x, y, z);
+    let k = 1 / scale;
+    let f = 1;
+    if (d > COMPRESS_FROM) {
+      f = (COMPRESS_FROM * (1 + Math.log(d / COMPRESS_FROM) / 4)) / d;
+      k *= f;
+    }
+    out.set(x * f, y * f, z * f);
+    return k;
+  }
+
+  update(s: SandboxFrame): void {
+    this.pixelAngle.value = s.pixelAngle;
+    this.bandTheta.value = s.bandTheta;
+    this.shared.uBand.value = s.band;
+    const tmp = new THREE.Vector3();
+
+    // 光源（光る天体）：惑星の照明に使う
+    const lights = s.bodies
+      .filter((b) => b.teffK !== null && b.radius > 0)
+      .map((b) => ({ b, L: b.radius * b.radius * (b.teffK! / SOLAR_TEFF_K) ** 4, color: chroma(b.teffK!) }));
+
+    // BH のレンズ：見かけの r_s/d が大きい順に MAX_LENSES 個
+    for (const l of this.lenses) l.set(0, 0, 0, 0);
+    s.bodies
+      .filter((b) => b.cls === 'black_hole')
+      .map((b) => ({
+        b,
+        w: b.radius / Math.max(Math.hypot(b.pos[0] - s.camPos[0], b.pos[1] - s.camPos[1], b.pos[2] - s.camPos[2]), 1e-30),
+      }))
+      .sort((a, b) => b.w - a.w)
+      .slice(0, MAX_LENSES)
+      .forEach(({ b }, i) => {
+        const k = this.toView(b.pos, s.camPos, s.scale, tmp);
+        this.lenses[i].set(tmp.x, tmp.y, tmp.z, b.radius * k);
+      });
+
+    this.slots.forEach((slot, i) => {
+      const b = s.bodies[i];
+      const visible = !!b;
+      slot.body.visible = slot.glow.visible = slot.ring.visible = slot.trail.visible = visible;
+      if (!b) return;
+      const k = this.toView(b.pos, s.camPos, s.scale, tmp);
+      const dist = tmp.length();
+      const pxWorld = s.pixelAngle * dist; // 1 画素の大きさ（描画の長さ）
+      const rReal = b.radius * k;
+      let r = rReal;
+      if (s.exaggerate && b.cls !== 'probe') r = Math.max(r, MIN_BODY_PX * pxWorld);
+      slot.body.position.copy(tmp);
+      slot.body.scale.setScalar(Math.max(r, 1e-12));
+      slot.body.visible = b.cls !== 'probe' && r > 0.3 * pxWorld;
+
+      const bu = slot.bodyU;
+      if (b.cls === 'black_hole') bu.uKind.value = 2;
+      else if (b.teffK !== null) {
+        bu.uKind.value = 0;
+        (bu.uColor.value as THREE.Color).copy(chroma(b.teffK)).multiplyScalar(3);
+      } else {
+        bu.uKind.value = 1;
+        // 岩石惑星（地球の 2 倍未満）は青灰色、それより大きいものは淡い黄褐色 [ILLUSTRATIVE]
+        (bu.uColor.value as THREE.Color).set(b.radius < 2 * 0.009158 ? 0x7d93ad : 0xc9b48f);
+        const dirs = bu.uLightDir.value as THREE.Vector3[];
+        const cols = bu.uLightColor.value as THREE.Vector3[];
+        const ranked = lights
+          .filter((l) => l.b.id !== b.id)
+          .map((l) => {
+            const dx = l.b.pos[0] - b.pos[0];
+            const dy = l.b.pos[1] - b.pos[1];
+            const dz = l.b.pos[2] - b.pos[2];
+            const d = Math.hypot(dx, dy, dz);
+            return { l, d, dir: [dx / d, dy / d, dz / d], flux: l.L / (d / AU) ** 2 };
+          })
+          .sort((a, c) => c.flux - a.flux);
+        for (let q = 0; q < MAX_LIGHTS; q++) {
+          const e = ranked[q];
+          if (!e || !(e.d > 0)) {
+            cols[q].set(0, 0, 0);
+            continue;
+          }
+          dirs[q].set(e.dir[0], e.dir[1], e.dir[2]);
+          const gain = Math.min(4, Math.sqrt(e.flux));
+          cols[q].set(e.l.color.r * gain, e.l.color.g * gain, e.l.color.b * gain);
+        }
+      }
+
+      // 目印の光：光る天体は色の光、時計は水色の点
+      const gu = slot.glowU;
+      (gu.uCenter.value as THREE.Vector3).copy(tmp);
+      if (b.cls === 'probe') {
+        gu.uSize.value = PROBE_PX * 2 * pxWorld;
+        (gu.uColor.value as THREE.Color).copy(CLASS_COLOR.probe!);
+        gu.uIntensity.value = 2.5;
+      } else if (b.teffK !== null) {
+        gu.uSize.value = Math.max(r * 3, 10 * pxWorld);
+        (gu.uColor.value as THREE.Color).copy(chroma(b.teffK));
+        gu.uIntensity.value = rReal < 3 * pxWorld ? 2 : 0.6;
+      } else {
+        gu.uIntensity.value = 0;
+      }
+
+      // 輪：選んだ天体は白、BH・時計と（実際の大きさが）小さく見える天体には種類の色の輪（位置の目印。背景の星と見分ける）
+      const ru = slot.ringU;
+      (ru.uCenter.value as THREE.Vector3).copy(tmp);
+      const selected = b.id === s.selectedId;
+      const small = rReal < 3 * pxWorld;
+      const ringR = Math.max(r * 1.35, (b.cls === 'probe' ? PROBE_PX : MIN_BODY_PX) * pxWorld + 5 * pxWorld);
+      ru.uSize.value = ringR;
+      ru.uInner.value = 1 - (1.6 * pxWorld) / ringR;
+      ru.uFill.value = 0;
+      if (selected) (ru.uColor.value as THREE.Color).setRGB(1.4, 1.4, 1.4);
+      else if (b.cls === 'black_hole' || b.cls === 'probe' || small) {
+        const rc = ru.uColor.value as THREE.Color;
+        if (b.teffK !== null && b.cls !== 'probe') rc.copy(chroma(b.teffK));
+        else rc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!);
+        rc.multiplyScalar(0.7);
+      } else slot.ring.visible = false;
+
+      // 軌跡
+      const n = Math.min(TRAIL_CAPACITY, Math.floor(b.trail.length / 3));
+      const start = Math.floor(b.trail.length / 3) - n;
+      const pos = slot.trailPos.array as Float32Array;
+      const fade = slot.trailFade.array as Float32Array;
+      for (let q = 0; q < n; q++) {
+        this.toView(b.trail, s.camPos, s.scale, tmp, 3 * (start + q));
+        pos[3 * q] = tmp.x;
+        pos[3 * q + 1] = tmp.y;
+        pos[3 * q + 2] = tmp.z;
+        fade[q] = n > 1 ? 0.15 + 0.85 * (q / (n - 1)) : 1;
+      }
+      slot.trailPos.needsUpdate = true;
+      slot.trailFade.needsUpdate = true;
+      slot.trail.geometry.setDrawRange(0, n);
+      const tc = slot.trailU.uColor.value as THREE.Color;
+      if (b.teffK !== null) tc.copy(chroma(b.teffK)).multiplyScalar(0.35);
+      else tc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!).multiplyScalar(0.35);
+    });
+
+    this.updateGrid(s);
+  }
+
+  private updateGrid(s: SandboxFrame): void {
+    const g = s.grid;
+    this.grid.visible = !!g;
+    if (!g) return;
+    const n = g.normal;
+    // 面の中の直交する 2 方向
+    const a: Float64Vec3 = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const u0: Float64Vec3 = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]];
+    const ul = Math.hypot(...u0);
+    const u: Float64Vec3 = [u0[0] / ul, u0[1] / ul, u0[2] / ul];
+    const v: Float64Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+    const pos = this.gridPos.array as Float32Array;
+    const fade = this.gridFade.array as Float32Array;
+    const tmp = new THREE.Vector3();
+    let w = 0;
+    const put = (p: Float64Vec3, f: number) => {
+      this.toView(p, s.camPos, s.scale, tmp);
+      pos[3 * w] = tmp.x;
+      pos[3 * w + 1] = tmp.y;
+      pos[3 * w + 2] = tmp.z;
+      fade[w] = f;
+      w++;
+    };
+    const at = (rad: number, ang: number): Float64Vec3 => {
+      const c = Math.cos(ang) * rad;
+      const sn = Math.sin(ang) * rad;
+      return [g.center[0] + c * u[0] + sn * v[0], g.center[1] + c * u[1] + sn * v[1], g.center[2] + c * u[2] + sn * v[2]];
+    };
+    // 1・2・5 × 10^k の目盛りの円
+    const base = 10 ** Math.floor(Math.log10(g.step));
+    const steps = [1, 2, 5, 10, 20, 50, 100]
+      .map((m) => m * base)
+      .filter((x) => x >= g.step * 0.5)
+      .slice(0, GRID_RINGS);
+    for (let ri = 0; ri < GRID_RINGS; ri++) {
+      const rad = steps[ri] ?? 0;
+      const f = rad > 0 ? 0.8 * (1 - ri / GRID_RINGS) + 0.2 : 0;
+      for (let q = 0; q < GRID_SEGMENTS; q++) {
+        put(at(rad, (2 * Math.PI * q) / GRID_SEGMENTS), f);
+        put(at(rad, (2 * Math.PI * (q + 1)) / GRID_SEGMENTS), f);
+      }
+    }
+    const outer = steps[steps.length - 1] ?? g.step;
+    for (let q = 0; q < GRID_SPOKES; q++) {
+      put(at(0, 0), 0.5);
+      put(at(outer, (2 * Math.PI * q) / GRID_SPOKES), 0.05);
+    }
+    this.gridPos.needsUpdate = true;
+    this.gridFade.needsUpdate = true;
+  }
+
+  dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    for (const m of this.materials) m.dispose();
+  }
+
+  private material(
+    vertexShader: string,
+    fragmentShader: string,
+    uniforms: Record<string, THREE.IUniform> = {},
+    extra: THREE.ShaderMaterialParameters = {},
+  ): THREE.ShaderMaterial {
+    const m = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader,
+      fragmentShader,
+      uniforms: { ...this.shared, ...uniforms },
+      ...extra,
+    });
+    this.materials.push(m);
+    return m;
+  }
+
+  private additive(
+    vertexShader: string,
+    fragmentShader: string,
+    uniforms: Record<string, THREE.IUniform> = {},
+    extra: THREE.ShaderMaterialParameters = {},
+  ): THREE.ShaderMaterial {
+    const blend: THREE.ShaderMaterialParameters = this.encodeLdr
+      ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor }
+      : { blending: THREE.AdditiveBlending };
+    return this.material(vertexShader, fragmentShader, uniforms, { transparent: true, depthWrite: false, ...blend, ...extra });
+  }
+}

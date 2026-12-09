@@ -20,3 +20,127 @@ body,
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   font-variant-numeric: tabular-nums;
 }
+
+/* 右クリックのメニュー（src/ui/contextMenu.ts、ADR 0014）。電磁界シミュレータの style.css から移植 */
+.context-menu {
+  display: none;
+  position: fixed;
+  min-width: 170px;
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  padding: 5px;
+  background: rgba(22, 27, 34, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.4);
+  z-index: 2000;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+.context-menu.context-submenu {
+  z-index: 2010;
+}
+/* 項目は 3 列: チェックの印（チェックのあるメニューだけ幅をとる）・ラベル（下に補足）・キーかサブメニューの印 */
+.context-menu button {
+  display: grid;
+  grid-template-columns: 0 1fr auto;
+  align-items: center;
+  column-gap: 0;
+  width: 100%;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.context-menu.has-checks > button {
+  grid-template-columns: 16px 1fr auto;
+}
+.context-menu .cm-check {
+  overflow: hidden;
+  color: #38bdf8;
+  font-weight: 700;
+}
+.context-menu .cm-label {
+  min-width: 0;
+}
+.context-menu .cm-hint {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-secondary, #94a3b8);
+  white-space: normal;
+  max-width: 260px;
+}
+.context-menu .cm-key {
+  margin-left: 18px;
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+.context-menu .cm-key:empty {
+  margin-left: 0;
+}
+.context-menu button:not(:disabled):hover,
+.context-menu button.active,
+.context-menu button:focus-visible {
+  background: rgba(56, 189, 248, 0.18);
+  color: #ffffff;
+  outline: none;
+}
+.context-menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.context-menu button.has-submenu .submenu-arrow {
+  font-size: 9px;
+  opacity: 0.75;
+  color: #38bdf8;
+}
+.context-menu button.danger {
+  color: #f87171;
+}
+.context-menu button.danger:hover,
+.context-menu button.danger:focus-visible {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+.context-header {
+  padding: 5px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.02em;
+}
+.context-separator {
+  height: 1px;
+  margin: 4px 3px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+}
+/* メニューの先頭の検索の欄（context-menu.ts の search） */
+.context-menu .cm-search {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 4px;
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.context-menu .cm-search:focus {
+  border-color: #3987e5;
+}

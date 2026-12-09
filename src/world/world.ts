@@ -1,0 +1,486 @@
+/**
+ * サンドボックスのワールド（ADR 0016 §2.3〜2.6）。three.js 非依存の純粋ロジック。
+ *
+ * 単位系：太陽単位（units.ts、G = 1、c ≈ 686.4）。座標系：慣性系のデカルト座標（y が上）。
+ *
+ * - 重力：N 体（DormandPrince45Integrator）＋ 1PN（EIH 方程式、PostNewtonianGravity、既定で ON）。時計（質量 0）も同じ配列に入れる。
+ * - 時計の固有時間：dτ/dt = 1 − U/c² − v²/(2c²)、U = Σ_j G m_j / r_j（弱い重力の 1PN、Will §4）[ESTABLISHED（弱場）]。台形則で積分。
+ *   どの天体にも同じ式で固有時間を持たせる（質量のある天体は自分自身の場を除く）。
+ * - 接触は未計算（6D まで）：2 天体の距離が半径の和より小さくなったら、その時刻（二分法で詰める）で止めて contact を報告する。
+ * - 元に戻す（EditHistory）は配置とパラメータ。外した天体を戻すと、外した時点の位置・速度に戻る。時刻は戻らない。
+ *   巻き戻し（snapshot / restore）は時刻と運動の状態だけで、配置は変えない（ADR 0014 §2.3）。
+ */
+import { EditHistory } from '../core/editHistory';
+import { DormandPrince45Integrator, createState, type NBodyState } from '../physics/nbodyIntegrators';
+import { PostNewtonianGravity } from '../physics/postNewtonian';
+import { MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
+import { emptyScene, type SceneDoc, type Vec3 } from './scene';
+import { C } from './units';
+
+export type PlaceMotion = 'rest' | 'circular';
+export type PlaceIssue = 'insideBody' | 'tooMany' | 'invalid';
+export type AddResult = { ok: true; id: number } | { ok: false; issue: PlaceIssue };
+
+export interface PlaceAt {
+  point: Vec3;
+  /** 置く面の法線（円軌道はこの面の中を回る） */
+  normal: Vec3;
+}
+
+export interface WorldBody {
+  spec: BodySpec;
+  derived: DerivedBody;
+}
+
+export interface Contact {
+  a: number;
+  b: number;
+  time: number;
+}
+
+export interface WorldAdvance {
+  contact: Contact | null;
+  /** 1PN の展開の範囲外に近い組がある（GM/(rc²) の最大値） */
+  maxCompactness: number;
+}
+
+export interface WorldSnapshot {
+  time: number;
+  bodies: { id: number; pos: Vec3; vel: Vec3; tau: number }[];
+}
+
+interface EditBody {
+  spec: BodySpec;
+  pos: Vec3;
+  vel: Vec3;
+  tau: number;
+}
+
+interface EditState {
+  bodies: EditBody[];
+  onePN: boolean;
+}
+
+/** 強い重力の目印のしきい値 GM/(rc²)（ADR 0016 §2.3） */
+export const STRONG_FIELD_COMPACTNESS = 0.05;
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
+const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+
+export class World {
+  private specs: BodySpec[] = [];
+  private derived: DerivedBody[] = [];
+  private s: NBodyState = createState([]);
+  private tau = new Float64Array(0);
+  private onePN: boolean;
+  private integrator!: DormandPrince45Integrator;
+  private nextId = 1;
+  private readonly history = new EditHistory<EditState>({ limit: 100, coalesceMs: 800 });
+  /** 接触して止まっているとき（編集・元に戻す・巻き戻しで消える） */
+  contact: Contact | null = null;
+  /** 配置・パラメータが変わるたびに増える（描画の作り直しの判定用） */
+  version = 0;
+
+  constructor(options: { onePN?: boolean } = {}) {
+    this.onePN = options.onePN ?? true;
+    this.makeIntegrator();
+  }
+
+  private makeIntegrator(): void {
+    const force = new PostNewtonianGravity({ G: 1, c: C, onePN: this.onePN, radiationReaction: false });
+    this.integrator = new DormandPrince45Integrator(force, { rtol: 1e-10, atol: 1e-12, maxSteps: 200_000 });
+  }
+
+  // ── 読み取り ──────────────────────────────────────────────
+
+  get time(): number {
+    return this.s.time;
+  }
+
+  get bodies(): readonly WorldBody[] {
+    return this.specs.map((spec, i) => ({ spec, derived: this.derived[i] }));
+  }
+
+  get gravityOnePN(): boolean {
+    return this.onePN;
+  }
+
+  get canUndo(): boolean {
+    return this.history.canUndo;
+  }
+
+  get canRedo(): boolean {
+    return this.history.canRedo;
+  }
+
+  indexOf(id: number): number {
+    return this.specs.findIndex((s) => s.id === id);
+  }
+
+  body(id: number): WorldBody | undefined {
+    const i = this.indexOf(id);
+    return i < 0 ? undefined : { spec: this.specs[i], derived: this.derived[i] };
+  }
+
+  position(id: number): Vec3 {
+    const i = this.indexOf(id);
+    return i < 0 ? [Number.NaN, Number.NaN, Number.NaN] : [this.s.x[i], this.s.y[i], this.s.z[i]];
+  }
+
+  velocity(id: number): Vec3 {
+    const i = this.indexOf(id);
+    return i < 0 ? [Number.NaN, Number.NaN, Number.NaN] : [this.s.vx[i], this.s.vy[i], this.s.vz[i]];
+  }
+
+  /** a の b に対する位置 */
+  relative(a: number, b: number): Vec3 {
+    return sub(this.position(a), this.position(b));
+  }
+
+  properTime(id: number): number {
+    const i = this.indexOf(id);
+    return i < 0 ? Number.NaN : this.tau[i];
+  }
+
+  /** 天体 i の時計の進み dτ/dt（弱い重力の 1PN） */
+  clockRate(id: number): number {
+    const i = this.indexOf(id);
+    return i < 0 ? Number.NaN : this.rateAt(i);
+  }
+
+  private rateAt(i: number): number {
+    const s = this.s;
+    let U = 0;
+    for (let j = 0; j < s.count; j++) {
+      if (j === i || s.mass[j] === 0) continue;
+      const r = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
+      if (r > 0) U += s.mass[j] / r;
+    }
+    const v2 = s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i] + s.vz[i] * s.vz[i];
+    return 1 - U / (C * C) - v2 / (2 * C * C);
+  }
+
+  /** その点で重力が最も強い天体（m/r² が最大、質量 0 は除く） */
+  dominantBody(point: Vec3, exclude = -1): number | null {
+    let best = -1;
+    let bestG = 0;
+    for (let i = 0; i < this.s.count; i++) {
+      if (this.specs[i].id === exclude || this.s.mass[i] === 0) continue;
+      const r = len(sub(point, [this.s.x[i], this.s.y[i], this.s.z[i]]));
+      const g = r > 0 ? this.s.mass[i] / (r * r) : Infinity;
+      if (g > bestG) {
+        bestG = g;
+        best = i;
+      }
+    }
+    return best < 0 ? null : this.specs[best].id;
+  }
+
+  /** 組の中で最大の GM/(rc²)（強い重力の目印） */
+  maxCompactness(): number {
+    const s = this.s;
+    let m = 0;
+    for (let i = 0; i < s.count; i++) {
+      for (let j = 0; j < s.count; j++) {
+        if (i === j || s.mass[j] === 0) continue;
+        const r = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
+        if (r > 0) m = Math.max(m, s.mass[j] / (r * C * C));
+      }
+    }
+    return m;
+  }
+
+  /**
+   * いちばん短い力学的な時間 [t₀]：組ごとの 2π√(r³/(G(m_i + m_j)))（いまの間隔を長半径とみなした公転周期）の最小。
+   * どちらも質量 0 の組は数えない。重力のある組がなければ Infinity（自動の速さと 1 フレームの上限に使う, ADR 0016 §2.8）
+   */
+  shortestDynamicalTime(): number {
+    const s = this.s;
+    let best = Infinity;
+    for (let i = 0; i < s.count; i++) {
+      for (let j = i + 1; j < s.count; j++) {
+        const m = s.mass[i] + s.mass[j];
+        if (!(m > 0)) continue;
+        const r = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
+        if (r > 0) best = Math.min(best, 2 * Math.PI * Math.sqrt((r * r * r) / m));
+      }
+    }
+    return best;
+  }
+
+  /** 置けない理由（置けるなら null） */
+  placementIssue(point: Vec3, radius = 0, exclude = -1): PlaceIssue | null {
+    if (!point.every(Number.isFinite)) return 'invalid';
+    if (this.specs.length >= MAX_BODIES) return 'tooMany';
+    for (let i = 0; i < this.s.count; i++) {
+      if (this.specs[i].id === exclude) continue;
+      const d = len(sub(point, [this.s.x[i], this.s.y[i], this.s.z[i]]));
+      if (d < this.derived[i].radius + radius) return 'insideBody';
+    }
+    return null;
+  }
+
+  // ── 状態の組み立て ────────────────────────────────────────
+
+  private capture(): EditState {
+    return {
+      onePN: this.onePN,
+      bodies: this.specs.map((spec, i) => ({
+        spec,
+        pos: [this.s.x[i], this.s.y[i], this.s.z[i]],
+        vel: [this.s.vx[i], this.s.vy[i], this.s.vz[i]],
+        tau: this.tau[i],
+      })),
+    };
+  }
+
+  private rebuild(list: EditBody[]): void {
+    const time = this.s.time;
+    this.specs = list.map((b) => b.spec);
+    this.derived = this.specs.map(deriveBody);
+    this.s = createState(list.map((b, i) => ({ mass: this.derived[i].mass, position: b.pos, velocity: b.vel })));
+    this.s.time = time;
+    this.tau = Float64Array.from(list, (b) => b.tau);
+    this.integrator.reset();
+    this.contact = null;
+    this.version++;
+  }
+
+  private commit(next: EditBody[], key?: string, timeMs?: number): void {
+    this.history.record(this.capture(), key !== undefined ? { key, time: timeMs } : {});
+    this.rebuild(next);
+  }
+
+  /** 元に戻す／やり直しの状態を今に当てはめる：今もある天体は運動を続け、戻ってきた天体は保存した状態から */
+  private applyEdit(target: EditState): void {
+    const now = new Map(this.capture().bodies.map((b) => [b.spec.id, b]));
+    if (target.onePN !== this.onePN) {
+      this.onePN = target.onePN;
+      this.makeIntegrator();
+    }
+    this.rebuild(
+      target.bodies.map((b) => {
+        const cur = now.get(b.spec.id);
+        return cur ? { ...cur, spec: b.spec } : b;
+      }),
+    );
+  }
+
+  // ── 編集 ──────────────────────────────────────────────────
+
+  add(spec: NewBodySpec, at: PlaceAt, motion: PlaceMotion): AddResult {
+    const id = this.nextId;
+    const full = clampSpec({ ...spec, id, name: spec.name ?? '' } as BodySpec);
+    const d = deriveBody(full);
+    const issue = this.placementIssue(at.point, d.radius);
+    if (issue) return { ok: false, issue };
+    this.nextId++;
+    const vel = motion === 'circular' ? this.circularVelocity(at.point, at.normal, d.mass) : ([0, 0, 0] as Vec3);
+    const list = this.capture().bodies;
+    list.push({ spec: full, pos: [...at.point], vel, tau: 0 });
+    this.commit(list);
+    return { ok: true, id };
+  }
+
+  /** その点で重力が最も強い天体の周りの円軌道の速度（置く面の中、反時計回り）。天体がなければ静止 */
+  circularVelocity(point: Vec3, normal: Vec3, mass = 0, exclude = -1): Vec3 {
+    const dom = this.dominantBody(point, exclude);
+    if (dom === null) return [0, 0, 0];
+    const j = this.indexOf(dom);
+    const c: Vec3 = [this.s.x[j], this.s.y[j], this.s.z[j]];
+    const r = sub(point, c);
+    const rl = len(r);
+    if (!(rl > 0)) return [this.s.vx[j], this.s.vy[j], this.s.vz[j]];
+    const rh = scale(r, 1 / rl);
+    let t = cross(normal, rh);
+    if (len(t) < 1e-9) t = cross(Math.abs(rh[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], rh);
+    t = scale(t, 1 / len(t));
+    const v = Math.sqrt((this.s.mass[j] + mass) / rl);
+    return [this.s.vx[j] + v * t[0], this.s.vy[j] + v * t[1], this.s.vz[j] + v * t[2]];
+  }
+
+  remove(id: number): boolean {
+    const i = this.indexOf(id);
+    if (i < 0) return false;
+    this.commit(this.capture().bodies.filter((_, k) => k !== i));
+    return true;
+  }
+
+  /** パラメータを変える（範囲に収める）。同じ天体への連続した変更は 1 回の「元に戻す」にまとめる */
+  update(id: number, patch: Partial<Record<string, number | string>>, timeMs?: number): boolean {
+    const i = this.indexOf(id);
+    if (i < 0) return false;
+    const cur = this.specs[i];
+    const next = clampSpec({ ...cur, ...patch, id: cur.id, class: cur.class } as BodySpec);
+    if (JSON.stringify(next) === JSON.stringify(cur)) return false;
+    const list = this.capture().bodies;
+    list[i] = { ...list[i], spec: next };
+    this.commit(list, `param:${id}:${Object.keys(patch).sort().join(',')}`, timeMs);
+    return true;
+  }
+
+  /** 位置・速度を置き直す（ドラッグ・「円軌道にする」。円軌道は normal の面の中） */
+  setMotion(id: number, pos: Vec3 | null, vel: Vec3 | 'circular' | null, key?: string, timeMs?: number, normal: Vec3 = [0, 1, 0]): boolean {
+    const i = this.indexOf(id);
+    if (i < 0) return false;
+    const list = this.capture().bodies;
+    const p = pos ?? list[i].pos;
+    const v = vel === 'circular' ? this.circularVelocity(p, normal, this.derived[i].mass, id) : (vel ?? list[i].vel);
+    list[i] = { ...list[i], pos: [...p], vel: [...v] };
+    this.commit(list, key, timeMs);
+    return true;
+  }
+
+  setOnePN(on: boolean): void {
+    if (on === this.onePN) return;
+    this.history.record(this.capture());
+    this.onePN = on;
+    this.makeIntegrator();
+    this.version++;
+  }
+
+  undo(): boolean {
+    const prev = this.history.undo(this.capture());
+    if (!prev) return false;
+    this.applyEdit(prev);
+    return true;
+  }
+
+  redo(): boolean {
+    const next = this.history.redo(this.capture());
+    if (!next) return false;
+    this.applyEdit(next);
+    return true;
+  }
+
+  // ── 時間 ──────────────────────────────────────────────────
+
+  private contactPair(): [number, number] | null {
+    const s = this.s;
+    for (let i = 0; i < s.count; i++) {
+      for (let j = i + 1; j < s.count; j++) {
+        const rr = this.derived[i].radius + this.derived[j].radius;
+        if (rr <= 0) continue;
+        const d = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
+        if (d < rr) return [i, j];
+      }
+    }
+    return null;
+  }
+
+  private copyState(src: NBodyState, dst: NBodyState): void {
+    dst.time = src.time;
+    dst.x.set(src.x);
+    dst.y.set(src.y);
+    dst.z.set(src.z);
+    dst.vx.set(src.vx);
+    dst.vy.set(src.vy);
+    dst.vz.set(src.vz);
+  }
+
+  /** 時間を dt（t₀）だけ進める。接触したらその時刻で止める */
+  advance(dt: number): WorldAdvance {
+    if (this.contact || !(dt > 0) || this.s.count === 0) {
+      if (!this.contact && dt > 0 && this.s.count === 0) this.s.time += dt;
+      return { contact: this.contact, maxCompactness: this.maxCompactness() };
+    }
+    const n = this.s.count;
+    const prev = createState([]);
+    Object.assign(prev, { count: n, mass: this.s.mass, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) });
+    Object.assign(prev, { vx: new Float64Array(n), vy: new Float64Array(n), vz: new Float64Array(n) });
+    this.copyState(this.s, prev);
+    let rates = Float64Array.from({ length: n }, (_, i) => this.rateAt(i));
+    const prevTau = this.tau.slice();
+    let lastT = this.s.time;
+    let hit: [number, number] | null = null;
+    this.integrator.advance(this.s, dt, (s) => {
+      hit = this.contactPair();
+      if (hit) return true;
+      const h = s.time - lastT;
+      const next = Float64Array.from({ length: n }, (_, i) => this.rateAt(i));
+      for (let i = 0; i < n; i++) this.tau[i] += 0.5 * (rates[i] + next[i]) * h;
+      rates = next;
+      lastT = s.time;
+      this.copyState(s, prev);
+      prevTau.set(this.tau);
+      return false;
+    });
+    if (hit) {
+      // 二分法で接触の時刻へ詰める：prev（直前に受理した状態）から、接触しない最長の時間だけ進めた状態にする
+      const span = this.s.time - prev.time;
+      let lo = 0;
+      let hi = span;
+      const trial = createState([]);
+      Object.assign(trial, { count: n, mass: this.s.mass, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) });
+      Object.assign(trial, { vx: new Float64Array(n), vy: new Float64Array(n), vz: new Float64Array(n) });
+      const at = (d: number) => {
+        this.copyState(prev, trial);
+        this.integrator.reset();
+        if (d > 0) this.integrator.advance(trial, d);
+      };
+      for (let k = 0; k < 40 && hi - lo > 1e-12 * Math.max(1, span); k++) {
+        const mid = 0.5 * (lo + hi);
+        at(mid);
+        this.copyState(trial, this.s);
+        if (this.contactPair()) hi = mid;
+        else lo = mid;
+      }
+      at(hi);
+      this.copyState(trial, this.s);
+      this.integrator.reset();
+      const h = this.s.time - prev.time;
+      for (let i = 0; i < n; i++) this.tau[i] = prevTau[i] + rates[i] * h;
+      const [a, b] = this.contactPair() ?? (hit as [number, number]);
+      this.contact = { a: this.specs[a].id, b: this.specs[b].id, time: this.s.time };
+    }
+    return { contact: this.contact, maxCompactness: this.maxCompactness() };
+  }
+
+  // ── 巻き戻し ──────────────────────────────────────────────
+
+  snapshot(): WorldSnapshot {
+    return {
+      time: this.s.time,
+      bodies: this.capture().bodies.map((b) => ({ id: b.spec.id, pos: b.pos, vel: b.vel, tau: b.tau })),
+    };
+  }
+
+  /** 時刻と運動の状態を戻す（配置は変えない：あとから置いた天体は今の状態のまま、外した天体は戻らない） */
+  restore(snap: WorldSnapshot): void {
+    const saved = new Map(snap.bodies.map((b) => [b.id, b]));
+    const list = this.capture().bodies.map((b) => {
+      const v = saved.get(b.spec.id);
+      return v ? { spec: b.spec, pos: [...v.pos] as Vec3, vel: [...v.vel] as Vec3, tau: v.tau } : b;
+    });
+    this.s.time = snap.time;
+    this.rebuild(list);
+  }
+
+  // ── シーン JSON ───────────────────────────────────────────
+
+  toScene(): SceneDoc {
+    const doc = emptyScene();
+    doc.gravity.onePN = this.onePN;
+    doc.bodies = this.capture().bodies.map((b) => ({ spec: { ...b.spec }, position: b.pos, velocity: b.vel }));
+    return doc;
+  }
+
+  /** シーンを読み込む（時刻 0、元に戻すの履歴は消す） */
+  load(doc: SceneDoc): void {
+    this.onePN = doc.gravity.onePN;
+    this.makeIntegrator();
+    this.s = createState([]);
+    this.rebuild(doc.bodies.map((b) => ({ spec: clampSpec(b.spec), pos: [...b.position], vel: [...b.velocity], tau: 0 })));
+    this.s.time = 0;
+    this.nextId = Math.max(0, ...doc.bodies.map((b) => b.spec.id)) + 1;
+    this.history.clear();
+  }
+
+  /** 内部確認用：今の状態での接触の組（テスト・表示用） */
+  overlapping(): [number, number] | null {
+    const p = this.contactPair();
+    return p ? [this.specs[p[0]].id, this.specs[p[1]].id] : null;
+  }
+}

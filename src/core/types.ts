@@ -1,6 +1,7 @@
 import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { CameraKeyframe } from './cameraPath';
 import type { OrbitCameraRig } from './cameraRig';
+import type { RateMode, TimeAction, TimeReference } from './timeControl';
 
 /**
  * 信頼度バッジ（SPEC §3、5 種）。
@@ -66,6 +67,55 @@ export interface TelemetryFrame {
   badges: BadgeEntry[];
   /** UI の操作パネルに反映する実験の状態（表示用の数値ではない。HUD のトグルの選択状態などに使う） */
   state?: Record<string, TelemetryValue>;
+  /** 共通の時間制御の状態（Phase 6 / 6A, ADR 0013）。対応する実験だけが返し、HUD は存在するときだけ時間制御パネルを出す */
+  time?: TimeTelemetry;
+  /** 配置の編集の状態（ADR 0014）。対応する実験だけが返し、HUD は Ctrl+Z などのキーとメニューに使う */
+  edit?: EditTelemetry;
+}
+
+/** 配置の編集（元に戻す／やり直し・貼り付け）の状態（ADR 0014 §2.3） */
+export interface EditTelemetry {
+  canUndo: boolean;
+  canRedo: boolean;
+  canPaste: boolean;
+}
+
+/**
+ * 画面上の点の解釈（ADR 0014 §2.2、ExperimentModule.pick の戻り値）。
+ * 実験が描画と同じ光線をたどって決める。メニューの中身は HUD 側の実験ごとの部品が作る。
+ */
+export interface PickInfo {
+  /** 当たった物（実験ごとの種類と、その種類の中の番号）。なければ null */
+  target: { kind: string; index: number } | null;
+  /** 置く面上の点（実際の位置、実験の長さの単位）。面と交わらなければ null */
+  point: readonly [number, number, number] | null;
+  /** 置く面の法線（point があるとき） */
+  normal: readonly [number, number, number] | null;
+  /** point がないときの理由（i18n キー） */
+  reasonKey?: string;
+}
+
+/** 共通の時間制御パネルに出す状態（ADR 0013 §1.1） */
+export interface TimeTelemetry {
+  paused: boolean;
+  mode: RateMode;
+  log10Rate: number;
+  reference: TimeReference;
+  /** この実験で選べる基準時計 */
+  references: TimeReference[];
+  /** 実効速度：1 実秒あたり基準時計が進む秒 */
+  referenceSecondsPerRealSecond: number;
+  /** 1 フレームの上限で打ち切っている */
+  limited: boolean;
+  /** 基準時計の現在の進み dτ_ref/dT */
+  referenceClockRate: number;
+  /** カメラの観測者の説明（i18n キー） */
+  cameraClockKey: string;
+  /** 巻き戻しに対応しているか */
+  rewind: boolean;
+  snapshots: { id: number; labelKey: string; simTimeS: number }[];
+  /** 直前に巻き戻した（「ツール操作」表示用） */
+  rewound: boolean;
 }
 
 /** エンジン全体のテレメトリ（Telemetry Store に毎フレーム publish される） */
@@ -104,7 +154,11 @@ export type EngineCommand =
   | { type: 'resetCamera' }
   /** カメラパスのリアルタイム・プレビュー（null で停止） */
   | { type: 'previewCameraPath'; keyframes: readonly CameraKeyframe[] | null }
-  | { type: 'experiment'; name: string; value?: string | number | boolean };
+  | { type: 'experiment'; name: string; value?: string | number | boolean | Readonly<Record<string, string | number | boolean>> }
+  /** 共通の時間制御（Phase 6 / 6A）。エンジンは解釈せず実験の handleCommand に渡す */
+  | { type: 'time'; action: TimeAction }
+  /** 配置の編集の取り消し・やり直し（ADR 0014）。エンジンは解釈せず実験の handleCommand に渡す */
+  | { type: 'edit'; action: 'undo' | 'redo' };
 
 /**
  * 撮影モードの決定的時刻（SPEC §9.2）。EngineContext.capture が存在する間、実験は壁時計ではなく
@@ -178,6 +232,11 @@ export interface ExperimentModule {
   render?(ctx: EngineContext): void;
   /** 実験固有のコマンド処理 */
   handleCommand?(ctx: EngineContext, command: EngineCommand): void;
+  /**
+   * 画面上の点（描画の NDC、x・y ∈ [−1, 1]、y は上向き）に何があるか（ADR 0014 §2.2）。右クリックのメニューと左クリックの選択に使う。
+   * 未実装の実験では右クリック・クリックで何もしない
+   */
+  pick?(ndcX: number, ndcY: number): PickInfo | null;
   /** 品質プリセット・解像度の変更通知 */
   onResize?(ctx: EngineContext): void;
 

@@ -35,7 +35,7 @@ function hasKey(dict: Dict, key: string): boolean {
 
 describe('JSON presets (src/data/presets/bh-showcase.json)', () => {
   it('defines exactly the three Milestone 1B presets with valid parameters', () => {
-    expect(BH_PRESETS.map((p) => p.id)).toEqual(['planet-surface', 'infall-comparison', 'hover-vs-fall']);
+    expect(BH_PRESETS.map((p) => p.id)).toEqual(['planet-surface', 'infall-comparison', 'hover-vs-fall', 'time-clocks']);
     expect(DEFAULT_PRESET_ID).toBe('planet-surface');
 
     const surface = presetById('planet-surface')!;

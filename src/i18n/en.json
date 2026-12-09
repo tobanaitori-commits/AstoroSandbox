@@ -7,7 +7,9 @@
     "runtimeError": "Render error: {message}",
     "controlsHint": "Drag: rotate / Wheel: zoom (logarithmic) / H: toggle HUD",
     "controlsHintSurface": "Drag: look around / Wheel: field of view / H: toggle HUD",
-    "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover."
+    "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover.",
+    "controlsHintClocks": "Drag: look around / Wheel: field of view / Right-click: place & actions / Click: select / Space: pause / Ctrl+Z: undo / H: HUD",
+    "controlsHintSandbox": "Drag: orbit / Wheel: zoom / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
   },
   "hud": {
     "telemetry": "Telemetry",
@@ -53,30 +55,45 @@
     "dynamicResolutionDesc": "If the frame time stays above the 33.3 ms (30 fps) target, the render resolution steps down (floor 0.40x); with enough headroom it steps back up to the quality preset's scale.",
     "shareUrl": "Copy share URL",
     "shareCopied": "Copied ✓",
-    "shareFailed": "Could not copy to the clipboard. Select the URL below and copy it manually."
+    "shareFailed": "Could not copy to the clipboard. Select the URL below and copy it manually.",
+    "side": {
+      "label": "Settings panel",
+      "expand": "Open the settings panel",
+      "collapse": "Collapse the settings panel",
+      "resize": "Drag to resize the panel (double-click to reset)",
+      "tabs": {
+        "experiment": "Experiment",
+        "display": "Display",
+        "capture": "Capture"
+      }
+    }
   },
   "bhShowcase": {
     "views": {
       "overview": "Overview (static observer)",
       "surface": "Look up from the planet surface",
       "infall": "Free fall (through the horizon)",
-      "split": "Hovering vs free fall (split screen)"
+      "split": "Hovering vs free fall (split screen)",
+      "clocks": "Place clocks and compare"
     },
     "viewDesc": {
       "overview": "A static observer hovering outside the black hole. Drag to orbit, wheel to change the distance.",
       "surface": "The surface of a planet orbiting at 10 R_s (inclination 10°), just outside the accretion disk (3–8.5 R_s). Its orbital velocity is applied to the observer's 4-velocity, so the sky shows aberration, Doppler shift and time dilation.",
       "infall": "An observer released from rest at r₀ who falls straight in (cycloid orbit). Painlevé–Gullstrand coordinates carry them smoothly through the horizon; the fall stops automatically at r = 0.12 R_s, just before the singularity. Drag to look around, wheel for field of view. Look up (outward) to see the outside sky even from inside.",
-      "split": "Left: an observer who keeps hovering at r₀ (holding position with a rocket). Right: a free-faller released from the same r₀ at the same moment. Proper time, blueshift and speed are compared at equal PG coordinate time T. Move r₀ toward 1.05 R_s and watch the hovering clock slow down while its blueshift and required acceleration shoot up."
+      "split": "Left: an observer who keeps hovering at r₀ (holding position with a rocket). Right: a free-faller released from the same r₀ at the same moment. Proper time, blueshift and speed are compared at equal PG coordinate time T. Move r₀ toward 1.05 R_s and watch the hovering clock slow down while its blueshift and required acceleration shoot up.",
+      "clocks": "Place up to 4 clocks (static, dropped from rest, raindrop, circular orbit), all advanced by the same PG coordinate time T. Right-click the view or the map to place a clock there. Put the camera on the distant observer or any clock and compare how the clocks run and which time reaches you by light. From afar, a falling clock reddens and dims, and its horizon crossing is never seen."
     },
     "presets": {
       "planetSurface": "Look up from a planet (10⁸ M☉, r = 10 R_s)",
       "infallComparison": "Fall into 10 M☉ vs Sgr A* (r₀ = 5 R_s)",
-      "hoverVsFall": "Hovering vs free fall (r₀ = 2.2 R_s)"
+      "hoverVsFall": "Hovering vs free fall (r₀ = 2.2 R_s)",
+      "timeClocks": "Time inside and outside a BH (Sgr A*, 3 clocks)"
     },
     "presetDesc": {
       "planetSurface": "Flagship scene: the 10⁸ M☉ reference black hole seen from the surface of a planet orbiting at 10 R_s.",
       "infallComparison": "Fall from 5 R_s. Switching the mass between 10 M☉ and Sgr A* leaves the picture unchanged but turns the horizon-to-singularity proper time from 10⁻⁴ s into about a minute.",
-      "hoverVsFall": "An observer who keeps hovering at 2.2 R_s side by side with one who falls from the same place."
+      "hoverVsFall": "An observer who keeps hovering at 2.2 R_s side by side with one who falls from the same place.",
+      "timeClocks": "Three clocks (static, drop from rest, raindrop) watched by a distant observer. The clock table and spacetime diagram compare their proper times with the times actually seen."
     },
     "frame": {
       "static": "relative to static observer",
@@ -125,7 +142,12 @@
       "static": "Static (hovering)",
       "orbiting": "Planet surface (circular orbit)",
       "freeFall": "Free fall (released from rest at r₀)",
-      "split": "Hovering (left) vs free fall (right)"
+      "split": "Hovering (left) vs free fall (right)",
+      "distant": "Distant static observer",
+      "clock_static": "Riding the static clock",
+      "clock_dropFromRest": "Riding the drop-from-rest clock",
+      "clock_raindrop": "Riding the raindrop clock",
+      "clock_circular": "Riding the orbiting clock"
     },
     "toneMaps": {
       "cinematic": "Cinematic (ACES Filmic)",
@@ -134,6 +156,107 @@
     "toneMapDesc": {
       "cinematic": "Filmic contrast and colour roll-off. Bright blackbody colours drift toward yellow/white (artistic).",
       "scientific": "Ratio-preserving compression. Bright blackbody emission keeps its hue and only desaturates toward white."
+    },
+    "cameraClock": {
+      "static": "static observer",
+      "orbiting": "planet surface (circular orbit)",
+      "freeFall": "free faller",
+      "distant": "distant static observer",
+      "dropFromRest": "drop-from-rest clock",
+      "raindrop": "raindrop clock",
+      "circular": "orbiting clock"
+    },
+    "clocks": {
+      "camera": "Camera",
+      "distantObserver": "Distant observer",
+      "distantRadius": "Distant observer radius r_d",
+      "title": "Clocks",
+      "kinds": {
+        "static": "Static",
+        "dropFromRest": "Drop from rest",
+        "raindrop": "Raindrop",
+        "circular": "Circular orbit"
+      },
+      "kindDesc": {
+        "static": "Stays at this radius (holding position with a rocket). dτ/dT = √(1 − 1/r). Only outside the horizon.",
+        "dropFromRest": "At rest at this radius until it is placed (released), then falls (cycloid).",
+        "raindrop": "Fell from rest at infinity and passes this radius when placed (released). PG coordinate time T is exactly this clock's proper time.",
+        "circular": "Orbits on a circle at this radius. dτ/dT = √(1 − 1.5/r). Stable for r ≥ 3 R_s."
+      },
+      "radiusLabel": {
+        "static": "Radius r",
+        "dropFromRest": "Release radius r₀",
+        "raindrop": "Radius at T = 0",
+        "circular": "Orbit radius r"
+      },
+      "remove": "Remove this clock",
+      "add": "+{kind}",
+      "restart": "Release all clocks again now",
+      "layoutNote": "Right-click the view or the map to place a clock there (on the equatorial plane). A clock placed mid-run is released at that moment, but until its light reaches the camera (tens of R_s/c for the distant observer) you see it as it was before release (for a circular orbit, at an earlier point of the orbit, possibly behind the BH). Clocks added with the buttons are lined up at the same elevation, spread in azimuth. The glowing spheres are drawn larger than real for visibility.",
+      "table": {
+        "clock": "Clock",
+        "tau": "Proper time τ",
+        "seenTau": "τ seen from afar",
+        "seenRatio": "Apparent rate",
+        "toHorizon": "{v} before horizon",
+        "note": "\"Seen from afar\" is the time now arriving by light at a static observer at r_d = {r} R_s in the same direction (radial light). A negative value means light from after the release (T = 0) has not arrived yet, so the clock is still seen as it was before release. Apparent rate is dτ_clock/dτ_observer (< 1: slower and redder). The brightness bumps of each sphere mark every {tick} of its proper time."
+      },
+      "status": {
+        "outside": "outside",
+        "inside": "inside horizon",
+        "ended": "stopped before singularity"
+      },
+      "you": "camera",
+      "diagram": "Spacetime diagram",
+      "singularity": "singularity r = 0",
+      "horizon": "horizon r = 1",
+      "axisR": "r [R_s]",
+      "diagramCaption": "Ingoing Eddington–Finkelstein coordinates (vertical t* = v − r). Colored lines: clock worldlines; white curve: the current slice of constant PG time T; yellow: light cones (ingoing/outgoing). Dotted: light now reaching the distant observer; white dashed: light from afar now reaching the camera. Inside the horizon even outgoing light moves to smaller r.",
+      "kindShort": {
+        "static": "Holds position (rocket)",
+        "dropFromRest": "Released here from rest",
+        "raindrop": "Falling from infinity, passing here",
+        "circular": "Orbits at this radius"
+      },
+      "empty": "No clocks yet. Right-click the view or the map to place one there (works in every view).",
+      "tableTitle": "Clock table"
+    },
+    "menu": {
+      "search": "Search (e.g. static, raindrop)",
+      "notFound": "Nothing found",
+      "placeHeader": "Place here (equatorial plane, r = {r} R_s)",
+      "placeKind": "{kind} clock",
+      "pasteHere": "Paste here",
+      "paste": "Paste (in a free direction)",
+      "addElsewhere": "Add a clock (in a free direction)",
+      "clockHeader": "#{n} {kind} (r = {r} R_s)",
+      "ride": "Put the camera on this clock",
+      "rideBack": "Move the camera back to the distant observer",
+      "changeKind": "Change kind",
+      "select": "Select",
+      "selectHint": "Edit its radius etc. in the left panel",
+      "copy": "Copy",
+      "remove": "Delete",
+      "undo": "Undo",
+      "redo": "Redo",
+      "issue": {
+        "full": "Up to 4 clocks (GPU limit for the glowing spheres)",
+        "staticInside": "Inside the horizon and just outside it (r < 1.02), no rocket can hold position",
+        "circularInside": "Circular orbits exist only outside the photon sphere r = 1.5 (here r ≥ 1.6)",
+        "releaseInside": "Here clocks are released from r ≥ 1.5 (nothing can be released outward from inside the horizon)",
+        "tooFar": "In this view clocks can be placed up to r ≤ 20 R_s"
+      },
+      "rideSwitchHint": "Switches to the “Place clocks and compare” view (clocks keep running)"
+    },
+    "pick": {
+      "shadow": "This is the BH shadow (no light comes from here, so it does not meet the placement plane)",
+      "noPlane": "This direction does not meet the placement plane (equatorial plane)",
+      "ground": "Cannot place toward the ground"
+    },
+    "map": {
+      "title": "Placement map",
+      "distant": "Distant observer",
+      "caption": "Placement map: true positions on the equatorial plane seen from above (logarithmic radius; no light bending or delay). Right-click to place or act, click to select. White circle: horizon r = 1; yellow dashed: photon sphere r = 1.5. Hollow markers are clocks off the plane (25° elevation)."
     }
   },
   "kerrBh": {
@@ -750,7 +873,8 @@
       "tmStatus": "{value}",
       "whSide": "{value}",
       "whEll": "ℓ = {value} ρ",
-      "whThroatAngleDeg": "Throat radius = {value}°"
+      "whThroatAngleDeg": "Throat radius = {value}°",
+      "seenDistantTau": "Distant clock seen = {value} s"
     }
   },
   "modes": {
@@ -980,7 +1104,22 @@
     "tmThroatSync": "Events with equal clock readings are joined through the throat (assumes the interior geometry is unchanged by the motion)",
     "tmCtc": "Closed timelike curves (paths into the past) and the chronology horizon",
     "tmChronologyProtection": "Chronology protection conjecture (quantum effects prevent time machines; unresolved)",
-    "tmInstantTurn": "Mouth B turns around instantaneously (idealization with infinite acceleration)"
+    "tmInstantTurn": "Mouth B turns around instantaneously (idealization with infinite acceleration)",
+    "clockWorldlines": "Clock worldlines and proper time (static √(1 − 1/r), circular √(1 − 1.5/r), raindrop dτ = dT, drop from rest: cycloid)",
+    "clockSignals": "Times seen: emission times and frequency ratios linked by radial light invariants (outgoing T − U(r), ingoing v)",
+    "beaconEmission": "Clock light: an 8000 K blackbody transformed by the frequency ratio g, drawn at the emission-time position",
+    "beaconExaggerated": "Size of the clocks' glowing spheres (0.12 R_s, drawn larger than real) and the brightness-bump markers",
+    "sbGravity": "Gravity: N-body + 1PN (EIH equations, adaptive Dormand–Prince 5(4))",
+    "sbClockRate": "Clock rate dτ/dt = 1 − U/c² − v²/(2c²) (weak-field 1PN)",
+    "sbStarModel": "Star radius, temperature, luminosity: MIST evolutionary tracks (initial mass 1, 5, 15, 25 M☉)",
+    "sbWdRadius": "White dwarf radius: Nauenberg (1972) mass–radius relation",
+    "sbLensing": "Background bending by BHs: sum of weak-field deflections (nearest 3)",
+    "sbContact": "Contact, collisions, tidal disruption and mergers are not computed: the run stops at contact",
+    "sbStrongField": "A pair is in strong gravity (GM/(rc²) > 0.05): the 1PN expansion loses accuracy",
+    "sbDisplayTemp": "White dwarf / neutron star colour temperatures are fixed values (no cooling computed)",
+    "sbPlanetShading": "Planet colours and brightness (light compressed by square root)",
+    "sbMinSize": "\"Easy to see\": small bodies are drawn at least 4 px",
+    "sbMarkers": "Selection / clock / BH rings, trails and the placement grid are markers"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1237,7 +1376,18 @@
     "tmHorizon": "Chronology horizon [yr]",
     "tmStatus": "Status",
     "whNecMin": "Strongest violation ρc² + p_ℓ [J/m³]",
-    "whNecMinEll": "Its location |ℓ| [ρ]"
+    "whNecMinEll": "Its location |ℓ| [ρ]",
+    "clocksCoordTimeS": "PG coordinate time T (since clock release) [s]",
+    "cameraClockRate": "Camera clock rate dτ/dT",
+    "distantRadiusRs": "Distant observer radius r_d [R_s]",
+    "seenDistantTauS": "Distant clock time now seen [s]",
+    "seenDistantRatio": "Apparent rate of the distant clock (frequency ratio)",
+    "finalDistantTauS": "Last distant-clock time seen before the singularity [s]",
+    "clockTickS": "Interval of brightness bumps (clock proper time) [s]",
+    "sbBodies": "Bodies",
+    "sbSimTimeDays": "Elapsed coordinate time [days]",
+    "sbCompactness": "Max GM/(rc²)",
+    "sbCOverV": "c / v estimate (1/√(GM/(rc²)))"
   },
   "experiments": {
     "phase0Spike": {
@@ -1282,7 +1432,8 @@
       "bhShowcase": "Phase 1: Black hole",
       "phase0": "Phase 0: Technical spike",
       "stellarEvolution": "Phase 4: Stellar evolution & HR diagram (4B)",
-      "wormholeLab": "Phase 5: Theory lab – wormholes"
+      "wormholeLab": "Phase 5: Theory lab – wormholes",
+      "sandbox": "Sandbox (place bodies freely)"
     },
     "stellarEvolution": {
       "title": "Phase 4: Stellar evolution, HR diagram, planet engulfment (4B)",
@@ -1291,6 +1442,10 @@
     "wormholeLab": {
       "title": "Phase 5: Traversable wormholes and time machines (theory)",
       "units": "Length: throat radius ρ = 1 (displayed for ρ = 1 km) / c = 1 / Time machine: years, light-years"
+    },
+    "sandbox": {
+      "title": "Sandbox: place bodies and clocks freely",
+      "units": "Length R☉ = 6.957×10⁵ km / mass M☉ / time t₀ = √(R☉³/GM☉) ≈ 1593 s (G = 1, c ≈ 686.4) / inertial frame, y up"
     }
   },
   "wormholeLab": {
@@ -1363,6 +1518,175 @@
       "never": "No time machine",
       "before": "Cannot reach the past yet",
       "ctc": "Closed timelike curves (the past is reachable)"
+    }
+  },
+  "time": {
+    "title": "Time control",
+    "rewoundNotice": "Rewound. This is a tool operation, not a physical process (general relativity has no path from inside a black hole back out). Proper time has also been reset to the saved value.",
+    "step": "Step",
+    "speed": "Speed",
+    "auto": "Auto",
+    "manual": "Manual",
+    "rateLabel": "Reference-clock time per real second",
+    "autoNote": "Auto: a comfortable speed for each scene (slows down with radius during a fall, for presentation). Moving the slider switches to manual.",
+    "manualNote": "Manual: coordinate time T advances so that the reference clock gains this much per real second.",
+    "limited": "The reference clock barely ticks here (e.g. hovering just outside the horizon), so the coordinate time per frame is capped at 4 R_s/c.",
+    "reference": "Reference clock",
+    "references": {
+      "distant": "Static clock at infinity",
+      "camera": "Camera observer's clock"
+    },
+    "cameraClock": "Camera: {clock}, clock rate dτ/dT = {rate}",
+    "simultaneityNote": "\"Simultaneity\" of distant places is a convention. Here equal PG coordinate time T always counts as \"the same moment\" (the slices on which raindrop clocks agree, continuous across the horizon); the reference clock only sets the playback speed.",
+    "rewind": "Rewind",
+    "saveSnapshot": "Save now",
+    "rewindNote": "The moment just before crossing the horizon and the start are saved automatically. Rewinding is a tool operation, not a physical process.",
+    "snapshot": {
+      "start": "Start",
+      "horizon": "Just before the horizon",
+      "manual": "Saved",
+      "contact": "At contact"
+    },
+    "units": {
+      "yr": "{v} yr",
+      "d": "{v} d",
+      "h": "{v} h",
+      "min": "{v} min",
+      "s": "{v} s",
+      "ms": "{v} ms",
+      "us": "{v} μs"
+    },
+    "details": "Reference clock & rewind",
+    "detailsShort": "More",
+    "ratePerSecond": "{v} per second"
+  },
+  "toolbar": {
+    "label": "Toolbar",
+    "experimentHint": "Switch experiment",
+    "add": "Place",
+    "addHint": "Place an object (or right-click the view or the map to place it there)",
+    "hide": "Hide HUD (H)",
+    "addClockHeader": "Place a clock (free direction, default radius)",
+    "addRightClickHint": "To choose the spot, right-click the view or the map"
+  },
+  "sandbox": {
+    "cameraClock": "Camera: distant observer at rest in the inertial frame (coordinate time t)",
+    "bodies": "Bodies",
+    "emptyHint": "Nothing here yet. Right-click empty space and choose “Place here”, or use “Add ▾” above.",
+    "addHint": "Right-click: place & actions / Click: select / F: follow / Delete: remove",
+    "following": "following",
+    "gravity": "Gravity",
+    "onePN": "1PN (first general-relativistic correction)",
+    "onePNNote": "Off = Newtonian gravity only. Undo reverts the switch.",
+    "placing": "Placement plane",
+    "planeNote": "The plane used for right-click placement and orbit orientation. It passes through the view centre.",
+    "display": "Display",
+    "exaggerate": "Easy to see (minimum size)",
+    "exaggerateNote": "Off = true size (distant bodies may vanish below a pixel).",
+    "contactBanner": "{a} and {b} touched. Contact physics is not computed, so the run stops here. Undo (Ctrl+Z) or rewind and rearrange.",
+    "strongFieldBanner": "Strong gravity: GM/(rc²) = {v}. Beyond the comfortable range of the 1PN approximation.",
+    "classes": {
+      "black_hole": "Black hole",
+      "star": "Star",
+      "neutron_star": "Neutron star",
+      "white_dwarf": "White dwarf",
+      "planet": "Planet",
+      "probe": "Clock"
+    },
+    "planes": {
+      "xz": "xz plane (y up)",
+      "xy": "xy plane",
+      "yz": "yz plane"
+    },
+    "presets": {
+      "sun-earth": {
+        "title": "Sun and Earth (+ a clock near Mercury)",
+        "desc": "Earth orbits once a year. The clock near the Sun loses about 1.5 s per year against a distant clock at rest, from gravity and speed (Earth: about 0.5 s)."
+      },
+      "bh-companion": {
+        "title": "Black hole and companion (like Cygnus X-1)",
+        "desc": "A 21 M☉ BH and a 25 M☉ star orbit at 0.2 au (about 4.8 days; the real Cygnus X-1 has 5.6 days). Mass transfer and the accretion disk are not computed."
+      },
+      "neutron-star-binary": {
+        "title": "Neutron star binary (Hulse–Taylor)",
+        "desc": "Period 7.75 h, eccentricity 0.617. 1PN advances periastron by about 4.2° per year (gravitational-wave decay is not included in 6B)."
+      },
+      "empty": {
+        "title": "Empty",
+        "desc": "Empty space. Right-click to place any body."
+      }
+    },
+    "params": {
+      "mass": "Mass",
+      "spin": "Spin χ",
+      "spinNote": "Spin is stored only (6B gravity and rendering treat the BH as non-rotating).",
+      "initialMass": "Initial mass (MIST track)",
+      "age": "Age",
+      "ageNote": "Stars do not evolve in 6B (age is fixed). Whole-life evolution comes in 6F.",
+      "radius": "Radius",
+      "probeNote": "A clock is a massless observer. It moves under gravity and keeps its own proper time."
+    },
+    "derived": {
+      "mass": "Mass (now)",
+      "radius": "Radius",
+      "horizon": "Horizon radius r_s",
+      "teff": "Surface temperature",
+      "luminosity": "Luminosity",
+      "phase": "Phase",
+      "distanceTo": "Distance to {name}",
+      "speed": "Speed (inertial frame)",
+      "tau": "Proper time",
+      "rate": "Rate offset dτ/dt − 1"
+    },
+    "table": {
+      "title": "Bodies and clocks",
+      "body": "Body",
+      "distance": "Distance",
+      "tau": "Proper time",
+      "note": "Distance is to the followed body (else the strongest-pull body). dτ/dt is relative to coordinate time t (a distant clock at rest)."
+    },
+    "units": {
+      "km": "{v} km",
+      "rsun": "{v} R☉",
+      "au": "{v} au",
+      "msun": "{v} M☉",
+      "mearth": "{v} M⊕",
+      "rearth": "{v} R⊕",
+      "lsun": "{v} L☉",
+      "kms": "{v} km/s",
+      "myr": "{v} Myr"
+    },
+    "pick": {
+      "edgeOn": "Looking at the placement plane edge-on (no point to place)",
+      "behind": "The placement plane is behind the camera",
+      "tooFar": "The point on the placement plane is too far away"
+    },
+    "menu": {
+      "search": "Search for something to place…",
+      "notFound": "Nothing found",
+      "placeHeader": "Place here",
+      "placeHeaderNear": "Place here ({d} from {name})",
+      "placeKind": "Place {kind}",
+      "motionCircularAround": "On a circular orbit around {name}",
+      "motionCircular": "On a circular orbit",
+      "motionRest": "At rest",
+      "pasteHere": "Paste here",
+      "paste": "Paste",
+      "addNearCenter": "Place near the view centre",
+      "addHeader": "Place (near the view centre, circular orbit)",
+      "select": "Select",
+      "follow": "Follow with camera",
+      "followHint": "Keep this body at the centre",
+      "unfollow": "Stop following",
+      "circular": "Make orbit circular",
+      "circularHint": "Around the strongest-pull body (in the placement plane)",
+      "copy": "Copy",
+      "remove": "Remove",
+      "undo": "Undo",
+      "redo": "Redo",
+      "issue": {
+        "tooMany": "No more room (32 max)"
+      }
     }
   }
 }

@@ -1,0 +1,62 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000.0,
+      "position": [
+        -0.000635059167,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        2.08270175e-07
+      ]
+    },
+    {
+      "id": 2,
+      "name": "",
+      "class": "planet",
+      "mass": 3.003489e-06,
+      "radius": 0.00915768291,
+      "position": [
+        211.440484,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -0.069342746
+      ]
+    },
+    {
+      "id": 3,
+      "name": "",
+      "class": "probe",
+      "position": [
+        -0.000635059167,
+        0,
+        64.5096467
+      ],
+      "velocity": [
+        0.124505251,
+        0,
+        2.08270175e-07
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 1,
+    "distance": 645.096467011643
+  }
+}

@@ -117,6 +117,25 @@ uniform vec3 uDiskLightAtmo;
 // 観測者が地平面の内側・近傍にいるとき 1（Milestone 1B）。捕獲判定を r < 0.08 ＋ |q| の発散に切り替える。
 uniform float uInsideMode;
 
+// ── 時計のビーコン（Phase 6 / Milestone 6A、ADR 0013 §1.4）──
+// 種類：-1 = 描かない（カメラが乗っている時計など）、0 = 静止、1 = 静止落下（表）、2 = 雨滴、3 = 円軌道
+// 年齢 a = T_emit − T_release。位置と 4 元速度は放射時刻で参照する（光の到達時間差）。
+const int MAX_PROBES = 4;
+uniform int uProbeCount;
+uniform int uProbeKind[MAX_PROBES];
+uniform vec3 uProbeE1[MAX_PROBES];      // 動径方向（円軌道：軌道面の第 1 軸）
+uniform vec3 uProbeE2[MAX_PROBES];      // 円軌道：軌道面の第 2 軸（法線 = E1 × E2）
+uniform float uProbeR0[MAX_PROBES];     // 半径（静止落下は解放半径、雨滴は解放時の半径）
+uniform float uProbeAge[MAX_PROBES];    // 現在の T − T_release
+uniform float uProbeEndAge[MAX_PROBES]; // 停止半径に達する年齢（以降は描かない）
+uniform float uProbeLutSpan[MAX_PROBES];// 静止落下の表の年齢刻み
+uniform sampler2D uProbeLut;            // RGBA32F：(r, τ, u^T, u^r)、幅 PROBE_LUT_WIDTH、時計 1 個あたり PROBE_LUT_ROWS 行
+uniform float uProbeRadius;             // 表示半径（誇張 [ILLUSTRATIVE]）
+uniform float uProbeTemp;               // 放射体の黒体温度 [K]
+uniform float uProbeEmission;
+uniform float uProbeTick;               // 明るさの山の固有時間間隔
+uniform float uProbeTickDepth;          // 山の深さ（0 で無効：WCAG 2.3.1）
+
 const int MAX_STEPS_CAP = 800;
 
 // PG ハミルトン方程式の右辺：非規格化 (E_∞, q) 形式（src/physics/pgGeodesic.ts pgRayDerivatives と同一）
@@ -145,6 +164,63 @@ float segSphere(vec3 a, vec3 b, vec3 c, float R) {
   float t = -bq - sqrt(disc);
   if (t < 0.0 || t > L) return -1.0;
   return t / L;
+}
+
+// ───────── 時計のビーコン ─────────
+const int PROBE_LUT_WIDTH = 2048;
+const int PROBE_LUT_ROWS = 4;
+
+// 静止落下の表から年齢 a の状態 (r, τ, u^T, u^r) を線形補間
+vec4 probeLut(int i, float a) {
+  float f = clamp(a / uProbeLutSpan[i], 0.0, float(PROBE_LUT_WIDTH * PROBE_LUT_ROWS - 2));
+  int k = int(floor(f));
+  float w = f - float(k);
+  int base = i * PROBE_LUT_ROWS;
+  vec4 s0 = texelFetch(uProbeLut, ivec2(k % PROBE_LUT_WIDTH, base + k / PROBE_LUT_WIDTH), 0);
+  vec4 s1 = texelFetch(uProbeLut, ivec2((k + 1) % PROBE_LUT_WIDTH, base + (k + 1) / PROBE_LUT_WIDTH), 0);
+  return mix(s0, s1, w);
+}
+
+// 放射時刻（年齢 a）の時計の中心 c、固有時間 tau、放射体の −k·u（非規格化：観測者の E_obs = 1）。存在しなければ false。
+// 動径の時計：−k·u = E_∞ u^T + u^r (q·r̂)（k_i = −q_i）。円軌道：u^T (E_∞ + Ω q·(n × x))（円盤と同じ形）。
+bool probeState(int i, float a, vec3 q, float eInf, out vec3 c, out float tau, out float eEmit) {
+  int kind = uProbeKind[i];
+  float R0 = uProbeR0[i];
+  if (kind < 0 || a > uProbeEndAge[i]) return false;
+  if (kind == 3) {
+    float Om = sqrt(0.5 / (R0 * R0 * R0));
+    float ph = Om * a;
+    c = R0 * (cos(ph) * uProbeE1[i] + sin(ph) * uProbeE2[i]);
+    vec3 n = cross(uProbeE1[i], uProbeE2[i]);
+    float ut = 1.0 / sqrt(1.0 - 1.5 / R0);
+    tau = a / ut;
+    eEmit = ut * (eInf + Om * dot(q, cross(n, c)));
+    return true;
+  }
+  vec3 rh = uProbeE1[i];
+  float r;
+  float ut;
+  float ur;
+  if (kind == 0 || (kind == 1 && a <= 0.0)) {
+    r = R0;
+    ut = 1.0 / sqrt(1.0 - 1.0 / R0);
+    ur = 0.0;
+    tau = a / ut;
+  } else if (kind == 2) {
+    r = pow(max(R0 * sqrt(R0) - 1.5 * a, 1e-6), 2.0 / 3.0);
+    ut = 1.0;
+    ur = -sqrt(1.0 / r);
+    tau = a;
+  } else {
+    vec4 st = probeLut(i, a);
+    r = st.x;
+    tau = st.y;
+    ut = st.z;
+    ur = st.w;
+  }
+  c = r * rh;
+  eEmit = eInf * ut + ur * dot(q, rh);
+  return true;
 }
 
 // ───────── 降着円盤 ─────────
@@ -415,6 +491,32 @@ void main() {
       }
     }
 
+    // 時計のビーコン（放射時刻での位置）。黒体 B_ν(ν; gT) で周波数比 g を厳密に反映（I_ν/ν³ 不変）
+    if (uProbeCount > 0) {
+      bool hitProbe = false;
+      for (int pi = 0; pi < MAX_PROBES; pi++) {
+        if (pi >= uProbeCount) break;
+        float rMax = (uProbeKind[pi] == 2) ? 1e9 : uProbeR0[pi];
+        if (r > rMax + uProbeRadius + 1.5 * stepLen + 0.5) continue;
+        float a = uProbeAge[pi] - (tBack + 0.5 * dT);
+        vec3 c; float tau; float eEmit;
+        if (!probeState(pi, a, q, eInf, c, tau, eEmit)) continue;
+        float t = segSphere(x, xn, c, uProbeRadius);
+        if (t < 0.0) continue;
+        float g = 1.0 / max(eEmit, 1e-6);
+        float tick = 1.0 - uProbeTickDepth * (0.5 - 0.5 * cos(6.2831853 * tau / max(uProbeTick, 1e-6)));
+        vec3 e;
+        if (uBand == 0) e = p1Blackbody(g * uProbeTemp) * uProbeEmission;
+        else e = vec3(p1PlanckRatio(uBandTheta, g * uProbeTemp, uProbeTemp));
+        col += trans * e * tick;
+        trans = 0.0;
+        fate = 3;
+        hitProbe = true;
+        break;
+      }
+      if (hitProbe) break;
+    }
+
     // ボリューム円盤：ステップ内の位置を IGN＋黄金比でジッタ（層状バンディングの除去）
     if (inSlab) {
       float fr = fract(ign + float(i) * 0.618034);
@@ -549,6 +651,20 @@ export class BhPhase1Raytracer {
       uBhDirLocal: v3(0, 0, -1),
       uAtmoTau: v3(0.03, 0.07, 0.17),
       uDiskLightAtmo: v3(1, 1, 1),
+      uProbeCount: n(0),
+      uProbeKind: { value: [-1, -1, -1, -1] },
+      uProbeE1: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(1, 0, 0)) },
+      uProbeE2: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0, 1, 0)) },
+      uProbeR0: { value: [2, 2, 2, 2] },
+      uProbeAge: { value: [0, 0, 0, 0] },
+      uProbeEndAge: { value: [0, 0, 0, 0] },
+      uProbeLutSpan: { value: [1, 1, 1, 1] },
+      uProbeLut: { value: null },
+      uProbeRadius: n(0.12),
+      uProbeTemp: n(8000),
+      uProbeEmission: n(3),
+      uProbeTick: n(2),
+      uProbeTickDepth: n(0),
     };
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));

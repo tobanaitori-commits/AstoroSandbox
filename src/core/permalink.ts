@@ -4,7 +4,8 @@
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
  * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'nbody-lab' |
- *           'supernova-lab' | 'stellar-evolution' | 'wormhole-lab' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ *           'supernova-lab' | 'stellar-evolution' | 'wormhole-lab' | 'sandbox' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - sandbox：preset（sun-earth | bh-companion | neutron-star-binary | empty）だけ。置いた天体のシーン JSON の共有は 6B の後半。
  * - wormhole-lab：preset / view（traverse | time_machine）/ shape（ellis | dneg）/ a・mw（dneg の円筒半長・レンズ幅 [ρ]）/
  *           l（カメラの符号付き固有距離 ℓ [ρ]。負 = 喉の向こう側）/ beta / trip [yr] / sep [ly] / grid / tm。
  * - stellar-evolution：preset / m（初期質量 [M☉]：1 | 5 | 15 | 25）/ scale（exaggerated | real）/
@@ -149,6 +150,7 @@ import {
   type WormholePresetId,
   type WormholeViewId,
 } from '../experiments/wormhole-lab/params';
+import { DEFAULT_SANDBOX_PRESET_ID, SANDBOX_PRESET_IDS, type SandboxPresetId } from '../experiments/sandbox/params';
 import { WORMHOLE_SHAPES, type WormholeShape } from '../physics/wormhole';
 import { clampSpin } from '../physics/kerr';
 import { INTEGRATOR_KINDS, type IntegratorKind } from '../physics/nbodyIntegrators';
@@ -165,6 +167,7 @@ export type PermalinkExperiment =
   | 'supernova-lab'
   | 'stellar-evolution'
   | 'wormhole-lab'
+  | 'sandbox'
   | 'phase0-spike';
 export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'bh-showcase',
@@ -176,12 +179,23 @@ export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'supernova-lab',
   'stellar-evolution',
   'wormhole-lab',
+  'sandbox',
   'phase0-spike',
 ];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId | SupernovaPresetId | StellarPresetId | WormholePresetId;
+  preset?:
+    | BhPresetId
+    | KerrPresetId
+    | SunPresetId
+    | CompactPresetId
+    | CometPresetId
+    | NbodyPresetId
+    | SupernovaPresetId
+    | StellarPresetId
+    | WormholePresetId
+    | SandboxPresetId;
   /** wormhole-lab：形状・カメラの符号付き ℓ [ρ]・タイムマシンの β / T [yr] / D [ly] */
   shape?: WormholeShape;
   dnegA?: number;
@@ -647,6 +661,16 @@ function stellarConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── sandbox ─────────────────────────────
+
+/** sandbox はプリセットだけ（置いた天体を変えたあとは preset が空になり、既定のプリセットで開く） */
+function sandboxState(preset: unknown): PermalinkState {
+  const out: PermalinkState = { exp: 'sandbox' };
+  const p = oneOf(SANDBOX_PRESET_IDS, preset);
+  if (p) out.preset = p;
+  return out;
+}
+
 // ───────────────────────────── wormhole-lab ─────────────────────────────
 
 const WORMHOLE_NUMBERS = [
@@ -783,6 +807,8 @@ export function encodePermalink(s: PermalinkState): string {
     }
     if (s.grid !== undefined) parts.push(['grid', s.grid ? '1' : '0']);
     if (s.tm) parts.push(['tm', s.tm]);
+  } else if (s.exp === 'sandbox') {
+    if (s.preset) parts.push(['preset', s.preset]);
   } else if (s.exp === 'supernova-lab') {
     if (s.preset) parts.push(['preset', s.preset]);
     if (s.view) parts.push(['view', s.view]);
@@ -819,6 +845,7 @@ export function decodePermalink(search: string): PermalinkState {
   if (exp === 'supernova-lab') return supernovaState((k) => params.get(k), true);
   if (exp === 'stellar-evolution') return stellarState((k) => params.get(k), true);
   if (exp === 'wormhole-lab') return wormholeState((k) => params.get(k), true);
+  if (exp === 'sandbox') return sandboxState(params.get('preset'));
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -860,6 +887,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
   if (s.exp === 'supernova-lab') return supernovaConfig(s);
   if (s.exp === 'stellar-evolution') return stellarConfig(s);
   if (s.exp === 'wormhole-lab') return wormholeConfig(s);
+  if (s.exp === 'sandbox') return { preset: s.preset ?? DEFAULT_SANDBOX_PRESET_ID };
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -890,6 +918,7 @@ export function permalinkFromState(exp: PermalinkExperiment, state: Record<strin
   if (exp === 'supernova-lab') return supernovaState((k) => state[k], false);
   if (exp === 'stellar-evolution') return stellarState((k) => state[k], false);
   if (exp === 'wormhole-lab') return wormholeState((k) => state[k], false);
+  if (exp === 'sandbox') return sandboxState(state.preset);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

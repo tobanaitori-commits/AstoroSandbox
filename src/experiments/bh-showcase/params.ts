@@ -9,9 +9,11 @@ import presetsJson from '../../data/presets/bh-showcase.json';
 import type { PresetConfig } from '../../core/types';
 import type { ObservationBand } from '../../render/post/hdrPostPipeline';
 import { TONE_MAPPING_MODES, type ToneMappingMode } from '../../render/post/postMath';
+import { CLOCK_KINDS, type ClockKind, type ClockSpec } from '../../physics/schwarzschildClocks';
 
-export type ViewMode = 'overview' | 'surface' | 'infall' | 'split';
-export const VIEWS: readonly ViewMode[] = ['overview', 'surface', 'infall', 'split'];
+/** 'clocks'（Phase 6 / 6A）：時計を置いて、BH の内と外の時間の進み方と見え方を比べる（ADR 0013） */
+export type ViewMode = 'overview' | 'surface' | 'infall' | 'split' | 'clocks';
+export const VIEWS: readonly ViewMode[] = ['overview', 'surface', 'infall', 'split', 'clocks'];
 
 export type MassPreset = 'stellar' | 'sgrA' | 'supermassive';
 export const MASSES: readonly MassPreset[] = ['stellar', 'sgrA', 'supermassive'];
@@ -39,6 +41,37 @@ export const SPLIT_START_RANGE: RadiusRange = { min: 1.05, max: 6, default: 2.2 
 /** 特異点の手前で自動停止する半径 [R_s]（SPEC §3：既知の物理で記述できない領域に入らない） */
 export const SINGULARITY_STOP_RADIUS = 0.12;
 
+// ───────────────────────────── 時計（Phase 6 / 6A, ADR 0013） ─────────────────────────────
+
+export { CLOCK_KINDS, type ClockKind, type ClockSpec };
+/** 置ける時計の最大数（遠方の観測者は別） */
+export const MAX_CLOCKS = 4;
+/** 時計の種類ごとの半径の範囲 [R_s]（静止は地平面のすぐ外まで、円軌道は光子球 1.5 の外） */
+export const CLOCK_RADIUS_RANGE: Record<ClockKind, RadiusRange> = {
+  static: { min: 1.02, max: 20, default: 2 },
+  dropFromRest: { min: 1.5, max: 20, default: 6 },
+  raindrop: { min: 1.5, max: 20, default: 6 },
+  circular: { min: 1.6, max: 20, default: 4 },
+};
+/** 遠方の観測者（静止）の半径 [R_s] */
+export const DISTANT_RADIUS_RANGE: RadiusRange = { min: 10, max: 200, default: 40 };
+export const DEFAULT_CLOCKS: readonly ClockSpec[] = [
+  { kind: 'static', radius: 2 },
+  { kind: 'dropFromRest', radius: 6 },
+  { kind: 'raindrop', radius: 6 },
+];
+
+export function clampClockRadius(kind: ClockKind, r: number): number {
+  const range = CLOCK_RADIUS_RANGE[kind];
+  if (!Number.isFinite(r)) return range.default;
+  return Math.min(range.max, Math.max(range.min, r));
+}
+
+export function clampDistantRadius(r: number): number {
+  if (!Number.isFinite(r)) return DISTANT_RADIUS_RANGE.default;
+  return Math.min(DISTANT_RADIUS_RANGE.max, Math.max(DISTANT_RADIUS_RANGE.min, r));
+}
+
 export function startRadiusRange(view: ViewMode): RadiusRange | null {
   if (view === 'infall') return INFALL_START_RANGE;
   if (view === 'split') return SPLIT_START_RANGE;
@@ -64,8 +97,8 @@ export function radiusToLogSlider(range: RadiusRange, r: number): number {
 
 // ───────────────────────────── JSON プリセット ─────────────────────────────
 
-export type BhPresetId = 'planet-surface' | 'infall-comparison' | 'hover-vs-fall';
-export const PRESET_IDS: readonly BhPresetId[] = ['planet-surface', 'infall-comparison', 'hover-vs-fall'];
+export type BhPresetId = 'planet-surface' | 'infall-comparison' | 'hover-vs-fall' | 'time-clocks';
+export const PRESET_IDS: readonly BhPresetId[] = ['planet-surface', 'infall-comparison', 'hover-vs-fall', 'time-clocks'];
 
 export interface BhPresetParams {
   view: ViewMode;

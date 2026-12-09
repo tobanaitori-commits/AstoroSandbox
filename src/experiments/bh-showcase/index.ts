@@ -11,6 +11,14 @@ import {
 } from '../../core/floatingOrigin';
 import type { CameraKeyframe } from '../../core/cameraPath';
 import {
+  DEFAULT_TIME_CONTROL,
+  SnapshotRing,
+  advanceForFrame,
+  applyTimeAction,
+  type FrameAdvance,
+  type TimeControlState,
+} from '../../core/timeControl';
+import {
   CONFIDENCE_BADGES,
   type BadgeEntry,
   type CaptureSubtitleData,
@@ -18,10 +26,12 @@ import {
   type EngineContext,
   type ExperimentModule,
   type OfflineRenderOptions,
+  type PickInfo,
   type PresetConfig,
   type QualityPreset,
   type TelemetryFrame,
   type TelemetryValue,
+  type TimeTelemetry,
 } from '../../core/types';
 import { blackbodyLinearRgb } from '../../physics/blackbody';
 import {
@@ -35,6 +45,7 @@ import {
   betaReferenceFrame,
   boostedTetrad,
   circularOrbitAngularVelocity,
+  circularOrbitTetrad,
   circularOrbitLocalSpeed,
   clampedHoverBlueshift,
   createFreeFallFromRest,
@@ -50,6 +61,7 @@ import {
   photonTemperatureFromKeV,
   photonTemperatureK,
   radialTidalAccelerationPerLength,
+  raindropTetrad,
   relativeSpeedToRaindrop,
   relativeSpeedToStatic,
   schwarzschildRadiusKm,
@@ -72,13 +84,28 @@ import {
   stripTiles,
 } from '../../render/post/offlineAccumulation';
 import { TONE_MAPPING_MODES, type ToneMappingMode } from '../../render/post/postMath';
+import {
+  createClockWorldline,
+  distantClockFinalSeen,
+  distantClockSeenBy,
+  seenByDistantObserver,
+  type ClockEvent,
+  type ClockWorldline,
+  type SeenEmission,
+} from '../../physics/schwarzschildClocks';
+import { pickAlongPgRay, type PickTarget } from '../../physics/pgRayPick';
 import { BhPhase1Raytracer } from '../../render/raytracer/bhPhase1Raytracer';
+import { ClockBoard, circularPlaneE2, clockLocalTime, splitViewportNdc, type PlacedClock } from './clockBoard';
+import { ClockProbeLut, MAX_PROBES } from '../../render/raytracer/clockProbeLut';
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
 import { galacticRotationRowMajor } from '../../render/raytracer/skyfield';
 import {
+  CLOCK_KINDS,
+  DEFAULT_CLOCKS,
   DEFAULT_MASS,
+  DISTANT_RADIUS_RANGE,
   INFALL_START_RANGE,
   MASSES,
   MASS_SOLAR,
@@ -87,7 +114,9 @@ import {
   SINGULARITY_STOP_RADIUS,
   SPLIT_START_RANGE,
   VIEWS,
+  clampDistantRadius,
   clampStartRadius,
+  type ClockKind,
   presetById,
   type BhPresetId,
   type MassPreset,
@@ -115,9 +144,21 @@ export { DEFAULT_MASS, MASS_SOLAR, PLANET_ORBIT, type MassPreset, type ViewMode 
  * 再生速度（落下・分割）：dT/dt_real = FALL_PLAYBACK · r^{3/2}（r は落下者の半径）。r^{3/2} は自由落下の力学時間の尺度で、
  *   どの開始半径・どの段階でも数秒ずつで進むようにする（再生速度の可変は演出 [ILLUSTRATIVE]、HUD に倍率を常時表示）。
  *
+ *   clocks（Phase 6 / 6A, ADR 0013）：時計（静止・静止落下・雨滴・円軌道、最大 4 個）を置き、同じ PG 座標時 T で進める。
+ *               カメラは遠方の静止観測者（r_d）か、任意の時計に乗せる。時計は放射時刻 T_emit で参照するビーコンとして描く。
+ *               HUD には動径方向の光（src/physics/schwarzschildClocks.ts）で結んだ「見えている時刻」を出す。
+ *
+ * 時間制御（Phase 6 / 6A）：EngineCommand type 'time'（src/core/timeControl.ts）。全視点で一時停止・コマ送り・速度（自動／手動）・
+ *   基準時計（無限遠の静止時計／カメラ）・巻き戻し（スナップショット）。状態はすべて PG 座標時 T で進める（同時刻の約束）。
+ *
  * UI コマンド（EngineCommand type 'experiment'）：
  *   view: ViewMode、mass: MassPreset、band、toneMapping、disk、showGrid、
- *   preset: JSON プリセット ID、startRadius: number [R_s]、fallPlay: boolean、fallRestart
+ *   preset: JSON プリセット ID、startRadius: number [R_s]、fallPlay: boolean（時間制御の再生／一時停止）、fallRestart、
+ *   clockAdd: ClockKind、clockAddAt: { kind, x, y, z, nx, ny, nz }（その点に置く、ADR 0014）、clockRemove: index、clockSelect: index、
+ *   clockKind: ClockKind（選択中）、clockRadius: number（選択中）、clockCopy: index、clockPaste: 省略 or { x, y, z, nx, ny, nz }、
+ *   cameraOn: index（−1 = 遠方の観測者）、distantRadius: number、clocksRestart
+ * 配置の編集の取り消し（EngineCommand type 'edit'）：undo / redo（時刻の巻き戻しとは別物、ADR 0014 §2.3）。
+ * 画面上の点の解釈（pick）：時計視点で、描画と同じ光線を CPU でたどり、時計（放射時刻の位置）か置く面（赤道面）の点を返す。
  *
  * 看板シーン 1 の基準配置（SPEC v3.1 §1.3）：10⁸ M☉、降着円盤 r = 3〜8.5 R_s、惑星軌道 r = 10 R_s（傾斜 10°）。
  *   惑星の中心は常に r = 10、半径 0.28 なので最内点 r = 9.72 > 8.5（円盤外縁）。全公転位相で円盤を突き抜けない。
@@ -159,6 +200,74 @@ const FALL_DIR: Float64Vec3 = [
  * どちらのモードでも外部の観測者の光線の運命は同じ（地平面を逆向きに越えられないため、過去地平面へ漸近して捕獲）。
  */
 const GPU_INSIDE_MODE_RADIUS = 1.1;
+
+/** 時計どうしの方位の間隔（y 軸まわり、FALL_DIR を中心に並べる。仰角 25° を保つので円盤に突入しない） */
+const CLOCK_SPACING = (11 * Math.PI) / 180;
+/** ビーコンの表示半径 [R_s]（誇張 [ILLUSTRATIVE]） */
+const PROBE_DISPLAY_RADIUS = 0.12;
+/** ビーコンの放射体の黒体温度 [K] */
+const PROBE_TEMP_K = 8000;
+/** 遠方の観測者・時計に乗った観測者の既定の視野角 [deg] */
+const CLOCKS_DISTANT_FOV = 22;
+const CLOCKS_RIDE_FOV = 75;
+/** 巻き戻し直後に「ツール操作」表示を出す実時間 [s] */
+const REWIND_NOTICE_SECONDS = 6;
+
+/** 1, 2, 5 × 10^k のうち x 以上で最小の値 */
+function niceCeil(x: number): number {
+  if (!(x > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(x));
+  for (const m of [1, 2, 5, 10]) if (m * p >= x * (1 - 1e-12)) return m * p;
+  return 10 * p;
+}
+
+function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
+  return typeof v === 'object' && v !== null;
+}
+
+/** コマンドの値 { x, y, z, nx, ny, nz } を置く点と面の法線に（どれかが有限の数でなければ null） */
+function readPlaceAt(v: unknown): { point: Float64Vec3; normal: Float64Vec3 } | null {
+  if (!isRecord(v)) return null;
+  const n = ['x', 'y', 'z', 'nx', 'ny', 'nz'].map((k) => v[k]);
+  if (!n.every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
+  const [x, y, z, nx, ny, nz] = n as number[];
+  if (!(Math.hypot(nx, ny, nz) > 0)) return null;
+  return { point: [x, y, z], normal: [nx, ny, nz] };
+}
+
+/** 置く面（ADR 0014 §2.2：6A は赤道面 y = 0 の 1 つ） */
+const PLACE_PLANE_NORMAL: Float64Vec3 = [0, 1, 0];
+/** 当たり判定の画面上の許容 [px]（描画バッファの画素） */
+const PICK_TOLERANCE_PX = 6;
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * 巻き戻し用のスナップショット（ADR 0012 (a)）。状態は PG 座標時と少数の設定で決まる。
+ * 時計の配置は持たない（配置は「元に戻す」で扱い、巻き戻しでは変えない：ADR 0014 §2.3）。カメラの時計は ID で覚える。
+ */
+interface BhSnapshot {
+  view: ViewMode;
+  simTime: number;
+  properTime: number;
+  fall: FreeFallState;
+  hoverTau: number;
+  singularity: boolean;
+  infallStart: number;
+  splitStart: number;
+  cameraOnId: number | null;
+  distantRadius: number;
+}
+
+/** 時計の今の状態（step で更新、テレメトリで使う） */
+interface ClockNow {
+  event: ClockEvent;
+  pos: Float64Vec3;
+  /** 遠方の観測者（同じ動径上）がいま見ている放射（円軌道は null） */
+  seen: SeenEmission | null;
+}
 
 interface RayQuality {
   maxSteps: number;
@@ -249,27 +358,50 @@ class BhShowcaseExperiment implements ExperimentModule {
   private infallStart = INFALL_START_RANGE.default;
   private splitStart = SPLIT_START_RANGE.default;
   private fall: FreeFallState = createFreeFallFromRest(INFALL_START_RANGE.default);
-  private fallPlaying = true;
   private singularity = false;
   private hoverTau = 0;
   private playbackRate = 0;
+
+  // 時間制御（Phase 6 / 6A）
+  private time: TimeControlState = { ...DEFAULT_TIME_CONTROL };
+  private stepRequested = false;
+  private lastAdvance: FrameAdvance = { dT: 0, limited: false, referenceSecondsPerRealSecond: 0 };
+  private lastDtReal = 0;
+  private readonly snapshots = new SnapshotRing<BhSnapshot>(12);
+  private rewoundUntil = -Infinity;
+  private elapsed = 0;
+  /** 直前に保存した「開始」のスナップショット（リスタートが続くときは上書きして、他の保存を押し出さない） */
+  private startSnapshotId: number | null = null;
+  /** 前フレームのカメラの識別（視点・乗っている時計）。切り替えたフレームでは地平面の通過を判定しない */
+  private prevCameraKey = '';
+
+  // 時計（Phase 6 / 6A）
+  /** 時計の配置（種類・半径・方向・解放時刻）と、元に戻す／やり直しの履歴（ADR 0014） */
+  private readonly board = new ClockBoard(FALL_DIR, CLOCK_SPACING);
+  /** clockLines などを作った配置の版（board.version と違えば作り直す） */
+  private builtVersion = -1;
+  private clockLines: ClockWorldline[] = [];
+  private clockDirs: Float64Vec3[] = [];
+  private clockE2: Float64Vec3[] = [];
+  private clockLutSpan: number[] = [];
+  private clockNow: ClockNow[] = [];
+  /** カメラを乗せた時計の番号（−1 = 遠方の観測者）と ID（配置の編集で番号がずれても同じ時計に乗り続ける） */
+  private cameraOn = -1;
+  private cameraOnId: number | null = null;
+  /** 画面上の点の解釈（pick）に使う、最後に描いたフレームの視点ごとの縦横比と、画面分割の左の幅の割合（分割なしは null） */
+  private pickAspects: number[] = [1];
+  private pickSplitFrac: number | null = null;
+  private distantRadius = DISTANT_RADIUS_RANGE.default;
+  private selectedClock = 0;
+  private probeLut: ClockProbeLut | null = null;
+  private probeTick = 1;
 
   /** 今フレームの視点（split では [ホバリング, 自由落下]） */
   private observers: ObserverView[] = [];
 
   // 撮影モード（1C）
   /** 撮影開始前のリアルタイム状態（endCapture で戻す） */
-  private realtimeBackup: {
-    view: ViewMode;
-    simTime: number;
-    properTime: number;
-    fall: FreeFallState;
-    hoverTau: number;
-    fallPlaying: boolean;
-    singularity: boolean;
-    infallStart: number;
-    splitStart: number;
-  } | null = null;
+  private realtimeBackup: { snap: BhSnapshot; time: TimeControlState } | null = null;
   /** 俯瞰・地表の撮影時刻の起点：simTime = sim + SIM_SPEED·(t − tVideo)。視点切替時に張り直す。 */
   private captureBase: { sim: number; tVideo: number } | null = null;
 
@@ -292,10 +424,16 @@ class BhShowcaseExperiment implements ExperimentModule {
     this.post = new HdrPostPipeline(ctx.renderer);
     this.raytracer.uniforms.uSkyCube.value = this.skyCube.texture;
     this.raytracer.uniforms.uSkyCubeLdr.value = this.skyCube.encodeLdr ? 1 : 0;
+    this.probeLut = new ClockProbeLut();
+    this.raytracer.uniforms.uProbeLut.value = this.probeLut.texture;
   }
 
   setup(ctx: EngineContext, preset?: PresetConfig): void {
     if (preset) this.applyConfig(preset);
+    // 時計は時計視点のプリセットだけ既定の 3 個から、他は 0 個から（どの視点でも右クリックで置ける、ADR 0014）。
+    // 一度でも配置が変わったあと（コンテキスト復帰など）は配置を残す
+    if (this.board.version === 0 && this.view !== 'clocks') this.board.reset([], this.simTime);
+    this.rebuildClocks();
     this.restartFall();
     this.activateCamera(ctx);
   }
@@ -315,6 +453,7 @@ class BhShowcaseExperiment implements ExperimentModule {
     const p = c.preset;
     this.preset = typeof p === 'string' && (PRESET_IDS as readonly string[]).includes(p) ? (p as BhPresetId) : this.preset;
     if (typeof c.startRadius === 'number') this.setStartRadius(c.startRadius);
+    if (typeof c.distantRadius === 'number') this.distantRadius = clampDistantRadius(c.distantRadius);
   }
 
   private setStartRadius(r: number): void {
@@ -330,11 +469,146 @@ class BhShowcaseExperiment implements ExperimentModule {
     return this.view === 'infall' || this.view === 'split';
   }
 
-  private restartFall(): void {
+  /** 落下・分割のリスタート。restartClocks なら時計もすべて今の時刻で解放し直す（視点の切り替えでは時計はそのまま続ける） */
+  private restartFall(restartClocks = true): void {
     this.fall = createFreeFallFromRest(this.startRadius);
     this.hoverTau = 0;
     this.singularity = false;
-    this.fallPlaying = true;
+    if (restartClocks) this.board.restart(this.simTime, false);
+    this.syncClocks(null);
+    if (this.view === 'clocks') this.properTime = 0;
+    this.time = { ...this.time, paused: false };
+    this.prevPos = null;
+    this.post?.resetHistory();
+    if (this.isFallView || this.view === 'clocks') {
+      if (this.startSnapshotId !== null && this.snapshots.latestId() === this.startSnapshotId) this.snapshots.remove(this.startSnapshotId);
+      this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.simTime, this.makeSnapshot());
+    }
+  }
+
+  // ── 時計（Phase 6 / 6A）──────────────────────────────────────────────
+
+  /** 時計の配置（種類・半径・方向・解放時刻） */
+  private get clockSpecs(): readonly PlacedClock[] {
+    return this.board.clocks;
+  }
+
+  /** 時計の世界線・方向・静止落下の表を作り直す（時計の構成が変わったときだけ） */
+  private rebuildClocks(): void {
+    const n = this.clockSpecs.length;
+    this.clockLines = this.clockSpecs.map((c) => createClockWorldline(c, SINGULARITY_STOP_RADIUS));
+    this.clockDirs = [];
+    this.clockE2 = [];
+    this.clockLutSpan = [];
+    for (let i = 0; i < n; i++) {
+      const c = this.clockSpecs[i];
+      this.clockDirs.push(c.dir);
+      // 円軌道の面：動径方向と、置く面の中でそれに直交する方向（法線 = E1 × E2）
+      this.clockE2.push(circularPlaneE2(c.dir, c.normal));
+      this.clockLutSpan.push(c.kind === 'dropFromRest' && this.probeLut ? this.probeLut.fill(i, this.clockLines[i]) : 1);
+    }
+    this.clockNow = [];
+    this.selectedClock = Math.min(this.selectedClock, Math.max(0, n - 1));
+    this.builtVersion = this.board.version;
+  }
+
+  /**
+   * 配置が変わったら世界線を作り直し、カメラを乗せた時計の番号を ID から引き直す（消えていれば遠方の観測者へ）。
+   * カメラの時計が消えた・種類が変わったときはカメラを付け直す（ctx が null なら付け直さない：setup 前など）。
+   */
+  private syncClocks(ctx: EngineContext | null): void {
+    if (this.builtVersion === this.board.version) return;
+    const prevKind = this.cameraOn >= 0 ? this.clockSpecs[this.cameraOn]?.kind : undefined;
+    const prevCam = this.cameraOn;
+    this.rebuildClocks();
+    const idx = this.cameraOnId === null ? -1 : this.board.indexOf(this.cameraOnId);
+    if (idx < 0) this.cameraOnId = null;
+    this.cameraOn = idx;
+    const kindChanged = idx >= 0 && this.clockSpecs[idx].kind !== prevKind;
+    if (ctx && this.view === 'clocks' && ((prevCam >= 0 && idx < 0) || kindChanged)) {
+      this.singularity = false;
+      this.activateCamera(ctx);
+    }
+  }
+
+  /** 置いた時計を選ぶ */
+  private selectAfterAdd(ctx: EngineContext, id: number): void {
+    this.syncClocks(ctx);
+    const i = this.board.indexOf(id);
+    if (i >= 0) this.selectedClock = i;
+  }
+
+  /** 時空図・表の時刻（最後のリスタートから）：T − origin */
+  private get clockT(): number {
+    return this.simTime - this.board.state.origin;
+  }
+
+  private clockPosition(i: number, ev: ClockEvent): Float64Vec3 {
+    const spec = this.clockSpecs[i];
+    const e1 = this.clockDirs[i];
+    if (spec.kind === 'circular') {
+      const e2 = this.clockE2[i];
+      return [
+        spec.radius * (Math.cos(ev.phi) * e1[0] + Math.sin(ev.phi) * e2[0]),
+        spec.radius * (Math.cos(ev.phi) * e1[1] + Math.sin(ev.phi) * e2[1]),
+        spec.radius * (Math.cos(ev.phi) * e1[2] + Math.sin(ev.phi) * e2[2]),
+      ];
+    }
+    return vec3Scale(e1, ev.r);
+  }
+
+  /** 時計 i に乗った観測者のテトラッド */
+  private clockTetrad(i: number, ev: ClockEvent, pos: Float64Vec3): Tetrad {
+    const spec = this.clockSpecs[i];
+    switch (spec.kind) {
+      case 'static':
+        return staticTetrad(pos);
+      case 'circular':
+        return circularOrbitTetrad(pos, vec3Cross(this.clockDirs[i], this.clockE2[i]));
+      case 'raindrop':
+        return raindropTetrad(pos);
+      case 'dropFromRest':
+        return ev.uR === 0 ? staticTetrad(pos) : freeFallFromRestTetrad(pos, spec.radius);
+    }
+  }
+
+  private isFalling(kind: ClockKind): boolean {
+    return kind === 'dropFromRest' || kind === 'raindrop';
+  }
+
+  // ── 巻き戻し（ADR 0012 (a)）──────────────────────────────────────────
+
+  private makeSnapshot(): BhSnapshot {
+    return {
+      view: this.view,
+      simTime: this.simTime,
+      properTime: this.properTime,
+      fall: this.fall,
+      hoverTau: this.hoverTau,
+      singularity: this.singularity,
+      infallStart: this.infallStart,
+      splitStart: this.splitStart,
+      cameraOnId: this.cameraOnId,
+      distantRadius: this.distantRadius,
+    };
+  }
+
+  private applySnapshot(ctx: EngineContext | null, b: BhSnapshot): void {
+    const viewChanged = b.view !== this.view;
+    const camIdx = b.cameraOnId === null ? -1 : this.board.indexOf(b.cameraOnId);
+    const cameraChanged = camIdx !== this.cameraOn;
+    this.view = b.view;
+    this.simTime = b.simTime;
+    this.properTime = b.properTime;
+    this.fall = b.fall;
+    this.hoverTau = b.hoverTau;
+    this.singularity = b.singularity;
+    this.infallStart = b.infallStart;
+    this.splitStart = b.splitStart;
+    this.distantRadius = b.distantRadius;
+    this.cameraOn = camIdx;
+    this.cameraOnId = camIdx >= 0 ? b.cameraOnId : null;
+    if (ctx && (viewChanged || cameraChanged)) this.activateCamera(ctx);
     this.prevPos = null;
     this.post?.resetHistory();
   }
@@ -344,13 +618,30 @@ class BhShowcaseExperiment implements ExperimentModule {
       this.activateCamera(ctx);
       return;
     }
+    if (command.type === 'time') {
+      const a = command.action;
+      if (a.kind === 'step') this.stepRequested = true;
+      else if (a.kind === 'snapshot') this.snapshots.push('time.snapshot.manual', this.simTime, this.makeSnapshot());
+      else if (a.kind === 'restore') {
+        const e = this.snapshots.get(a.id);
+        if (!e) return;
+        this.applySnapshot(ctx, e.data);
+        this.time = { ...this.time, paused: true };
+        this.rewoundUntil = this.elapsed + REWIND_NOTICE_SECONDS;
+      } else this.time = applyTimeAction(this.time, a);
+      return;
+    }
+    if (command.type === 'edit') {
+      if (command.action === 'undo' ? this.board.undo() : this.board.redo()) this.syncClocks(ctx);
+      return;
+    }
     if (command.type !== 'experiment') return;
     const v = command.value;
     switch (command.name) {
       case 'view':
         if (typeof v === 'string' && (VIEWS as readonly string[]).includes(v) && v !== this.view) {
           this.view = v as ViewMode;
-          if (this.isFallView) this.restartFall();
+          if (this.isFallView || this.view === 'clocks') this.restartFall(false);
           this.activateCamera(ctx);
         }
         break;
@@ -368,6 +659,9 @@ class BhShowcaseExperiment implements ExperimentModule {
           showGrid: params.showGrid,
           ...(params.startRadius !== undefined ? { startRadius: params.startRadius } : {}),
         });
+        // プリセットは時計の配置も決める（時計視点のプリセットだけ既定の 3 個、他は 0 個）
+        this.board.reset(params.view === 'clocks' ? DEFAULT_CLOCKS : [], this.simTime);
+        this.cameraOnId = null;
         this.restartFall();
         this.activateCamera(ctx);
         break;
@@ -379,10 +673,63 @@ class BhShowcaseExperiment implements ExperimentModule {
         }
         break;
       case 'fallPlay':
-        if (typeof v === 'boolean' && !this.singularity) this.fallPlaying = v;
+        if (typeof v === 'boolean' && !this.singularity) this.time = { ...this.time, paused: !v };
         return;
       case 'fallRestart':
         this.restartFall();
+        break;
+      case 'clocksRestart':
+        // リスタートは配置の編集として記録する（元に戻すで解放時刻が戻る）
+        this.board.restart(this.simTime, true);
+        this.restartFall();
+        break;
+      case 'clockAdd':
+        if (typeof v === 'string' && (CLOCK_KINDS as readonly string[]).includes(v)) {
+          const res = this.board.add(v as ClockKind, this.simTime);
+          if (res.ok) this.selectAfterAdd(ctx, res.id);
+        }
+        return;
+      case 'clockAddAt': {
+        const at = readPlaceAt(v);
+        const kind = isRecord(v) ? v.kind : undefined;
+        if (at && typeof kind === 'string' && (CLOCK_KINDS as readonly string[]).includes(kind)) {
+          const res = this.board.add(kind as ClockKind, this.simTime, at);
+          if (res.ok) this.selectAfterAdd(ctx, res.id);
+        }
+        return;
+      }
+      case 'clockCopy':
+        if (typeof v === 'number' && Number.isInteger(v)) this.board.copy(v);
+        return;
+      case 'clockPaste': {
+        const res = this.board.paste(this.simTime, readPlaceAt(v) ?? undefined);
+        if (res.ok) this.selectAfterAdd(ctx, res.id);
+        return;
+      }
+      case 'clockRemove':
+        if (typeof v === 'number' && Number.isInteger(v) && this.board.remove(v)) this.syncClocks(ctx);
+        return;
+      case 'clockSelect':
+        if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < this.clockSpecs.length) this.selectedClock = v;
+        return;
+      case 'clockKind':
+        if (typeof v === 'string' && (CLOCK_KINDS as readonly string[]).includes(v) && this.board.setKind(this.selectedClock, v as ClockKind)) {
+          this.syncClocks(ctx);
+        }
+        return;
+      case 'clockRadius':
+        if (typeof v === 'number' && this.board.setRadius(this.selectedClock, v)) this.syncClocks(ctx);
+        return;
+      case 'cameraOn':
+        if (typeof v === 'number' && Number.isInteger(v) && v >= -1 && v < this.clockSpecs.length && v !== this.cameraOn) {
+          this.cameraOn = v;
+          this.cameraOnId = v >= 0 ? this.clockSpecs[v].id : null;
+          this.singularity = false;
+          this.activateCamera(ctx);
+        }
+        break;
+      case 'distantRadius':
+        if (typeof v === 'number') this.distantRadius = clampDistantRadius(v);
         break;
       case 'mass':
         if (typeof v === 'string' && (MASSES as readonly string[]).includes(v)) this.mass = v as MassPreset;
@@ -410,36 +757,50 @@ class BhShowcaseExperiment implements ExperimentModule {
     if (!rt) return;
     const u = rt.uniforms;
 
-    // ── 時間：俯瞰・地表は一定倍率、落下・分割は落下者の半径に応じた可変倍率（PG 座標時 T）──
-    // 撮影中（ctx.capture）は壁時計を使わず、映像時刻 t = k / fps（dt = 1/fps 固定）だけで決定的に進める（SPEC §9.2）。
-    let simDt = 0;
-    if (this.isFallView) {
-      const rate = this.fallPlaying && !this.singularity ? FALL_PLAYBACK * this.fall.r ** 1.5 : 0;
-      this.playbackRate = rate;
-      if (rate > 0) {
-        const prevT = this.fall.T;
-        this.fall = advanceFreeFallFromRest(this.fall, dt * rate, SINGULARITY_STOP_RADIUS);
-        const dT = this.fall.T - prevT;
-        this.simTime += dT;
-        // ホバリング側の固有時間：dτ = √(1 − 1/r₀) dT（r 一定なので PG の T = シュワルツシルトの t）
-        this.hoverTau += staticClockRate(this.fall.r0) * dT;
-        if (this.fall.r <= SINGULARITY_STOP_RADIUS * (1 + 1e-9)) {
-          this.singularity = true;
-          this.fallPlaying = false;
-        }
-      }
-    } else if (ctx.capture) {
+    // ── 時間（Phase 6 / 6A の共通時間制御, ADR 0013）──
+    // 状態はすべて PG 座標時 T で進める。自動の速度は従来どおり（俯瞰・地表は一定倍率、落下は r^{3/2} に比例）。
+    // 撮影中（ctx.capture）は壁時計を使わず dt = 1/fps だけで決定的に進め、一時停止・コマ送りは無視する（SPEC §9.2）。
+    this.elapsed = ctx.elapsedSeconds;
+    this.lastDtReal = dt;
+    const tUnit = geometricTimeUnitSeconds(MASS_SOLAR[this.mass]);
+    const preFrame = this.isFallView || this.view === 'clocks' ? this.makeSnapshot() : null;
+    const prevCamR = vec3Length(this.obsPos);
+    const refRate = this.time.reference === 'camera' && this.obsTetrad ? 1 / this.obsTetrad.u[0] : 1;
+    let adv: FrameAdvance;
+    if (ctx.capture && this.time.mode === 'auto' && (this.view === 'overview' || this.view === 'surface')) {
       // 起点からの絶対計算（フレームごとの加算誤差を溜めない）：T = T₀ + SIM_SPEED·(t − t₀)
       if (!this.captureBase) this.captureBase = { sim: this.simTime, tVideo: ctx.capture.timeSec - dt };
       const next = this.captureBase.sim + SIM_SPEED * (ctx.capture.timeSec - this.captureBase.tVideo);
-      simDt = next - this.simTime;
-      this.simTime = next;
-      this.playbackRate = SIM_SPEED;
+      adv = { dT: next - this.simTime, limited: false, referenceSecondsPerRealSecond: SIM_SPEED * refRate * tUnit };
     } else {
-      simDt = dt * SIM_SPEED;
-      this.simTime += simDt;
-      this.playbackRate = SIM_SPEED;
+      const st = ctx.capture ? { ...this.time, paused: false } : this.time;
+      adv = advanceForFrame(st, {
+        dtReal: dt,
+        autoDT: this.autoDT(dt),
+        refRate,
+        timeUnitSeconds: tUnit,
+        stepRequested: this.stepRequested && !ctx.capture,
+      });
     }
+    this.stepRequested = false;
+    this.lastAdvance = adv;
+    let simDt = adv.dT;
+    if (this.isFallView) {
+      simDt = 0;
+      if (adv.dT > 0 && !this.singularity) {
+        const prevT = this.fall.T;
+        this.fall = advanceFreeFallFromRest(this.fall, adv.dT, SINGULARITY_STOP_RADIUS);
+        simDt = this.fall.T - prevT;
+        // ホバリング側の固有時間：dτ = √(1 − 1/r₀) dT（r 一定なので PG の T = シュワルツシルトの t）
+        this.hoverTau += staticClockRate(this.fall.r0) * simDt;
+        if (this.fall.r <= SINGULARITY_STOP_RADIUS * (1 + 1e-9)) {
+          this.singularity = true;
+          if (!ctx.capture) this.time = { ...this.time, paused: true };
+        }
+      }
+    }
+    this.simTime += simDt;
+    this.playbackRate = dt > 0 ? simDt / dt : 0;
     const T = this.simTime;
 
     // ── 惑星の円軌道（座標時 T に対して Ω = √(M/r³)、厳密）──
@@ -454,6 +815,9 @@ class BhShowcaseExperiment implements ExperimentModule {
       [Math.cos(phase) * e1[0] + Math.sin(phase) * e2[0], Math.cos(phase) * e1[1] + Math.sin(phase) * e2[1], Math.cos(phase) * e1[2] + Math.sin(phase) * e2[2]],
       PLANET_ORBIT,
     );
+
+    // ── 時計（どの視点でも置ける・見える、ADR 0014）──
+    this.updateClocks(ctx, simDt);
 
     // ── 観測者とカメラ ──
     const rig = ctx.cameraRig;
@@ -522,11 +886,17 @@ class BhShowcaseExperiment implements ExperimentModule {
         diskLightBase[2] * Math.exp(-tau.z * airmass),
       );
       this.observers = [main];
+    } else if (this.view === 'clocks') {
+      main = this.clocksCamera(ctx, rig.yaw, rig.pitch, rig.distance);
+      this.obsBeta = Number.NaN;
+      u.uSurfaceMode.value = 0;
+      u.uPlanetEnabled.value = 0;
+      this.observers = [main];
     } else {
       // 落下（infall）・分割（split）：動径方向 FALL_DIR 上の観測者。視線は BH 方向を基準に rig.yaw/pitch で回す。
       const fallPos = vec3Scale(FALL_DIR, this.fall.r);
       const fallTetrad = freeFallFromRestTetrad(fallPos, this.fall.r0);
-      const cam = this.fallCamera(rig.yaw, rig.pitch);
+      const cam = this.fallCamera(rig.yaw, rig.pitch, FALL_DIR);
       main = { pos: fallPos, tetrad: fallTetrad, ...cam, fovDeg: rig.distance };
       this.obsBeta = Number.NaN;
       u.uSurfaceMode.value = 0;
@@ -540,14 +910,23 @@ class BhShowcaseExperiment implements ExperimentModule {
       }
     }
 
-    // 観測者の固有時間：俯瞰・地表は dτ = dT / u^T（r 一定の観測者では dT = dt）、落下はサイクロイドの閉形式
+    // 観測者の固有時間：俯瞰・地表は dτ = dT / u^T（r 一定の観測者では dT = dt）、落下はサイクロイドの閉形式、
+    // 時計に乗ったカメラは時計の固有時間（clocksCamera で設定）
     if (this.isFallView) this.properTime = this.fall.tau;
-    else this.properTime += simDt / main.tetrad.u[0];
+    else if (this.view !== 'clocks' || this.cameraOn < 0) this.properTime += simDt / main.tetrad.u[0];
     this.obsPos = main.pos;
     this.obsTetrad = main.tetrad;
 
+    // 地平面を越えた瞬間：越える直前（前フレーム）の状態を巻き戻し用に自動保存（ADR 0012 (a)）
+    const camR = vec3Length(main.pos);
+    const cameraKey = `${this.view}:${this.cameraOn}`;
+    if (preFrame && cameraKey === this.prevCameraKey && prevCamR > 1 && camR <= 1 && !ctx.capture) {
+      this.snapshots.push('time.snapshot.horizon', preFrame.simTime, preFrame);
+    }
+    this.prevCameraKey = cameraKey;
+
     // 無限遠の静止光源（星）に対する周波数比（重力青方偏移＋ドップラー）
-    if (this.isFallView) {
+    if (this.isFallView || this.view === 'clocks') {
       this.gForward = skyFrequencyRatioSafe(main.pos, main.tetrad, main.fwd);
     } else {
       this.gForward = skyFrequencyRatio(main.pos, main.tetrad, main.fwd);
@@ -611,9 +990,9 @@ class BhShowcaseExperiment implements ExperimentModule {
     this.prevPos = pos;
   }
 
-  /** 落下・分割視点のカメラ：基準の前方 = BH 方向（−FALL_DIR）、基準の上 = 円盤の回転軸を視線に直交化したもの */
-  private fallCamera(yaw: number, pitch: number): { fwd: Float64Vec3; right: Float64Vec3; up: Float64Vec3 } {
-    const f0 = vec3Scale(FALL_DIR, -1);
+  /** 落下・分割・時計視点のカメラ：基準の前方 = BH 方向（−dir）、基準の上 = 円盤の回転軸を視線に直交化したもの */
+  private fallCamera(yaw: number, pitch: number, dir: Float64Vec3): { fwd: Float64Vec3; right: Float64Vec3; up: Float64Vec3 } {
+    const f0 = vec3Scale(dir, -1);
     const u0 = vec3Normalize(vec3Sub([0, 1, 0], vec3Scale(f0, f0[1])));
     const r0 = vec3Cross(f0, u0);
     const cp = Math.cos(pitch);
@@ -624,6 +1003,100 @@ class BhShowcaseExperiment implements ExperimentModule {
     ]);
     const right = vec3Normalize(vec3Cross(fwd, u0));
     return { fwd, right, up: vec3Cross(right, fwd) };
+  }
+
+  /** 自動速度で 1 フレームに進める PG 座標時（従来の演出的な再生速度 [ILLUSTRATIVE]） */
+  private autoDT(dt: number): number {
+    if (this.isFallView) return this.singularity ? 0 : FALL_PLAYBACK * this.fall.r ** 1.5 * dt;
+    if (this.view === 'clocks') {
+      // カメラが乗っている落下時計、なければ落下中の時計の最小半径に合わせて減速（地平面付近を数秒ずつ見せる）
+      let rRef = Infinity;
+      const cam = this.cameraOn >= 0 ? this.clockNow[this.cameraOn] : undefined;
+      if (cam && this.isFalling(this.clockSpecs[this.cameraOn].kind) && !cam.event.ended) rRef = cam.event.r;
+      else {
+        this.clockNow.forEach((c, i) => {
+          if (this.isFalling(this.clockSpecs[i]?.kind) && !c.event.ended) rRef = Math.min(rRef, c.event.r);
+        });
+      }
+      return (Number.isFinite(rRef) ? FALL_PLAYBACK * Math.max(rRef, 0.3) ** 1.5 : SIM_SPEED) * dt;
+    }
+    return SIM_SPEED * dt;
+  }
+
+  /**
+   * 時計の状態（T の関数）、遠方の観測者が見ている放射、ビーコンの uniform。どの視点でも毎フレーム更新する。
+   * 時計視点でカメラが乗っている時計は描かない（カメラを包むため）。
+   */
+  private updateClocks(ctx: EngineContext, simDt: number): void {
+    this.syncClocks(ctx);
+    const T = this.simTime;
+    const rd = this.distantRadius;
+    // 時計 i の時刻は解放から T − epoch_i（PG 座標時の平行移動不変性、ADR 0014 §2.3）
+    this.clockNow = this.clockLines.map((wl, i) => {
+      const local = clockLocalTime(this.clockSpecs[i], T);
+      const event = wl.at(local);
+      return { event, pos: this.clockPosition(i, event), seen: seenByDistantObserver(wl, rd, local) };
+    });
+    const ridden = this.view === 'clocks' ? this.cameraOn : -1;
+    const u = this.raytracer!.uniforms;
+    const n = Math.min(this.clockSpecs.length, MAX_PROBES);
+    const KIND_CODE: Record<ClockKind, number> = { static: 0, dropFromRest: 1, raindrop: 2, circular: 3 };
+    const kinds = u.uProbeKind.value as number[];
+    const e1s = u.uProbeE1.value as THREE.Vector3[];
+    const e2s = u.uProbeE2.value as THREE.Vector3[];
+    const r0s = u.uProbeR0.value as number[];
+    const ages = u.uProbeAge.value as number[];
+    const ends = u.uProbeEndAge.value as number[];
+    const spans = u.uProbeLutSpan.value as number[];
+    for (let i = 0; i < MAX_PROBES; i++) {
+      const spec = this.clockSpecs[i];
+      if (i >= n || !spec) {
+        kinds[i] = -1;
+        continue;
+      }
+      kinds[i] = i === ridden ? -1 : KIND_CODE[spec.kind];
+      const d = this.clockDirs[i];
+      const e2 = this.clockE2[i];
+      e1s[i].set(d[0], d[1], d[2]);
+      e2s[i].set(e2[0], e2[1], e2[2]);
+      r0s[i] = spec.radius;
+      ages[i] = clockLocalTime(spec, T);
+      const end = this.clockLines[i].endT;
+      ends[i] = Number.isFinite(end) ? end : 1e30;
+      spans[i] = this.clockLutSpan[i];
+    }
+    u.uProbeCount.value = n;
+    u.uProbeRadius.value = PROBE_DISPLAY_RADIUS;
+    u.uProbeTemp.value = PROBE_TEMP_K;
+    u.uProbeEmission.value = 3;
+    // 明るさの山の間隔 P（固有時間）：届く山の頻度 ≤ (dT/実秒)/P ≤ 1.5 Hz になるよう 1, 2, 5 × 10^k で選ぶ（WCAG 2.3.1）
+    if (simDt > 0 && this.lastDtReal > 0) {
+      const need = niceCeil(Math.max(1, simDt / this.lastDtReal / 1.5));
+      if (need > this.probeTick || need < this.probeTick / 10) this.probeTick = need;
+    }
+    u.uProbeTick.value = this.probeTick;
+    u.uProbeTickDepth.value = prefersReducedMotion() ? 0 : 0.5;
+  }
+
+  /** 時計視点のカメラ：乗っている時計、なければ遠方の静止観測者 */
+  private clocksCamera(ctx: EngineContext, yaw: number, pitch: number, fovDeg: number): ObserverView {
+    const rd = this.distantRadius;
+    let main: ObserverView;
+    const ride = this.cameraOn >= 0 ? this.clockNow[this.cameraOn] : undefined;
+    if (ride) {
+      const tetrad = this.clockTetrad(this.cameraOn, ride.event, ride.pos);
+      main = { pos: ride.pos, tetrad, ...this.fallCamera(yaw, pitch, vec3Normalize(ride.pos)), fovDeg };
+      this.properTime = ride.event.tau;
+      if (ride.event.ended && !this.singularity) {
+        this.singularity = true;
+        if (!ctx.capture) this.time = { ...this.time, paused: true };
+      }
+    } else {
+      const pos = vec3Scale(FALL_DIR, rd);
+      main = { pos, tetrad: staticTetrad(pos), ...this.fallCamera(yaw, pitch, FALL_DIR), fovDeg };
+      this.singularity = false;
+    }
+    return main;
   }
 
   /** 観測者ごとの uniform（カメラ・テトラッド・内部モード） */
@@ -648,6 +1121,61 @@ class BhShowcaseExperiment implements ExperimentModule {
     u.uInsideMode.value = r <= GPU_INSIDE_MODE_RADIUS ? 1 : 0;
   }
 
+  /**
+   * 画面上の点の解釈（ADR 0014 §2.2）。どの視点でも、描画と同じ光線（観測者の位置・テトラッド・視線）を CPU でたどり、
+   * 時計（放射時刻での位置。時計視点でカメラを乗せた時計は描かないので除く）か置く面（赤道面）の実際の点を返す。
+   * 画面分割は左右どちらの視点の点かを描画と同じ境界で決める。地表視点で地面に向いた点は置けない（地形の起伏は無視し、
+   * 見かけの地平線 −uHorizonDip より下を地面とする [APPROXIMATION]）。惑星による遮蔽は考えない（惑星は小さい）。
+   */
+  pick(ndcX: number, ndcY: number): PickInfo | null {
+    const vp = splitViewportNdc(ndcX, this.observers.length === 2 ? this.pickSplitFrac : null);
+    const obs = this.observers[vp.index];
+    if (!obs) return null;
+    const aspect = this.pickAspects[vp.index] ?? this.pickAspects[0] ?? 1;
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(obs.fovDeg) / 2);
+    const x = vp.ndcX * tanHalf * aspect;
+    const y = ndcY * tanHalf;
+    const d = vec3Normalize([
+      obs.fwd[0] + x * obs.right[0] + y * obs.up[0],
+      obs.fwd[1] + x * obs.right[1] + y * obs.up[1],
+      obs.fwd[2] + x * obs.right[2] + y * obs.up[2],
+    ]);
+    if (this.view === 'surface' && this.raytracer) {
+      const u = this.raytracer.uniforms;
+      const up = u.uLocalUp.value as THREE.Vector3;
+      const elev = Math.asin(Math.min(1, Math.max(-1, d[0] * up.x + d[1] * up.y + d[2] * up.z)));
+      if (elev < -(u.uHorizonDip.value as number)) return { target: null, point: null, normal: null, reasonKey: 'bhShowcase.pick.ground' };
+    }
+    const ridden = this.view === 'clocks' ? this.cameraOn : -1;
+    const T = this.simTime;
+    const targets: PickTarget[] = [];
+    this.clockSpecs.forEach((c, i) => {
+      if (i === ridden || !this.clockLines[i]) return;
+      const wl = this.clockLines[i];
+      const local = clockLocalTime(c, T);
+      targets.push({ id: i, radius: PROBE_DISPLAY_RADIUS, centerAt: (tBack) => this.clockPosition(i, wl.at(local - tBack)) });
+    });
+    const r = vec3Length(obs.pos);
+    const hit = pickAlongPgRay(obs.pos, obs.tetrad, d, {
+      targets,
+      planeNormal: PLACE_PLANE_NORMAL,
+      toleranceAngle: PICK_TOLERANCE_PX * this.pixelAngle,
+      escapeRadius: Math.max(1.8 * r, 120),
+      maxSteps: 20_000,
+    });
+    const n = PLACE_PLANE_NORMAL;
+    switch (hit.kind) {
+      case 'target':
+        return { target: { kind: 'clock', index: hit.id }, point: null, normal: null };
+      case 'plane':
+        return { target: null, point: [hit.point[0], hit.point[1], hit.point[2]], normal: [n[0], n[1], n[2]] };
+      case 'captured':
+        return { target: null, point: null, normal: null, reasonKey: 'bhShowcase.pick.shadow' };
+      default:
+        return { target: null, point: null, normal: null, reasonKey: 'bhShowcase.pick.noPlane' };
+    }
+  }
+
   render(ctx: EngineContext): void {
     const rt = this.raytracer;
     const post = this.post;
@@ -666,12 +1194,16 @@ class BhShowcaseExperiment implements ExperimentModule {
       // 左右で同じピクセル単位のジッタ（半幅なので NDC の x は 2 倍）→ カメラ停止中は TAA が左右とも収束する
       const half = Math.floor(W / 2);
       jitter.set(j.x * 2, j.y);
+      this.pickAspects = [half / Math.max(H, 1), (W - half) / Math.max(H, 1)];
+      this.pickSplitFrac = half / Math.max(W, 1);
       this.applyObserver(this.observers[0], half / Math.max(H, 1), H);
       rt.renderViewport(ctx.renderer, post.sceneTarget, 0, 0, half, H);
       this.applyObserver(this.observers[1], (W - half) / Math.max(H, 1), H);
       rt.renderViewport(ctx.renderer, post.sceneTarget, half, 0, W - half, H);
     } else {
       jitter.copy(j);
+      this.pickAspects = [ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1)];
+      this.pickSplitFrac = null;
       this.applyObserver(this.observers[0], ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1), ctx.drawingBufferHeight);
       rt.render(ctx.renderer, post.sceneTarget);
     }
@@ -696,18 +1228,8 @@ class BhShowcaseExperiment implements ExperimentModule {
   // ── 撮影モード（Milestone 1C, SPEC §9.2）──────────────────────────────────
 
   beginCapture(): void {
-    this.realtimeBackup = {
-      view: this.view,
-      simTime: this.simTime,
-      properTime: this.properTime,
-      fall: this.fall,
-      hoverTau: this.hoverTau,
-      fallPlaying: this.fallPlaying,
-      singularity: this.singularity,
-      infallStart: this.infallStart,
-      splitStart: this.splitStart,
-    };
-    // 決定的な起点：座標時 T = 0（惑星の公転位相 = PLANET_PHASE0）、固有時間 0、落下は r₀ から静止解放し直す
+    this.realtimeBackup = { snap: this.makeSnapshot(), time: { ...this.time } };
+    // 決定的な起点：座標時 T = 0（惑星の公転位相 = PLANET_PHASE0）、固有時間 0、落下・時計は解放し直す
     this.simTime = 0;
     this.properTime = 0;
     this.captureBase = { sim: 0, tVideo: 0 };
@@ -722,15 +1244,8 @@ class BhShowcaseExperiment implements ExperimentModule {
     this.captureBase = null;
     if (b) {
       // カメラリグ（向き・距離・制限）はエンジンが撮影前の値に戻す
-      this.view = b.view;
-      this.simTime = b.simTime;
-      this.properTime = b.properTime;
-      this.fall = b.fall;
-      this.hoverTau = b.hoverTau;
-      this.fallPlaying = b.fallPlaying;
-      this.singularity = b.singularity;
-      this.infallStart = b.infallStart;
-      this.splitStart = b.splitStart;
+      this.applySnapshot(null, b.snap);
+      this.time = b.time;
     }
     this.post?.releaseOffline();
     this.prevFwd = null;
@@ -857,6 +1372,12 @@ class BhShowcaseExperiment implements ExperimentModule {
         push('hoverProperTime', v.hoverProperTimeS);
         push('properTimeDifference', v.properTimeDifferenceS);
       }
+    } else if (this.view === 'clocks') {
+      push('coordTimePg', v.clocksCoordTimeS);
+      push('properTime', v.properTimeS);
+      push('radius', v.cameraRadiusRs);
+      push('clockRate', v.cameraClockRate);
+      if (v.seenDistantTauS !== undefined) push('seenDistantTau', v.seenDistantTauS);
     } else {
       push('coordTime', v.coordTimeS);
       push('properTime', v.properTimeS);
@@ -875,7 +1396,9 @@ class BhShowcaseExperiment implements ExperimentModule {
     const tUnit = geometricTimeUnitSeconds(massSolar);
     const values: Record<string, TelemetryValue> = this.isFallView
       ? this.fallTelemetry(massSolar, rsKm, tUnit)
-      : this.orbitTelemetry(massSolar, rsKm, tUnit);
+      : this.view === 'clocks'
+        ? this.clocksTelemetry(massSolar, rsKm, tUnit)
+        : this.orbitTelemetry(massSolar, rsKm, tUnit);
     if (this.diskEnabled) {
       values.diskDisplayTempK = DISK_DISPLAY_TEMP;
       values.diskPeakTempPhysK = pageThorneTemperatureK(PAGE_THORNE_PEAK_RADIUS, massSolar, 0.1);
@@ -894,11 +1417,112 @@ class BhShowcaseExperiment implements ExperimentModule {
         floatTargets: this.post?.supportsFloat ?? true,
         preset: this.preset ?? '',
         startRadius: this.startRadius,
-        fallPlaying: this.fallPlaying,
-        singularity: this.isFallView && this.singularity,
-        insideHorizon: this.isFallView && r <= 1,
+        fallPlaying: !this.time.paused,
+        singularity: (this.isFallView || this.view === 'clocks') && this.singularity,
+        insideHorizon: (this.isFallView || this.view === 'clocks') && r <= 1,
+        ...this.clocksState(tUnit),
       },
+      time: this.timeTelemetry(tUnit),
+      edit: { canUndo: this.board.canUndo, canRedo: this.board.canRedo, canPaste: this.board.canPaste },
     };
+  }
+
+  private timeTelemetry(tUnit: number): TimeTelemetry {
+    let cam: string;
+    if (this.view === 'overview') cam = 'static';
+    else if (this.view === 'surface') cam = 'orbiting';
+    else if (this.view === 'clocks') cam = this.cameraOn >= 0 ? (this.clockSpecs[this.cameraOn]?.kind ?? 'distant') : 'distant';
+    else cam = 'freeFall';
+    return {
+      paused: this.time.paused,
+      mode: this.time.mode,
+      log10Rate: this.time.log10Rate,
+      reference: this.time.reference,
+      references: ['distant', 'camera'],
+      referenceSecondsPerRealSecond: this.lastAdvance.referenceSecondsPerRealSecond,
+      limited: this.lastAdvance.limited,
+      referenceClockRate: this.time.reference === 'camera' && this.obsTetrad ? 1 / this.obsTetrad.u[0] : 1,
+      cameraClockKey: `bhShowcase.cameraClock.${cam}`,
+      rewind: true,
+      snapshots: this.snapshots.list().map((e) => ({ id: e.id, labelKey: e.labelKey, simTimeS: e.simTime * tUnit })),
+      rewound: this.elapsed < this.rewoundUntil,
+    };
+  }
+
+  /** 時計表（UI）用の状態。時間は秒（選択した質量で換算）、時計の時刻 T は R_s/c（時空図用） */
+  private clocksState(tUnit: number): Record<string, TelemetryValue> {
+    const st: Record<string, TelemetryValue> = {
+      clocksCount: this.clockSpecs.length,
+      cameraOn: this.cameraOn,
+      selectedClock: this.selectedClock,
+      distantRadius: this.distantRadius,
+      clocksT: this.clockT,
+      placeNx: PLACE_PLANE_NORMAL[0],
+      placeNy: PLACE_PLANE_NORMAL[1],
+      placeNz: PLACE_PLANE_NORMAL[2],
+      // 遠方の観測者の方向（配置図の矢印。赤道面へ射影）
+      distantDirX: FALL_DIR[0],
+      distantDirZ: FALL_DIR[2],
+      tUnitS: tUnit,
+      clockTickS: this.probeTick * tUnit,
+    };
+    this.clockSpecs.forEach((spec, i) => {
+      st[`clock${i}Kind`] = spec.kind;
+      st[`clock${i}Radius`] = spec.radius;
+      // 解放時刻（最後のリスタートから、R_s/c）。時空図で世界線を T − epoch で描く
+      const epoch = spec.epoch - this.board.state.origin;
+      st[`clock${i}Epoch`] = epoch;
+      const c = this.clockNow[i];
+      if (!c) return;
+      const ev = c.event;
+      st[`clock${i}X`] = c.pos[0];
+      st[`clock${i}Y`] = c.pos[1];
+      st[`clock${i}Z`] = c.pos[2];
+      st[`clock${i}R`] = ev.r;
+      st[`clock${i}TauS`] = ev.tau * tUnit;
+      st[`clock${i}Rate`] = 1 / ev.uT;
+      st[`clock${i}Status`] = ev.ended ? 'ended' : ev.r <= 1 ? 'inside' : 'outside';
+      if (c.seen) {
+        st[`clock${i}SeenTauS`] = c.seen.tauEmit * tUnit;
+        st[`clock${i}SeenRatio`] = c.seen.freqRatio;
+        st[`clock${i}SeenT`] = c.seen.Temit + epoch;
+        st[`clock${i}SeenR`] = c.seen.rEmit;
+        if (c.seen.tauToHorizon !== null) st[`clock${i}SeenToHorizonS`] = c.seen.tauToHorizon * tUnit;
+      }
+    });
+    return st;
+  }
+
+  /** 時計視点（Phase 6 / 6A）：カメラの観測者の値と、カメラから見た遠方の時計 */
+  private clocksTelemetry(massSolar: number, rsKm: number, tUnit: number): Record<string, TelemetryValue> {
+    const r = vec3Length(this.obsPos);
+    const values: Record<string, TelemetryValue> = {
+      observerKind: this.cameraOn >= 0 ? `clock_${this.clockSpecs[this.cameraOn]?.kind}` : 'distant',
+      blackHoleMassSolar: massSolar,
+      schwarzschildRadiusKm: rsKm,
+      clocksCoordTimeS: this.clockT * tUnit,
+      cameraRadiusRs: r,
+      cameraRadiusKm: r * rsKm,
+      cameraClockRate: this.obsTetrad ? 1 / this.obsTetrad.u[0] : Number.NaN,
+      properTimeS: this.properTime * tUnit,
+      distantRadiusRs: this.distantRadius,
+    };
+    const ride = this.cameraOn >= 0 ? this.clockNow[this.cameraOn] : undefined;
+    if (ride) {
+      // 遠方の時計の時刻の起点は最後のリスタート（origin）。乗っている時計の世界線は自分の解放時刻 epoch が起点なので、
+      // 特異点までに見える最終時刻は (epoch − origin) だけずらす（遠方の静止時計の固有時間は √(1 − 1/r_d) dT）
+      const view = distantClockSeenBy(ride.event, this.clockT, this.distantRadius);
+      values.seenDistantTauS = view.tauDistant * tUnit;
+      values.seenDistantRatio = view.freqRatio;
+      const fin = distantClockFinalSeen(this.clockLines[this.cameraOn], this.distantRadius);
+      const shift = staticClockRate(this.distantRadius) * (this.clockSpecs[this.cameraOn].epoch - this.board.state.origin);
+      if (fin) values.finalDistantTauS = (fin.tauDistant + shift) * tUnit;
+      values.tidalAccel2m = tidalGradientToSI(radialTidalAccelerationPerLength(Math.max(r, SINGULARITY_STOP_RADIUS)), massSolar) * 2;
+    }
+    values.gForward = this.gForward ?? '@bhShowcase.noSkyLight';
+    values.timeScale = this.playbackRate * tUnit;
+    values.clockTickS = this.probeTick * tUnit;
+    return values;
   }
 
   /** 俯瞰・地表（1A と同じ項目） */
@@ -927,7 +1551,7 @@ class BhShowcaseExperiment implements ExperimentModule {
     }
     values.coordTimeS = this.simTime * tUnit;
     values.properTimeS = this.properTime * tUnit;
-    values.timeScale = SIM_SPEED * tUnit;
+    values.timeScale = this.playbackRate * tUnit;
     values.planetPeriodS = ((2 * Math.PI) / circularOrbitAngularVelocity(PLANET_ORBIT)) * tUnit;
     return values;
   }
@@ -992,6 +1616,8 @@ class BhShowcaseExperiment implements ExperimentModule {
     this.skyCube?.dispose();
     this.noise?.dispose();
     this.bbLut?.dispose();
+    this.probeLut?.dispose();
+    this.probeLut = null;
     this.raytracer = null;
     this.post = null;
     this.skyCube = null;
@@ -1007,6 +1633,17 @@ class BhShowcaseExperiment implements ExperimentModule {
       { elementKey: 'badges.lightTravelDelay', badge: 'ESTABLISHED' },
     ];
     if (this.view === 'surface') list.push({ elementKey: 'badges.circularOrbitVelocity', badge: 'ESTABLISHED' });
+    // 時計はどの視点にも置ける（ADR 0014）。時計があるときだけ時計の項目を出す
+    const hasClocks = this.clockSpecs.length > 0;
+    if (hasClocks) {
+      list.push({ elementKey: 'badges.clockWorldlines', badge: 'ESTABLISHED' });
+      list.push({ elementKey: 'badges.clockSignals', badge: 'ESTABLISHED' });
+      list.push({ elementKey: 'badges.beaconEmission', badge: 'ESTABLISHED' });
+    }
+    if (this.view === 'clocks') {
+      list.push({ elementKey: 'badges.simultaneityConvention', badge: 'ESTABLISHED' });
+      if (this.cameraOn >= 0) list.push({ elementKey: 'badges.horizonPenetration', badge: 'ESTABLISHED' });
+    }
     if (this.isFallView) {
       list.push({ elementKey: 'badges.freeFallCycloid', badge: 'ESTABLISHED' });
       list.push({ elementKey: 'badges.horizonPenetration', badge: 'ESTABLISHED' });
@@ -1029,15 +1666,20 @@ class BhShowcaseExperiment implements ExperimentModule {
       if (this.band === 'visible') list.push({ elementKey: 'badges.diskDisplayTemperature', badge: 'ILLUSTRATIVE' });
     }
     if (this.view === 'surface') list.push({ elementKey: 'badges.surfaceObserverApprox', badge: 'APPROXIMATION' });
-    if (this.isFallView) list.push({ elementKey: 'badges.pastHorizonDark', badge: 'APPROXIMATION' });
+    if (this.isFallView || (this.view === 'clocks' && this.cameraOn >= 0)) {
+      list.push({ elementKey: 'badges.pastHorizonDark', badge: 'APPROXIMATION' });
+    }
     list.push({ elementKey: 'badges.milkyWay', badge: 'ILLUSTRATIVE' });
     list.push({ elementKey: 'badges.proceduralStars', badge: 'ILLUSTRATIVE' });
     if (this.view === 'surface') {
       list.push({ elementKey: 'badges.planetAtmosphere', badge: 'ILLUSTRATIVE' });
-    } else {
+    } else if (this.view !== 'clocks') {
       list.push({ elementKey: 'badges.planetExaggerated', badge: 'ILLUSTRATIVE' });
     }
-    if (this.isFallView) list.push({ elementKey: 'badges.fallPlaybackRate', badge: 'ILLUSTRATIVE' });
+    if (hasClocks) list.push({ elementKey: 'badges.beaconExaggerated', badge: 'ILLUSTRATIVE' });
+    if (this.time.mode === 'auto' && (this.isFallView || this.view === 'clocks')) {
+      list.push({ elementKey: 'badges.fallPlaybackRate', badge: 'ILLUSTRATIVE' });
+    }
     if (this.band !== 'visible') list.push({ elementKey: 'badges.falseColor', badge: 'ILLUSTRATIVE' });
     list.push(
       this.toneMapping === 'scientific'
@@ -1062,6 +1704,13 @@ class BhShowcaseExperiment implements ExperimentModule {
       rig.distance = 72;
       rig.yaw = 0;
       rig.pitch = THREE.MathUtils.degToRad(90 - THREE.MathUtils.radToDeg(SURFACE_ANGLE)) - 0.1;
+    } else if (this.view === 'clocks') {
+      // 時計視点：rig.yaw / pitch = BH 方向を基準にした視線の回転、rig.distance = 視野角 [deg]
+      rig.target = vec3(0, 0, 0);
+      rig.setLimits(4, 120);
+      rig.distance = this.cameraOn >= 0 ? CLOCKS_RIDE_FOV : CLOCKS_DISTANT_FOV;
+      rig.yaw = 0;
+      rig.pitch = 0;
     } else {
       // 落下・分割：rig.yaw / pitch = BH 方向を基準にした視線の回転、rig.distance = 視野角 [deg]
       rig.target = vec3(0, 0, 0);

@@ -1,0 +1,12 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": null,
+    "distance": 430.0643113410953
+  }
+}

@@ -14,10 +14,18 @@ import {
   type EngineContext,
   type EngineTelemetry,
   type ExperimentModule,
+  type PickInfo,
   type PresetConfig,
   type QualityPreset,
   type TelemetryFrame,
 } from './types';
+
+/** キャンバスのクリック（選択）と右クリック（メニュー）。HUD が受け取り、engine.pick で点を解釈する（ADR 0014） */
+export interface CanvasPointerEvent {
+  kind: 'click' | 'menu';
+  clientX: number;
+  clientY: number;
+}
 
 /** 撮影セッション（CoreEngine.runOffline）の設定 */
 export interface OfflineSessionOptions {
@@ -575,37 +583,85 @@ export class CoreEngine {
     let dragging = false;
     let lastX = 0;
     let lastY = 0;
+    // クリック（押してから 3 px 未満しか動かさずに離す）は選択として HUD に知らせる（ADR 0014 §2.1）。ドラッグは従来どおり視線
+    let downX = 0;
+    let downY = 0;
+    let moved = false;
     const down = (e: PointerEvent) => {
+      // 視線のドラッグは左ボタン（タッチ・ペンを含む）だけ。右ボタンはメニュー
+      if (e.button !== 0) return;
       dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      moved = false;
+      lastX = downX = e.clientX;
+      lastY = downY = e.clientY;
       c.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
       if (!dragging) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) >= 3) moved = true;
       this.rig.rotate(e.clientX - lastX, e.clientY - lastY);
       lastX = e.clientX;
       lastY = e.clientY;
     };
     const up = (e: PointerEvent) => {
+      const wasClick = dragging && !moved && e.type === 'pointerup';
       dragging = false;
       if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
+      if (wasClick) this.emitCanvasPointer({ kind: 'click', clientX: e.clientX, clientY: e.clientY });
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       this.rig.zoom(e.deltaY);
+    };
+    const menu = (e: MouseEvent) => {
+      // 右クリックのメニュー：画面上の点の解釈（pick）に対応した実験だけ、ブラウザのメニューの代わりに HUD のメニューを出す
+      if (!this.module?.pick || this.offlineActive || this.canvasListeners.size === 0) return;
+      e.preventDefault();
+      this.emitCanvasPointer({ kind: 'menu', clientX: e.clientX, clientY: e.clientY });
     };
     c.addEventListener('pointerdown', down);
     c.addEventListener('pointermove', move);
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', wheel, { passive: false });
+    c.addEventListener('contextmenu', menu);
     this.cleanupFns.push(() => {
       c.removeEventListener('pointerdown', down);
       c.removeEventListener('pointermove', move);
       c.removeEventListener('pointerup', up);
       c.removeEventListener('pointercancel', up);
       c.removeEventListener('wheel', wheel);
+      c.removeEventListener('contextmenu', menu);
     });
+  }
+
+  // ── 画面上の点の解釈（ADR 0014 §2.2）──────────────────────────────────────
+
+  private readonly canvasListeners = new Set<(e: CanvasPointerEvent) => void>();
+
+  /** キャンバスのクリック（選択）と右クリック（メニュー）を受け取る。戻り値で解除 */
+  onCanvasPointer(listener: (e: CanvasPointerEvent) => void): () => void {
+    this.canvasListeners.add(listener);
+    return () => this.canvasListeners.delete(listener);
+  }
+
+  private emitCanvasPointer(e: CanvasPointerEvent): void {
+    for (const fn of this.canvasListeners) fn(e);
+  }
+
+  /** 実験が画面上の点（クライアント座標）を解釈する。撮影中・未対応の実験・キャンバスの外は null */
+  pick(clientX: number, clientY: number): PickInfo | null {
+    const mod = this.module;
+    if (!mod?.pick || this.offlineActive) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = (2 * (clientX - rect.left)) / rect.width - 1;
+    const y = 1 - (2 * (clientY - rect.top)) / rect.height;
+    if (Math.abs(x) > 1 || Math.abs(y) > 1) return null;
+    try {
+      return mod.pick(x, y);
+    } catch {
+      return null;
+    }
   }
 }

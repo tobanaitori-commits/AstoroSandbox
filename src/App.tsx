@@ -7,6 +7,7 @@ import { DEFAULT_COMET_PRESET_ID, cometPresetById, cometPresetToConfig } from '.
 import { DEFAULT_COMPACT_PRESET_ID, compactPresetById, compactPresetToConfig } from './experiments/compact-objects/params';
 import { DEFAULT_KERR_PRESET_ID, kerrPresetById, kerrPresetToConfig } from './experiments/kerr-bh/params';
 import { DEFAULT_NBODY_PRESET_ID, nbodyPresetById, nbodyPresetToConfig } from './experiments/nbody-lab/params';
+import { DEFAULT_SANDBOX_PRESET_ID } from './experiments/sandbox/params';
 import { DEFAULT_SUN_PRESET_ID, sunPresetById, sunPresetToConfig } from './experiments/sun-showcase/params';
 import { DEFAULT_STELLAR_PRESET_ID, stellarPresetById, stellarPresetToConfig } from './experiments/stellar-evolution/params';
 import { DEFAULT_SUPERNOVA_PRESET_ID, supernovaPresetById, supernovaPresetToConfig } from './experiments/supernova-lab/params';
@@ -55,6 +56,10 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
     factory: () => import('./experiments/wormhole-lab').then((m) => m.default()),
     preset: wormholePresetToConfig(wormholePresetById(DEFAULT_WORMHOLE_PRESET_ID)!),
   },
+  sandbox: {
+    factory: () => import('./experiments/sandbox').then((m) => m.default()),
+    preset: { preset: DEFAULT_SANDBOX_PRESET_ID },
+  },
   'phase0-spike': {
     factory: () => import('./experiments/phase0-spike').then((m) => m.default()),
     preset: { mode: 'B' },
@@ -100,9 +105,7 @@ function Laboratory() {
     try {
       eng = new CoreEngine(canvas);
     } catch (e) {
-      setInitError(
-        e instanceof WebGL2UnavailableError ? { kind: 'webgl2' } : { kind: 'runtime', message: String(e) },
-      );
+      setInitError(e instanceof WebGL2UnavailableError ? { kind: 'webgl2' } : { kind: 'runtime', message: String(e) });
       return;
     }
     let cancelled = false;

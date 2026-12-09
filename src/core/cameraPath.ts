@@ -40,6 +40,7 @@ export const CAMERA_VIEWS = [
   'surface',
   'infall',
   'split',
+  'clocks',
   'zamo',
   'prograde',
   'photosphere',

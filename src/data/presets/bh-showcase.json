@@ -30,7 +30,11 @@
         "showGrid": false,
         "startRadius": 5.0
       },
-      "massChoices": ["stellar", "sgrA", "supermassive"]
+      "massChoices": [
+        "stellar",
+        "sgrA",
+        "supermassive"
+      ]
     },
     {
       "id": "hover-vs-fall",
@@ -44,6 +48,19 @@
         "disk": true,
         "showGrid": false,
         "startRadius": 2.2
+      }
+    },
+    {
+      "id": "time-clocks",
+      "titleKey": "bhShowcase.presets.timeClocks",
+      "descKey": "bhShowcase.presetDesc.timeClocks",
+      "params": {
+        "view": "clocks",
+        "mass": "sgrA",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "disk": false,
+        "showGrid": true
       }
     }
   ]

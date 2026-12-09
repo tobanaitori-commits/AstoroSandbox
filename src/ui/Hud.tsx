@@ -4,6 +4,8 @@ import { buildShareUrl, permalinkFromState } from '../core/permalink';
 import type { ConfidenceBadge, EngineTelemetry, QualityPreset, TelemetryValue } from '../core/types';
 import {
   BH_PRESETS,
+  CLOCK_KINDS,
+  MAX_CLOCKS,
   INFALL_START_RANGE,
   SPLIT_START_RANGE,
   logSliderToRadius,
@@ -12,6 +14,15 @@ import {
 import { LANGUAGES, useI18n, type TranslateFn } from '../i18n';
 import { isCaptureActive, type CaptureController } from '../core/captureController';
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
+import { BhClocksControls, ClocksSpacetimeDiagram, ClocksTable } from './BhClocksControls';
+import { useClockInteraction } from './clocksMenu';
+import { SandboxBanners, SandboxControls, SandboxTable } from './SandboxControls';
+import { useSandboxInteraction } from './sandboxMenu';
+import { BODY_CLASSES, MAX_BODIES } from '../world/bodies';
+import { TransportDock } from './TimeControls';
+import { SidePanel, useSideLayout, type SideTab } from './layout/SidePanel';
+import { Toolbar, toolbarButtonClass } from './layout/Toolbar';
+import type { MenuItem } from './contextMenu';
 import { CometControls } from './CometControls';
 import { CompactControls } from './CompactControls';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
@@ -34,6 +45,7 @@ export type ExperimentId =
   | 'supernova-lab'
   | 'stellar-evolution'
   | 'wormhole-lab'
+  | 'sandbox'
   | 'phase0-spike';
 export const EXPERIMENT_IDS: readonly ExperimentId[] = [
   'bh-showcase',
@@ -45,6 +57,7 @@ export const EXPERIMENT_IDS: readonly ExperimentId[] = [
   'supernova-lab',
   'stellar-evolution',
   'wormhole-lab',
+  'sandbox',
   'phase0-spike',
 ];
 const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
@@ -57,13 +70,31 @@ const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
   'supernova-lab': 'experiments.selector.supernovaLab',
   'stellar-evolution': 'experiments.selector.stellarEvolution',
   'wormhole-lab': 'experiments.selector.wormholeLab',
+  sandbox: 'experiments.selector.sandbox',
   'phase0-spike': 'experiments.selector.phase0',
 };
+
+/** 実験の名前と単位系の i18n キー（左の列の解説の窓） */
+const EXPERIMENT_I18N: Record<ExperimentId, string> = {
+  'bh-showcase': 'experiments.bhShowcase',
+  'kerr-bh': 'experiments.kerrBh',
+  'sun-showcase': 'experiments.sunShowcase',
+  'compact-objects': 'experiments.compactObjects',
+  'comet-showcase': 'experiments.cometShowcase',
+  'nbody-lab': 'experiments.nbodyLab',
+  'supernova-lab': 'experiments.supernovaLab',
+  'stellar-evolution': 'experiments.stellarEvolution',
+  'wormhole-lab': 'experiments.wormholeLab',
+  sandbox: 'experiments.sandbox',
+  'phase0-spike': 'experiments.phase0Spike',
+};
+/** 左の列の幅（rem）。ツールバーと時間制御の帯はこの右から置く */
+const LEFT_COL_REM = 24;
 
 const SPIKE_MODES = ['A', 'B', 'C', 'scale'] as const;
 const QUALITIES: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
 const PRESETS = ['nearNeutronStar', 'intermediate', 'nearSupergiant'] as const;
-const BH_VIEWS = ['overview', 'surface', 'infall', 'split'] as const;
+const BH_VIEWS = ['overview', 'surface', 'infall', 'split', 'clocks'] as const;
 /** 対数スライダーの分解能 */
 const SLIDER_STEPS = 1000;
 const BH_MASSES = ['stellar', 'sgrA', 'supermassive'] as const;
@@ -116,6 +147,10 @@ const EMPHASIZED_KEYS = new Set([
   'fallProperTimeS',
   'hoverProperTimeS',
   'properTimeDifferenceS',
+  'cameraClockRate',
+  'seenDistantTauS',
+  'seenDistantRatio',
+  'finalDistantTauS',
   'kerrSpin',
   'frameDragOmegaM',
   'sunProbeLayer',
@@ -157,7 +192,7 @@ const EMPHASIZED_KEYS = new Set([
 function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   const entries = Object.entries(tel.experiment.values).filter(([k]) => k !== 'spikeMode');
   return (
-    <Panel title={t('hud.telemetry')} className="w-[23rem] min-h-0 flex-1 overflow-y-auto">
+    <Panel title={t('hud.telemetry')} className="min-h-0 flex-1 overflow-y-auto">
       <div className="space-y-0.5">
         <Row label={t('hud.fps')} value={formatNumber(Math.round(tel.fps))} emphasize />
         <Row label={t('hud.frameTime')} value={tel.frameTimeMs.toFixed(2)} />
@@ -183,7 +218,7 @@ function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   );
 }
 
-type SendFn = (name: string, value?: string | number | boolean) => void;
+type SendFn = (name: string, value?: string | number | boolean | Readonly<Record<string, string | number>>) => void;
 
 /** Phase 0 スパイクの操作パネル（従来どおり） */
 function Phase0Controls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
@@ -252,7 +287,6 @@ function FallControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; 
   const s = tel.experiment.state ?? {};
   const range = s.view === 'split' ? SPLIT_START_RANGE : INFALL_START_RANGE;
   const r0 = typeof s.startRadius === 'number' ? s.startRadius : range.default;
-  const playing = s.fallPlaying === true;
   const singularity = s.singularity === true;
   // ドラッグ中はローカルの値を表示（エンジンの状態は 10〜15Hz でしか届かないため）
   const [dragValue, setDragValue] = useState<number | null>(null);
@@ -261,9 +295,6 @@ function FallControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; 
     <>
       <SubHeading>{t('hud.fallControls')}</SubHeading>
       <div className="flex flex-wrap gap-1">
-        <ToggleButton active={playing} onClick={() => send('fallPlay', !playing)}>
-          {t(playing ? 'hud.pause' : 'hud.play')}
-        </ToggleButton>
         <ToggleButton active={false} onClick={() => send('fallRestart')}>
           {t('hud.restart')}
         </ToggleButton>
@@ -300,7 +331,17 @@ function FallControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; 
   );
 }
 
-function BhShowcaseControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+function BhShowcaseControls({
+  tel,
+  t,
+  send,
+  edit,
+}: {
+  tel: EngineTelemetry;
+  t: TranslateFn;
+  send: SendFn;
+  edit: (action: 'undo' | 'redo') => void;
+}) {
   const s = tel.experiment.state ?? {};
   const view = (BH_VIEWS as readonly string[]).includes(s.view as string) ? (s.view as (typeof BH_VIEWS)[number]) : 'overview';
   const band = typeof s.band === 'string' ? s.band : 'visible';
@@ -334,6 +375,8 @@ function BhShowcaseControls({ tel, t, send }: { tel: EngineTelemetry; t: Transla
       <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`bhShowcase.viewDesc.${view}`)}</p>
 
       {fallView && <FallControls tel={tel} t={t} send={send} />}
+      {/* 時計はどの視点でも置ける（ADR 0014）。カメラを時計に乗せる操作は時計視点だけ */}
+      <BhClocksControls tel={tel} t={t} send={send} edit={edit} inClocksView={view === 'clocks'} />
 
       <SubHeading>{t('hud.blackHoleMass')}</SubHeading>
       <div className="flex flex-col gap-1">
@@ -406,15 +449,15 @@ function ShareButton({ tel, experimentId, t }: { tel: EngineTelemetry; experimen
     }
   };
   return (
-    <div className="mt-2">
-      <ToggleButton active={status === 'copied'} onClick={copy}>
+    <div className="relative">
+      <button type="button" className={toolbarButtonClass(status === 'copied')} onClick={copy}>
         {t(status === 'copied' ? 'hud.shareCopied' : 'hud.shareUrl')}
-      </ToggleButton>
+      </button>
       <span role="status" className="sr-only">
         {status === 'copied' ? t('hud.shareCopied') : ''}
       </span>
       {status === 'failed' && (
-        <div className="mt-1 text-[11px] leading-snug text-amber-300">
+        <div className="absolute left-0 top-full z-10 mt-1 w-72 rounded border border-amber-400/60 bg-slate-950/95 p-2 text-[11px] leading-snug text-amber-300 shadow-lg">
           <p>{t('hud.shareFailed')}</p>
           <input
             readOnly
@@ -442,18 +485,23 @@ function SplitOverlay({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   return (
     <div className="pointer-events-none absolute inset-0">
       <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-200/60 shadow-[0_0_6px_rgba(0,0,0,0.9)]" />
-      <div className="absolute right-1/2 top-3 mr-3 max-w-[18rem] rounded border border-sky-400/50 bg-slate-950/75 px-2 py-1 text-right text-[11px] leading-snug text-slate-200">
+      <div className="absolute right-1/2 top-16 mr-3 max-w-[18rem] rounded border border-sky-400/50 bg-slate-950/75 px-2 py-1 text-right text-[11px] leading-snug text-slate-200">
         <div className="font-semibold text-sky-200">{t('bhShowcase.split.leftTitle')}</div>
         <div className="font-mono-num">{t('bhShowcase.split.radius', { r: num(v.hoverRadiusRs) })}</div>
         <div className="font-mono-num">{t('bhShowcase.split.tau', { tau: num(v.hoverProperTimeS) })}</div>
         <div className="font-mono-num">{t('bhShowcase.split.blueshift', { g: text(v.hoverBlueshift) })}</div>
         <div className="font-mono-num">{t('bhShowcase.split.accel', { a: num(v.hoverAccelG) })}</div>
       </div>
-      <div className="absolute left-1/2 top-3 ml-3 max-w-[18rem] rounded border border-amber-400/50 bg-slate-950/75 px-2 py-1 text-[11px] leading-snug text-slate-200">
+      <div className="absolute left-1/2 top-16 ml-3 max-w-[18rem] rounded border border-amber-400/50 bg-slate-950/75 px-2 py-1 text-[11px] leading-snug text-slate-200">
         <div className="font-semibold text-amber-200">{t('bhShowcase.split.rightTitle')}</div>
         <div className="font-mono-num">{t('bhShowcase.split.radius', { r: num(v.fallRadiusRs) })}</div>
         <div className="font-mono-num">{t('bhShowcase.split.tau', { tau: num(v.fallProperTimeS) })}</div>
-        <div className="font-mono-num">{t('bhShowcase.split.beta', { beta: num(beta), frame: text(v.betaReference) })}</div>
+        <div className="font-mono-num">
+          {t('bhShowcase.split.beta', {
+            beta: num(beta),
+            frame: text(v.betaReference),
+          })}
+        </div>
         {inside && <div className="text-amber-300">{t('bhShowcase.split.inside')}</div>}
       </div>
     </div>
@@ -487,6 +535,7 @@ export function Hud({
   const { t, lang, setLang } = useI18n();
   const tel = useTelemetry(engine?.store ?? null);
   const [visible, setVisible] = useState(true);
+  const sideLayout = useSideLayout();
   const captureState = useCaptureState(capture);
   const capturing = capture !== null && isCaptureActive(captureState.phase);
 
@@ -514,9 +563,15 @@ export function Hud({
     bhView === 'surface' ||
     bhView === 'infall' ||
     bhView === 'split' ||
+    bhView === 'clocks' ||
     bhView === 'prograde' ||
     bhView === 'photosphere' ||
     bhView === 'surface_comet';
+  // 配置の操作（ADR 0014）：bh-showcase のどの視点でも右クリック・クリック・キー。Space・→ は時間制御のある実験で共通
+  const clocksActive = activeId === 'bh-showcase';
+  useClockInteraction(engine, tel, t, clocksActive && !capturing, !!tel.experiment.time && !capturing);
+  const sandboxActive = activeId === 'sandbox';
+  useSandboxInteraction(engine, tel, t, sandboxActive && !capturing);
   const overlays = (
     <>
       {bhView === 'split' && <SplitOverlay tel={tel} t={t} />}
@@ -548,129 +603,214 @@ export function Hud({
     );
   }
 
+  const edit = (action: 'undo' | 'redo') => engine?.dispatch({ type: 'edit', action });
+  const experimentControls = isPhase0 ? (
+    <Phase0Controls tel={tel} t={t} send={send} />
+  ) : activeId === 'kerr-bh' ? (
+    <KerrControls tel={tel} t={t} send={send} />
+  ) : activeId === 'sun-showcase' ? (
+    <SunControls tel={tel} t={t} send={send} />
+  ) : activeId === 'compact-objects' ? (
+    <CompactControls tel={tel} t={t} send={send} />
+  ) : activeId === 'comet-showcase' ? (
+    <CometControls tel={tel} t={t} send={send} />
+  ) : activeId === 'nbody-lab' ? (
+    <NbodyControls tel={tel} t={t} send={send} />
+  ) : activeId === 'supernova-lab' ? (
+    <SupernovaControls tel={tel} t={t} send={send} />
+  ) : activeId === 'stellar-evolution' ? (
+    <StellarControls tel={tel} t={t} send={send} />
+  ) : activeId === 'wormhole-lab' ? (
+    <WormholeControls tel={tel} t={t} send={send} />
+  ) : activeId === 'sandbox' ? (
+    <SandboxControls tel={tel} t={t} send={send} />
+  ) : (
+    <BhShowcaseControls tel={tel} t={t} send={send} edit={edit} />
+  );
+
+  const displayControls = (
+    <Panel title={`${t('hud.quality')} / ${t('hud.language')}`}>
+      <SubHeading>{t('hud.quality')}</SubHeading>
+      <div className="flex flex-wrap gap-1">
+        {QUALITIES.map((q) => (
+          <ToggleButton key={q} active={tel.quality === q} onClick={() => engine?.dispatch({ type: 'setQuality', quality: q })}>
+            {t(`quality.${q}`)}
+          </ToggleButton>
+        ))}
+      </div>
+      <div className="mt-2">
+        <ToggleButton
+          active={tel.dynamicResolution}
+          onClick={() =>
+            engine?.dispatch({
+              type: 'setDynamicResolution',
+              enabled: !tel.dynamicResolution,
+            })
+          }
+        >
+          {`${t('hud.dynamicResolution')}: ${t(tel.dynamicResolution ? 'hud.enabled' : 'hud.disabled')}`}
+        </ToggleButton>
+        <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('hud.dynamicResolutionDesc')}</p>
+      </div>
+      <SubHeading>{t('hud.language')}</SubHeading>
+      <div className="flex flex-wrap gap-1">
+        {LANGUAGES.map((l) => (
+          <ToggleButton key={l} active={lang === l} onClick={() => setLang(l)}>
+            {t(`lang.${l}`)}
+          </ToggleButton>
+        ))}
+      </div>
+    </Panel>
+  );
+
+  const tabs: SideTab[] = [
+    { id: 'experiment', label: t('hud.side.tabs.experiment'), content: experimentControls },
+    { id: 'display', label: t('hud.side.tabs.display'), content: displayControls },
+    ...(capture
+      ? [{ id: 'capture', label: t('hud.side.tabs.capture'), content: <CapturePanel controller={capture} tel={tel} t={t} /> }]
+      : []),
+  ];
+
+  // ツールバーの ▾ メニュー
+  const experimentMenu = (): MenuItem[] => [
+    { header: t('hud.experiment') },
+    ...EXPERIMENT_IDS.map((id) => ({ label: t(EXPERIMENT_LABEL[id]), checked: id === activeId, action: () => onSelectExperiment(id) })),
+  ];
+  const clockCount = Number(tel.experiment.state?.clocksCount) || 0;
+  const addMenu =
+    activeId === 'bh-showcase'
+      ? (): MenuItem[] => [
+          { header: t('toolbar.addClockHeader') },
+          ...CLOCK_KINDS.map((k) => ({
+            label: t('bhShowcase.menu.placeKind', { kind: t(`bhShowcase.clocks.kinds.${k}`) }),
+            action: () => send('clockAdd', k),
+            disabled: clockCount >= MAX_CLOCKS,
+            hint: clockCount >= MAX_CLOCKS ? t('bhShowcase.menu.issue.full') : t(`bhShowcase.clocks.kindShort.${k}`),
+          })),
+          'separator',
+          { header: t('toolbar.addRightClickHint') },
+        ]
+      : activeId === 'sandbox'
+        ? (): MenuItem[] => {
+            const full = (Number(tel.experiment.state?.bodiesCount) || 0) >= MAX_BODIES;
+            return [
+              { header: t('sandbox.menu.addHeader') },
+              ...BODY_CLASSES.map((k) => ({
+                label: t('sandbox.menu.placeKind', { kind: t(`sandbox.classes.${k}`) }),
+                action: () => send('addAuto', k),
+                disabled: full,
+                hint: full ? t('sandbox.menu.issue.tooMany') : undefined,
+              })),
+              {
+                label: t('sandbox.menu.paste'),
+                action: () => send('paste'),
+                disabled: full || tel.experiment.edit?.canPaste !== true,
+                shortcut: 'Ctrl+V',
+              },
+              'separator',
+              { header: t('toolbar.addRightClickHint') },
+            ];
+          }
+        : null;
+  const editState = tel.experiment.edit;
+
+  const side = sideLayout.occupied;
+  const leftInset = `calc(${LEFT_COL_REM}rem + 1.5rem)`;
+  const centerStyle = { left: leftInset, right: side + 12 };
+  const i18nBase = EXPERIMENT_I18N[activeId as ExperimentId] ?? 'experiments.bhShowcase';
+
   return (
-    <div className="pointer-events-none absolute inset-0 flex justify-between gap-3 p-3 text-slate-200">
+    <div className="pointer-events-none absolute inset-0 text-slate-200">
       {overlays}
-      {/* 左列：操作パネル（スクロール可）＋ 信頼度バッジ（重なり防止） */}
-      <div className="pointer-events-none flex h-full max-w-[24rem] flex-col justify-between gap-3 overflow-hidden">
-        <div className="pointer-events-none flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-          <Panel
-            title={`${t('app.title')} — ${t('app.subtitle')}`}
-            action={
-              <button
-                type="button"
-                onClick={() => setVisible(false)}
-                className="rounded border border-slate-700 px-1.5 py-px text-[10px] text-slate-400 hover:border-slate-500 hover:text-slate-100"
-              >
-                {t('hud.hideHud')}
-              </button>
-            }
-          >
-            <SubHeading>{t('hud.experiment')}</SubHeading>
-            <div className="flex flex-wrap gap-1">
-              {EXPERIMENT_IDS.map((id) => (
-                <ToggleButton key={id} active={activeId === id} onClick={() => onSelectExperiment(id)}>
-                  {t(EXPERIMENT_LABEL[id])}
-                </ToggleButton>
+
+      {/* 左の列：解説（実験・単位系・信頼度）、計測（テレメトリ）、実験ごとのグラフ（ADR 0015） */}
+      <div
+        className="pointer-events-none absolute bottom-3 left-3 top-3 flex flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5"
+        style={{ width: `${LEFT_COL_REM}rem` }}
+      >
+        <Panel title={t(`${i18nBase}.title`)} className="shrink-0">
+          <p className="text-[10px] text-slate-500 font-mono-num">{t(`${i18nBase}.units`)}</p>
+          <details className="mt-2" open>
+            <summary className="cursor-pointer text-[10px] uppercase tracking-wider text-slate-500">{t('hud.badges')}</summary>
+            <ul className="mt-1 max-h-[24vh] space-y-1 overflow-y-auto">
+              {tel.experiment.badges.map((b) => (
+                <li key={b.elementKey} className="flex items-start gap-2 text-xs">
+                  <BadgeChip badge={b.badge} t={t} />
+                  <span className="text-slate-300">{t(b.elementKey)}</span>
+                </li>
               ))}
-            </div>
-          </Panel>
-
-          {isPhase0 ? (
-            <Phase0Controls tel={tel} t={t} send={send} />
-          ) : activeId === 'kerr-bh' ? (
-            <KerrControls tel={tel} t={t} send={send} />
-          ) : activeId === 'sun-showcase' ? (
-            <SunControls tel={tel} t={t} send={send} />
-          ) : activeId === 'compact-objects' ? (
-            <CompactControls tel={tel} t={t} send={send} />
-          ) : activeId === 'comet-showcase' ? (
-            <CometControls tel={tel} t={t} send={send} />
-          ) : activeId === 'nbody-lab' ? (
-            <NbodyControls tel={tel} t={t} send={send} />
-          ) : activeId === 'supernova-lab' ? (
-            <SupernovaControls tel={tel} t={t} send={send} />
-          ) : activeId === 'stellar-evolution' ? (
-            <StellarControls tel={tel} t={t} send={send} />
-          ) : activeId === 'wormhole-lab' ? (
-            <WormholeControls tel={tel} t={t} send={send} />
-          ) : (
-            <BhShowcaseControls tel={tel} t={t} send={send} />
-          )}
-
-          <Panel title={`${t('hud.quality')} / ${t('hud.language')}`}>
-            <div className="flex flex-wrap gap-1">
-              {QUALITIES.map((q) => (
-                <ToggleButton key={q} active={tel.quality === q} onClick={() => engine?.dispatch({ type: 'setQuality', quality: q })}>
-                  {t(`quality.${q}`)}
-                </ToggleButton>
-              ))}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {LANGUAGES.map((l) => (
-                <ToggleButton key={l} active={lang === l} onClick={() => setLang(l)}>
-                  {t(`lang.${l}`)}
-                </ToggleButton>
-              ))}
-              <ToggleButton active={false} onClick={() => engine?.dispatch({ type: 'resetCamera' })}>
-                {t('hud.resetCamera')}
-              </ToggleButton>
-            </div>
-            <div className="mt-2">
-              <ToggleButton
-                active={tel.dynamicResolution}
-                onClick={() => engine?.dispatch({ type: 'setDynamicResolution', enabled: !tel.dynamicResolution })}
-              >
-                {`${t('hud.dynamicResolution')}: ${t(tel.dynamicResolution ? 'hud.enabled' : 'hud.disabled')}`}
-              </ToggleButton>
-              <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('hud.dynamicResolutionDesc')}</p>
-            </div>
-            <ShareButton tel={tel} experimentId={activeId as ExperimentId} t={t} />
-          </Panel>
-
-          {capture && <CapturePanel controller={capture} tel={tel} t={t} />}
-        </div>
-
-        {/* 左下：信頼度バッジ */}
-        <Panel title={t('hud.badges')} className="max-h-[28vh] max-w-[24rem] shrink-0 overflow-y-auto">
-          <ul className="space-y-1">
-            {tel.experiment.badges.map((b) => (
-              <li key={b.elementKey} className="flex items-start gap-2 text-xs">
-                <BadgeChip badge={b.badge} t={t} />
-                <span className="text-slate-300">{t(b.elementKey)}</span>
-              </li>
-            ))}
-          </ul>
+            </ul>
+          </details>
         </Panel>
+        {activeId === 'bh-showcase' && <ClocksTable tel={tel} t={t} />}
+        {sandboxActive && <SandboxTable tel={tel} t={t} send={send} />}
+        {activeId === 'bh-showcase' && (bhView === 'clocks' || clockCount > 0) && (
+          <Panel title={t('bhShowcase.clocks.diagram')} className="shrink-0">
+            <ClocksSpacetimeDiagram tel={tel} t={t} />
+          </Panel>
+        )}
+        <TelemetryPanel tel={tel} t={t} />
       </div>
 
-      {/* 中央上：スケール表示モードの常時表示（SPEC §7） */}
-      {scaleMode && (
-        <div
-          className={`pointer-events-none self-start rounded border px-3 py-1.5 text-sm font-semibold font-mono-num ${
-            display === 'real'
-              ? 'border-emerald-400/70 bg-emerald-950/70 text-emerald-200'
-              : 'border-amber-400/70 bg-amber-950/70 text-amber-200'
-          }`}
-        >
-          {t(display === 'real' ? 'scaleDisplay.currentReal' : 'scaleDisplay.currentExaggerated')}
+      {/* 上：ツールバー（左の列と右のパネルのあいだの真ん中） */}
+      <div className="pointer-events-none absolute top-3 flex flex-col items-center gap-2" style={centerStyle}>
+        <Toolbar
+          t={t}
+          experimentLabel={t(EXPERIMENT_LABEL[activeId as ExperimentId] ?? 'experiments.selector.bhShowcase')}
+          experimentMenu={experimentMenu}
+          edit={editState ? { canUndo: editState.canUndo, canRedo: editState.canRedo, run: edit } : null}
+          addMenu={addMenu}
+          onResetCamera={() => engine?.dispatch({ type: 'resetCamera' })}
+          share={<ShareButton tel={tel} experimentId={activeId as ExperimentId} t={t} />}
+          onHide={() => setVisible(false)}
+        />
+        {sandboxActive && <SandboxBanners tel={tel} t={t} />}
+        {/* スケール表示モードの常時表示（SPEC §7） */}
+        {scaleMode && (
+          <div
+            className={`pointer-events-none rounded border px-3 py-1.5 text-sm font-semibold font-mono-num ${
+              display === 'real'
+                ? 'border-emerald-400/70 bg-emerald-950/70 text-emerald-200'
+                : 'border-amber-400/70 bg-amber-950/70 text-amber-200'
+            }`}
+          >
+            {t(display === 'real' ? 'scaleDisplay.currentReal' : 'scaleDisplay.currentExaggerated')}
+          </div>
+        )}
+      </div>
+
+      {/* 下：時間制御の帯（左の列と右のパネルのあいだの真ん中） */}
+      {tel.experiment.time && (
+        <div className="pointer-events-none absolute bottom-3 flex justify-center" style={centerStyle}>
+          <TransportDock time={tel.experiment.time} t={t} dispatch={(action) => engine?.dispatch({ type: 'time', action })} />
         </div>
       )}
 
-      {/* 右列：テレメトリ ＋ 操作ヒント */}
-      <div className="pointer-events-none flex h-full flex-col items-end justify-between gap-3 overflow-hidden">
-        <TelemetryPanel tel={tel} t={t} />
-        <div
-          role={tel.contextLost ? 'alert' : undefined}
-          className={`shrink-0 rounded bg-slate-950/70 px-2 py-1 text-[11px] ${tel.contextLost ? 'text-amber-300' : 'text-slate-400'}`}
-        >
-          {tel.contextLost
-            ? t('app.contextLost')
-            : tel.error
-              ? t('app.runtimeError', { message: tel.error })
-              : t(surface ? 'app.controlsHintSurface' : 'app.controlsHint')}
-        </div>
+      {/* 右下（右のパネルの左）：操作の説明・エラー */}
+      <div
+        role={tel.contextLost ? 'alert' : undefined}
+        className={`absolute max-w-[18rem] rounded bg-slate-950/70 px-2 py-1 text-right text-[11px] leading-snug ${
+          tel.contextLost ? 'text-amber-300' : 'text-slate-400'
+        } ${tel.experiment.time ? 'bottom-16' : 'bottom-3'}`}
+        style={{ right: side + 12 }}
+      >
+        {tel.contextLost
+          ? t('app.contextLost')
+          : tel.error
+            ? t('app.runtimeError', { message: tel.error })
+            : t(
+                sandboxActive
+                  ? 'app.controlsHintSandbox'
+                  : clocksActive
+                    ? 'app.controlsHintClocks'
+                    : surface
+                      ? 'app.controlsHintSurface'
+                      : 'app.controlsHint',
+              )}
       </div>
+
+      {/* 右：設定のパネル（タブ、畳める、幅を変えられる） */}
+      <SidePanel layout={sideLayout} tabs={tabs} t={t} />
     </div>
   );
 }

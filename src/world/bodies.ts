@@ -1,0 +1,173 @@
+/**
+ * サンドボックスの天体の型（ADR 0016 §2.2、SPEC §8.2 の正式化）。three.js 非依存。
+ *
+ * 単位系：太陽単位（units.ts）。静的なパラメータ（BodySpec）だけを持ち、半径・温度などの導出量は deriveBody でそのつど計算する。
+ * 運動の状態（位置・速度）は World が SoA で持つ。
+ */
+import { STELLAR_TRACKS, TRACK_MASSES, stellarStateAt, trackByMass, type StellarTrack } from '../physics/stellarEvolution';
+import { EARTH_MASS, EARTH_RADIUS, JUPITER_RADIUS, KM, schwarzschildRadius } from './units';
+
+export type BodyClass = 'black_hole' | 'star' | 'neutron_star' | 'white_dwarf' | 'planet' | 'probe';
+export const BODY_CLASSES: readonly BodyClass[] = ['black_hole', 'star', 'neutron_star', 'white_dwarf', 'planet', 'probe'];
+
+interface SpecBase {
+  /** 単調に増える番号（削除・元に戻すのあとも使い回さない） */
+  id: number;
+  /** 利用者が付けた名前（空なら種類と番号で表示） */
+  name: string;
+}
+
+export type BodySpec =
+  | (SpecBase & { class: 'black_hole'; mass: number; spin: number })
+  | (SpecBase & { class: 'star'; initialMass: number; ageYr: number })
+  | (SpecBase & { class: 'neutron_star'; mass: number; radiusKm: number })
+  | (SpecBase & { class: 'white_dwarf'; mass: number })
+  | (SpecBase & { class: 'planet'; mass: number; radius: number })
+  | (SpecBase & { class: 'probe' });
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+/** 置くときの指定（id は World が付ける。名前は省略可） */
+export type NewBodySpec = DistributiveOmit<BodySpec, 'id' | 'name'> & { name?: string };
+
+export interface NumberRange {
+  min: number;
+  max: number;
+  default: number;
+}
+
+/** 恒星の年齢の上限：白色矮星になる前の最後の点（6B では恒星の一生は進めない。6F） */
+function maxStarAge(track: StellarTrack): number {
+  const p = track.points;
+  let last = p[0].ageYr;
+  for (const q of p) {
+    if (q.phase === 'white_dwarf') break;
+    last = q.ageYr;
+  }
+  return last;
+}
+
+export const STAR_INITIAL_MASSES: readonly number[] = TRACK_MASSES;
+
+export function starAgeRange(initialMass: number): NumberRange {
+  const track = trackByMass(initialMass) ?? STELLAR_TRACKS[0];
+  const min = track.points[0].ageYr;
+  const max = maxStarAge(track);
+  // 既定：主系列のなかほど（最初の点と主系列の終わりの間。なければ範囲の 4 割）
+  const msEnd = track.points.find((q) => q.phase !== 'ms')?.ageYr ?? max;
+  return { min, max, default: Math.min(max, min + 0.45 * (msEnd - min)) };
+}
+
+/** 種類ごとのパラメータの範囲（UI のスライダーと読み込みの範囲の確認に使う） */
+export const BODY_RANGES = {
+  black_hole: {
+    mass: { min: 3, max: 1e10, default: 10 },
+    spin: { min: 0, max: 0.998, default: 0 },
+  },
+  neutron_star: {
+    // 上限は状態方程式による（約 2.2〜2.5 M☉、不確か）[APPROXIMATION]
+    mass: { min: 1.0, max: 2.2, default: 1.4 },
+    radiusKm: { min: 10, max: 14, default: 12 },
+  },
+  white_dwarf: {
+    mass: { min: 0.2, max: 1.38, default: 0.6 },
+  },
+  planet: {
+    // 月程度〜重水素燃焼の境目（約 13 木星質量）
+    mass: { min: 3.7e-8, max: 0.0124, default: EARTH_MASS },
+    radius: { min: 1000 * KM, max: 2.2 * JUPITER_RADIUS, default: EARTH_RADIUS },
+  },
+} as const satisfies Record<string, Record<string, NumberRange>>;
+
+export const MAX_BODIES = 32;
+
+const clamp = (v: number, r: NumberRange) => (Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : r.default);
+
+function nearestTrackMass(m: number): number {
+  if (!Number.isFinite(m)) return 1;
+  return STAR_INITIAL_MASSES.reduce(
+    (best, x) => (Math.abs(Math.log(x / m)) < Math.abs(Math.log(best / m)) ? x : best),
+    STAR_INITIAL_MASSES[0],
+  );
+}
+
+/** パラメータを範囲に収める（新しいオブジェクトを返す） */
+export function clampSpec(s: BodySpec): BodySpec {
+  switch (s.class) {
+    case 'black_hole':
+      return { ...s, mass: clamp(s.mass, BODY_RANGES.black_hole.mass), spin: clamp(s.spin, BODY_RANGES.black_hole.spin) };
+    case 'star': {
+      const initialMass = nearestTrackMass(s.initialMass);
+      return { ...s, initialMass, ageYr: clamp(s.ageYr, starAgeRange(initialMass)) };
+    }
+    case 'neutron_star':
+      return { ...s, mass: clamp(s.mass, BODY_RANGES.neutron_star.mass), radiusKm: clamp(s.radiusKm, BODY_RANGES.neutron_star.radiusKm) };
+    case 'white_dwarf':
+      return { ...s, mass: clamp(s.mass, BODY_RANGES.white_dwarf.mass) };
+    case 'planet':
+      return { ...s, mass: clamp(s.mass, BODY_RANGES.planet.mass), radius: clamp(s.radius, BODY_RANGES.planet.radius) };
+    case 'probe':
+      return { ...s };
+  }
+}
+
+/** 種類の既定のパラメータ */
+export function defaultSpec(cls: BodyClass): NewBodySpec {
+  switch (cls) {
+    case 'black_hole':
+      return { class: cls, mass: BODY_RANGES.black_hole.mass.default, spin: 0 };
+    case 'star':
+      return { class: cls, initialMass: 1, ageYr: starAgeRange(1).default };
+    case 'neutron_star':
+      return { class: cls, mass: BODY_RANGES.neutron_star.mass.default, radiusKm: BODY_RANGES.neutron_star.radiusKm.default };
+    case 'white_dwarf':
+      return { class: cls, mass: BODY_RANGES.white_dwarf.mass.default };
+    case 'planet':
+      return { class: cls, mass: BODY_RANGES.planet.mass.default, radius: BODY_RANGES.planet.radius.default };
+    case 'probe':
+      return { class: cls };
+  }
+}
+
+/** 白色矮星の質量–半径関係（Nauenberg 1972, ApJ 175, 417）[APPROXIMATION]。R☉ 単位 */
+export const CHANDRASEKHAR_MASS = 1.44;
+export function whiteDwarfRadiusSolar(massSolar: number): number {
+  const x = Math.min(massSolar / CHANDRASEKHAR_MASS, 1);
+  const a = x ** (-2 / 3) - x ** (2 / 3);
+  return 0.0112 * Math.sqrt(Math.max(a, 0));
+}
+
+/** 表示用の有効温度 [K]（白色矮星・中性子星は年齢・冷却の計算をしないので固定値 [ILLUSTRATIVE]） */
+const WD_DISPLAY_TEFF = 15000;
+const NS_DISPLAY_TEFF = 600000;
+
+export interface DerivedBody {
+  /** 重力に使う質量（M☉）。時計は 0 */
+  mass: number;
+  /** 半径（R☉）。BH は地平面 r_s、時計は 0 */
+  radius: number;
+  /** 光る天体の有効温度 [K]（光らない天体は null） */
+  teffK: number | null;
+  /** 光度（L☉、恒星だけ） */
+  luminosity: number | null;
+  /** 恒星の進化段階（MIST の区分） */
+  phase: string | null;
+}
+
+export function deriveBody(s: BodySpec): DerivedBody {
+  switch (s.class) {
+    case 'black_hole':
+      return { mass: s.mass, radius: schwarzschildRadius(s.mass), teffK: null, luminosity: null, phase: null };
+    case 'star': {
+      const st = stellarStateAt(trackByMass(s.initialMass) ?? STELLAR_TRACKS[0], s.ageYr);
+      return { mass: st.massSolar, radius: st.radiusSolar, teffK: st.teffK, luminosity: st.luminositySolar, phase: st.phase };
+    }
+    case 'neutron_star':
+      return { mass: s.mass, radius: s.radiusKm * KM, teffK: NS_DISPLAY_TEFF, luminosity: null, phase: null };
+    case 'white_dwarf':
+      return { mass: s.mass, radius: whiteDwarfRadiusSolar(s.mass), teffK: WD_DISPLAY_TEFF, luminosity: null, phase: null };
+    case 'planet':
+      return { mass: s.mass, radius: s.radius, teffK: null, luminosity: null, phase: null };
+    case 'probe':
+      return { mass: 0, radius: 0, teffK: null, luminosity: null, phase: null };
+  }
+}

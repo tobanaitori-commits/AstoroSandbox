@@ -1,0 +1,47 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "neutron_star",
+      "mass": 1.4398,
+      "radiusKm": 12,
+      "position": [
+        -0.526888468,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        1.01353439
+      ]
+    },
+    {
+      "id": 2,
+      "name": "",
+      "class": "neutron_star",
+      "mass": 1.3886,
+      "radiusKm": 12,
+      "position": [
+        0.546315725,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -1.0509051
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": null,
+    "distance": 8
+  }
+}

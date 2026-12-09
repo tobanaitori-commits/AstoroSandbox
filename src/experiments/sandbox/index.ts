@@ -1,0 +1,668 @@
+import * as THREE from 'three';
+import type { Float64Vec3 } from '../../core/floatingOrigin';
+import {
+  DEFAULT_TIME_CONTROL,
+  SnapshotRing,
+  advanceForFrame,
+  applyTimeAction,
+  type FrameAdvance,
+  type TimeControlState,
+} from '../../core/timeControl';
+import type {
+  BadgeEntry,
+  EngineCommand,
+  EngineContext,
+  ExperimentModule,
+  PickInfo,
+  PresetConfig,
+  TelemetryFrame,
+  TelemetryValue,
+  TimeTelemetry,
+} from '../../core/types';
+import { photonTemperatureK } from '../../physics/schwarzschild';
+import { HdrPostPipeline } from '../../render/post/hdrPostPipeline';
+import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
+import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
+import { SkyCubemap } from '../../render/raytracer/skyCubemap';
+import { galacticRotationRowMajor } from '../../render/raytracer/skyfield';
+import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
+import { BODY_CLASSES, defaultSpec, type BodyClass, type NewBodySpec } from '../../world/bodies';
+import type { Vec3 } from '../../world/scene';
+import { KM_PER_S_PER_UNIT, T0_SECONDS, YEAR } from '../../world/units';
+import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
+import {
+  AUTO_SECONDS_PER_DYNAMICAL_TIME,
+  DEFAULT_SANDBOX_PRESET_ID,
+  PLACE_PLANES,
+  PLANE_NORMAL,
+  isSandboxPresetId,
+  sandboxPresetScene,
+  type PlacePlane,
+  type SandboxPresetId,
+} from './params';
+
+/**
+ * Phase 6 / Milestone 6B：サンドボックス（ADR 0016）。BH・恒星・中性子星・白色矮星・惑星・時計を 1 つの世界に自由に置く。
+ *
+ * 単位系・座標系：太陽単位（src/world/units.ts：長さ R☉、質量 M☉、時間 t₀ = √(R☉³/GM☉) ≈ 1593 s、G = 1、c ≈ 686.4）。
+ * 慣性系のデカルト座標（y が上）。重力・時計・接触は src/world/world.ts、描画は src/render/sandbox/ の冒頭を参照。
+ *
+ * 時間：共通の時間制御（ADR 0013）。座標時 t で進める。自動の速さは「いちばん短い力学的な時間が画面で 20 秒」。
+ * 接触したら止める（接触の物理は未計算。元に戻す・巻き戻しで続ける）。
+ *
+ * UI コマンド（type 'experiment'）：preset, add, addAuto, select, focus, remove, copy, paste, update, circular, onePN,
+ *   exaggerate, plane
+ */
+
+const FOV_DEG = 45;
+const NEAR = 1e-3;
+const FAR = 1e5;
+/** カメラの距離の範囲 [R☉]（中性子星の近く 〜 数千 au） */
+const DISTANCE_LIMITS = { min: 2e-6, max: 1e8 };
+const TRAIL_POINTS = 1024;
+/** 軌跡の点の間隔：いちばん短い力学的な時間のこの割合 */
+const TRAIL_SAMPLE_FRACTION = 1 / 240;
+/** 重力のある組がないときの自動の速さ [t₀/実秒]（1 日/秒） */
+const IDLE_AUTO_RATE = 86400 / T0_SECONDS;
+const REWIND_NOTICE_SECONDS = 2.5;
+/** 画面で天体を選べる最小の半径 [px] */
+const PICK_MIN_PX = 9;
+
+const len = (a: readonly number[]) => Math.hypot(a[0], a[1], a[2]);
+
+class SandboxExperiment implements ExperimentModule {
+  readonly id = 'sandbox';
+  readonly titleKey = 'experiments.sandbox.title';
+  badges: BadgeEntry[] = [];
+  readonly unitSystem = {
+    lengthUnit: 'R_sun' as const,
+    timeUnit: 's' as const,
+    kmPerLengthUnit: 695700,
+    descriptionKey: 'experiments.sandbox.units',
+  };
+
+  private readonly world = new World();
+  private preset: SandboxPresetId | null = DEFAULT_SANDBOX_PRESET_ID;
+  private time: TimeControlState = { ...DEFAULT_TIME_CONTROL };
+  private readonly snapshots = new SnapshotRing<WorldSnapshot>(12);
+  private startSnapshotId: number | null = null;
+  private stepRequested = false;
+  private lastAdvance: FrameAdvance = { dT: 0, limited: false, referenceSecondsPerRealSecond: 0 };
+  private elapsed = 0;
+  private rewoundUntil = -1;
+  private compactness = 0;
+
+  private selectedId: number | null = null;
+  private focusId: number | null = null;
+  /** 天体を追わないときの注視点 */
+  private center: Float64Vec3 = [0, 0, 0];
+  private viewDistance = 400;
+  private exaggerate = true;
+  private plane: PlacePlane = 'xz';
+  private clipboard: NewBodySpec | null = null;
+
+  private readonly trails = new Map<number, number[]>();
+  private trailClock = 0;
+  private trailVersion = -1;
+
+  private noise: THREE.Data3DTexture | null = null;
+  private bbLut: THREE.DataTexture | null = null;
+  private skyCube: SkyCubemap | null = null;
+  private post: HdrPostPipeline | null = null;
+  private raster: SandboxScene | null = null;
+  private readonly camera = new THREE.PerspectiveCamera(FOV_DEG, 1, NEAR, FAR);
+  private camPos: Float64Vec3 = [0, 0, 0];
+  private scale = 1;
+  private heightPx = 1;
+  private motion = 0;
+  private readonly prevQuat = new THREE.Quaternion();
+  private hasPrev = false;
+  private prevScale = 1;
+
+  async load(ctx: EngineContext): Promise<void> {
+    this.noise = createNoiseVolumeTexture();
+    this.bbLut = createBlackbodyLutTexture();
+    const g = new THREE.Matrix3();
+    g.set(...(galacticRotationRowMajor() as [number, number, number, number, number, number, number, number, number]));
+    this.skyCube = new SkyCubemap(ctx.renderer, this.noise, this.bbLut, g);
+    this.post = new HdrPostPipeline(ctx.renderer);
+    this.raster = new SandboxScene(this.noise, this.bbLut, this.skyCube.texture, this.skyCube.encodeLdr, this.post.encodeLdr);
+  }
+
+  setup(ctx: EngineContext, preset?: PresetConfig): void {
+    const id = isSandboxPresetId(preset?.preset) ? preset.preset : DEFAULT_SANDBOX_PRESET_ID;
+    if (typeof preset?.exaggerate === 'boolean') this.exaggerate = preset.exaggerate;
+    if (typeof preset?.plane === 'string' && (PLACE_PLANES as readonly string[]).includes(preset.plane))
+      this.plane = preset.plane as PlacePlane;
+    this.loadPreset(ctx, id);
+  }
+
+  private loadPreset(ctx: EngineContext, id: SandboxPresetId): void {
+    const doc = sandboxPresetScene(id);
+    this.preset = id;
+    this.world.load(doc);
+    this.selectedId = null;
+    this.focusId = doc.view?.focus ?? null;
+    this.center = this.massCenter();
+    this.viewDistance = doc.view?.distance ?? 400;
+    this.time = { ...this.time, paused: false };
+    this.snapshots.clear();
+    this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.world.snapshot());
+    this.trails.clear();
+    this.activateCamera(ctx);
+  }
+
+  /** 質量中心（質量がなければ原点） */
+  private massCenter(): Float64Vec3 {
+    let m = 0;
+    const c: Float64Vec3 = [0, 0, 0];
+    for (const b of this.world.bodies) {
+      const p = this.world.position(b.spec.id);
+      const w = b.derived.mass;
+      m += w;
+      c[0] += w * p[0];
+      c[1] += w * p[1];
+      c[2] += w * p[2];
+    }
+    return m > 0 ? [c[0] / m, c[1] / m, c[2] / m] : [0, 0, 0];
+  }
+
+  private activateCamera(ctx: EngineContext): void {
+    const rig = ctx.cameraRig;
+    rig.setLimits(DISTANCE_LIMITS.min, DISTANCE_LIMITS.max);
+    rig.distance = Math.min(DISTANCE_LIMITS.max, Math.max(DISTANCE_LIMITS.min, this.viewDistance));
+    rig.yaw = THREE.MathUtils.degToRad(20);
+    rig.pitch = THREE.MathUtils.degToRad(35);
+    rig.target = this.target();
+    this.resetMotion();
+  }
+
+  private target(): Float64Vec3 {
+    if (this.focusId !== null && this.world.indexOf(this.focusId) >= 0) return [...this.world.position(this.focusId)] as Float64Vec3;
+    return [...this.center] as Float64Vec3;
+  }
+
+  private resetMotion(): void {
+    this.hasPrev = false;
+    this.motion = 0;
+    this.post?.resetHistory();
+  }
+
+  // ── コマンド ──────────────────────────────────────────────
+
+  handleCommand(ctx: EngineContext, command: EngineCommand): void {
+    if (command.type === 'resetCamera') {
+      this.activateCamera(ctx);
+      return;
+    }
+    if (command.type === 'time') {
+      const a = command.action;
+      if (a.kind === 'step') this.stepRequested = true;
+      else if (a.kind === 'snapshot') this.snapshots.push('time.snapshot.manual', this.world.time, this.world.snapshot());
+      else if (a.kind === 'restore') {
+        const e = this.snapshots.get(a.id);
+        if (!e) return;
+        this.world.restore(e.data);
+        this.trails.clear();
+        this.time = { ...this.time, paused: true };
+        this.rewoundUntil = this.elapsed + REWIND_NOTICE_SECONDS;
+        this.post?.resetHistory();
+      } else {
+        const wasPaused = this.time.paused;
+        this.time = applyTimeAction(this.time, a);
+        if (wasPaused && !this.time.paused) this.pushStartSnapshot();
+      }
+      return;
+    }
+    if (command.type === 'edit') {
+      if (command.action === 'undo' ? this.world.undo() : this.world.redo()) this.afterEdit();
+      return;
+    }
+    if (command.type !== 'experiment') return;
+    const v = command.value;
+    const rec = typeof v === 'object' && v !== null ? (v as Readonly<Record<string, string | number | boolean>>) : null;
+    const idOf = (x: unknown) => (typeof x === 'number' && this.world.indexOf(x) >= 0 ? x : null);
+    switch (command.name) {
+      case 'preset':
+        if (isSandboxPresetId(v)) this.loadPreset(ctx, v);
+        return;
+      case 'add': {
+        // { class, x, y, z, nx, ny, nz, motion }
+        if (!rec) return;
+        const cls = rec.class;
+        if (typeof cls !== 'string' || !(BODY_CLASSES as readonly string[]).includes(cls)) return;
+        const point = this.vecOf(rec, 'x', 'y', 'z');
+        if (!point) return;
+        const normal = this.vecOf(rec, 'nx', 'ny', 'nz') ?? PLANE_NORMAL[this.plane];
+        const motion: PlaceMotion = rec.motion === 'rest' ? 'rest' : 'circular';
+        this.place(defaultSpec(cls as BodyClass), point, normal, motion);
+        return;
+      }
+      case 'addAuto':
+        if (typeof v === 'string' && (BODY_CLASSES as readonly string[]).includes(v)) this.placeAuto(defaultSpec(v as BodyClass));
+        return;
+      case 'select':
+        this.selectedId = idOf(v);
+        return;
+      case 'focus': {
+        const id = idOf(v);
+        if (id === null) {
+          // 追うのをやめる：今の注視点のまま
+          this.center = this.target();
+          this.focusId = null;
+        } else {
+          this.focusId = id;
+          this.selectedId = id;
+          // 天体の大きさが見える距離へ（遠すぎるときだけ寄る）
+          const r = this.world.body(id)?.derived.radius ?? 0;
+          if (r > 0 && ctx.cameraRig.distance > 400 * r) ctx.cameraRig.distance = Math.max(DISTANCE_LIMITS.min, 8 * r);
+        }
+        this.resetMotion();
+        return;
+      }
+      case 'remove': {
+        const id = idOf(v);
+        if (id !== null && this.world.remove(id)) this.afterEdit();
+        return;
+      }
+      case 'copy': {
+        const b = this.world.body(idOf(v) ?? -1);
+        if (b) {
+          const { id: _id, name: _name, ...rest } = b.spec;
+          this.clipboard = rest as NewBodySpec;
+        }
+        return;
+      }
+      case 'paste': {
+        if (!this.clipboard) return;
+        const point = rec ? this.vecOf(rec, 'x', 'y', 'z') : null;
+        if (point) this.place(this.clipboard, point, (rec && this.vecOf(rec, 'nx', 'ny', 'nz')) ?? PLANE_NORMAL[this.plane], 'circular');
+        else this.placeAuto(this.clipboard);
+        return;
+      }
+      case 'update': {
+        // { id, ...パラメータ }
+        if (!rec) return;
+        const id = idOf(rec.id);
+        if (id === null) return;
+        const patch: Record<string, number | string> = {};
+        for (const [k, x] of Object.entries(rec)) {
+          if (k === 'id' || k === 'class') continue;
+          if (typeof x === 'number' || typeof x === 'string') patch[k] = x;
+        }
+        if (this.world.update(id, patch, performance.now())) this.afterEdit();
+        return;
+      }
+      case 'circular': {
+        const id = idOf(v);
+        if (id !== null && this.world.setMotion(id, null, 'circular', undefined, undefined, PLANE_NORMAL[this.plane])) this.afterEdit();
+        return;
+      }
+      case 'onePN':
+        if (typeof v === 'boolean') {
+          this.world.setOnePN(v);
+          this.preset = null;
+        }
+        return;
+      case 'exaggerate':
+        if (typeof v === 'boolean') this.exaggerate = v;
+        return;
+      case 'plane':
+        if (typeof v === 'string' && (PLACE_PLANES as readonly string[]).includes(v)) this.plane = v as PlacePlane;
+        return;
+      default:
+        return;
+    }
+  }
+
+  private vecOf(rec: Readonly<Record<string, unknown>>, a: string, b: string, c: string): Vec3 | null {
+    const v = [rec[a], rec[b], rec[c]];
+    return v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as Vec3) : null;
+  }
+
+  private lastIssue: PlaceIssue | null = null;
+
+  private place(spec: NewBodySpec, point: Vec3, normal: Vec3, motion: PlaceMotion): boolean {
+    const r = this.world.add(spec, { point, normal }, motion);
+    this.lastIssue = r.ok ? null : r.issue;
+    if (!r.ok) return false;
+    this.selectedId = r.id;
+    this.afterEdit();
+    return true;
+  }
+
+  /** 場所を指定しないで置く：注視点のまわり（置く面の中）の空いている所に、円軌道で */
+  private placeAuto(spec: NewBodySpec): void {
+    const n = PLANE_NORMAL[this.plane];
+    const a: Vec3 = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const u: Vec3 = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]];
+    const ul = len(u);
+    const v: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+    const c = this.target();
+    const base = Math.max(this.scale, 1e-6);
+    // まず注視点（何もなければそこ）、次に注視距離の 0.3〜1.2 倍の円の上を順に試す
+    const candidates: Vec3[] = [[c[0], c[1], c[2]]];
+    for (const k of [0.3, 0.5, 0.8, 1.2]) {
+      for (let q = 0; q < 8; q++) {
+        const ang = (q / 8) * 2 * Math.PI + k;
+        const cs = (Math.cos(ang) * k * base) / ul;
+        const sn = (Math.sin(ang) * k * base) / ul;
+        candidates.push([c[0] + cs * u[0] + sn * v[0], c[1] + cs * u[1] + sn * v[1], c[2] + cs * u[2] + sn * v[2]]);
+      }
+    }
+    for (const p of candidates) if (this.place(spec, p, n, 'circular')) return;
+  }
+
+  /** 配置・パラメータの変更のあと：消えた天体の選択・追跡・軌跡を外す */
+  private afterEdit(): void {
+    const has = (id: number | null) => id !== null && this.world.indexOf(id) >= 0;
+    if (!has(this.selectedId)) this.selectedId = null;
+    if (!has(this.focusId)) {
+      if (this.focusId !== null) this.center = this.massCenter();
+      this.focusId = null;
+    }
+    for (const id of [...this.trails.keys()]) if (!has(id)) this.trails.delete(id);
+    this.preset = null;
+    this.post?.resetHistory();
+  }
+
+  private pushStartSnapshot(): void {
+    if (this.startSnapshotId !== null && this.snapshots.latestId() === this.startSnapshotId) this.snapshots.remove(this.startSnapshotId);
+    this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.world.snapshot());
+  }
+
+  // ── 時間 ──────────────────────────────────────────────────
+
+  private dynamicalTime(): number {
+    return this.world.shortestDynamicalTime();
+  }
+
+  step(ctx: EngineContext, dt: number): void {
+    this.elapsed = ctx.elapsedSeconds;
+    const T = this.dynamicalTime();
+    const autoRate = Number.isFinite(T) ? T / AUTO_SECONDS_PER_DYNAMICAL_TIME : IDLE_AUTO_RATE;
+    // 1 フレームの上限：力学的な時間の半分（数値積分の手間を抑える。適応刻みなので精度は変わらない）
+    const maxDT = Number.isFinite(T) ? 0.5 * T : 100 * YEAR;
+    const st = ctx.capture ? { ...this.time, paused: false } : this.time;
+    const blocked = this.world.contact !== null;
+    const adv = advanceForFrame(st, {
+      dtReal: dt,
+      autoDT: autoRate * dt,
+      refRate: 1,
+      timeUnitSeconds: T0_SECONDS,
+      stepRequested: this.stepRequested && !ctx.capture,
+      maxDT,
+    });
+    this.stepRequested = false;
+    this.lastAdvance = adv;
+    if (adv.dT > 0 && !blocked) {
+      const r = this.world.advance(adv.dT);
+      this.compactness = r.maxCompactness;
+      if (r.contact) {
+        if (!ctx.capture) this.time = { ...this.time, paused: true };
+        this.snapshots.push('time.snapshot.contact', this.world.time, this.world.snapshot());
+      }
+      this.sampleTrails(adv.dT, T);
+    } else {
+      this.compactness = this.world.maxCompactness();
+    }
+
+    // 追う天体に注視点を合わせる
+    ctx.cameraRig.target = this.target();
+    this.scale = ctx.cameraRig.distance;
+    this.camPos = ctx.cameraRig.position();
+    this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1));
+    const pa = this.pixelAngle();
+    if (this.hasPrev) {
+      const angle = this.prevQuat.angleTo(this.camera.quaternion);
+      const zoom = Math.abs(Math.log(this.scale / this.prevScale));
+      const scene = !this.time.paused && this.world.bodies.length > 0 ? 0.4 : 0;
+      this.motion = Math.min(1, Math.max(scene, ((angle + zoom * 0.05) / pa - 0.25) / 3));
+    }
+    this.prevQuat.copy(this.camera.quaternion);
+    this.prevScale = this.scale;
+    this.hasPrev = true;
+  }
+
+  private sampleTrails(dT: number, T: number): void {
+    if (this.trailVersion !== this.world.version) {
+      // 配置が変わったら軌跡を描き直す（元に戻す・置き直しで線が飛ばないように）
+      this.trails.clear();
+      this.trailVersion = this.world.version;
+    }
+    const every = Number.isFinite(T) ? T * TRAIL_SAMPLE_FRACTION : Infinity;
+    this.trailClock += dT;
+    if (this.trailClock < every && this.trails.size > 0) return;
+    this.trailClock = 0;
+    for (const b of this.world.bodies) {
+      const id = b.spec.id;
+      const p = this.world.position(id);
+      let tr = this.trails.get(id);
+      if (!tr) this.trails.set(id, (tr = []));
+      tr.push(p[0], p[1], p[2]);
+      if (tr.length > 3 * TRAIL_POINTS) tr.splice(0, tr.length - 3 * TRAIL_POINTS);
+    }
+  }
+
+  // ── 描画 ──────────────────────────────────────────────────
+
+  private pixelAngle(): number {
+    return (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(this.heightPx, 1);
+  }
+
+  private updateCamera(aspect: number): void {
+    const cam = this.camera;
+    const half = Math.tan(THREE.MathUtils.degToRad(FOV_DEG) / 2);
+    cam.aspect = aspect;
+    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.min(1, aspect)));
+    const t = this.target();
+    const fwd = [t[0] - this.camPos[0], t[1] - this.camPos[1], t[2] - this.camPos[2]];
+    cam.position.set(0, 0, 0);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(fwd[0], fwd[1], fwd[2]);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld(true);
+  }
+
+  private renderBodies(): SandboxRenderBody[] {
+    return this.world.bodies.map((b) => ({
+      id: b.spec.id,
+      cls: b.spec.class,
+      pos: [...this.world.position(b.spec.id)] as Float64Vec3,
+      radius: b.derived.radius,
+      teffK: b.derived.teffK,
+      trail: this.trails.get(b.spec.id) ?? [],
+    }));
+  }
+
+  private gridCenter(): Float64Vec3 {
+    return this.target();
+  }
+
+  render(ctx: EngineContext): void {
+    const { post, raster } = this;
+    if (!post || !raster) return;
+    const w = Math.max(1, ctx.drawingBufferWidth);
+    const h = Math.max(1, ctx.drawingBufferHeight);
+    this.heightPx = h;
+    this.skyCube?.ensureBaked(ctx.renderer, 0, VISIBLE_BAND_THETA);
+    post.setQuality(ctx.quality);
+    post.setSize(w, h);
+    const j = post.beginFrame();
+    post.exposure = 1;
+    post.band = 0;
+    post.toneMapping = 'cinematic';
+    post.bloomStrength = 0.45;
+    post.bloomThreshold = 1.0;
+    post.bloomKnee = 0.6;
+    post.vignette = 0.18;
+    this.updateCamera(w / h);
+    raster.update({
+      bodies: this.renderBodies(),
+      camPos: this.camPos,
+      scale: this.scale,
+      pixelAngle: this.pixelAngle(),
+      exaggerate: this.exaggerate,
+      selectedId: this.selectedId,
+      grid: { center: this.gridCenter(), normal: PLANE_NORMAL[this.plane], step: this.scale * 0.2 },
+      band: 0,
+      bandTheta: VISIBLE_BAND_THETA,
+    });
+    const target = post.sceneTarget;
+    target.scissorTest = false;
+    this.camera.setViewOffset(w, h, (j.x * w) / 2, (j.y * h) / 2, w, h);
+    ctx.renderer.setRenderTarget(target);
+    ctx.renderer.clear(true, true, false);
+    ctx.renderer.render(raster.scene, this.camera);
+    this.camera.clearViewOffset();
+    post.render(ctx.renderer, this.motion);
+  }
+
+  onResize(): void {
+    this.post?.resetHistory();
+  }
+
+  // ── 画面上の点の解釈（ADR 0014 §2.2）─────────────────────────
+
+  pick(ndcX: number, ndcY: number): PickInfo | null {
+    const cam = this.camera;
+    cam.updateMatrixWorld(true);
+    const d = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(cam).normalize();
+    const dir: Vec3 = [d.x, d.y, d.z];
+    const pa = this.pixelAngle();
+    // 天体：見えている大きさ（最小 PICK_MIN_PX）の球と光線の交わり。いちばん手前
+    let best: { id: number; t: number } | null = null;
+    for (const b of this.world.bodies) {
+      const p = this.world.position(b.spec.id);
+      const rel: Vec3 = [p[0] - this.camPos[0], p[1] - this.camPos[1], p[2] - this.camPos[2]];
+      const dist = len(rel);
+      const along = rel[0] * dir[0] + rel[1] * dir[1] + rel[2] * dir[2];
+      if (!(along > 0)) continue;
+      const shown = this.exaggerate && b.spec.class !== 'probe' ? Math.max(b.derived.radius, 4 * pa * dist) : b.derived.radius;
+      const rPick = Math.max(shown, PICK_MIN_PX * pa * dist);
+      const miss2 = Math.max(0, dist * dist - along * along);
+      if (miss2 <= rPick * rPick && (!best || along < best.t)) best = { id: b.spec.id, t: along };
+    }
+    const normal = PLANE_NORMAL[this.plane];
+    const hit = best ? { kind: 'body', index: best.id } : null;
+    // 置く面（注視点を通る）との交わり
+    const c = this.gridCenter();
+    const denom = dir[0] * normal[0] + dir[1] * normal[1] + dir[2] * normal[2];
+    if (Math.abs(denom) < 1e-6) return { target: hit, point: null, normal: null, reasonKey: 'sandbox.pick.edgeOn' };
+    const t = ((c[0] - this.camPos[0]) * normal[0] + (c[1] - this.camPos[1]) * normal[1] + (c[2] - this.camPos[2]) * normal[2]) / denom;
+    if (!(t > 0)) return { target: hit, point: null, normal: null, reasonKey: 'sandbox.pick.behind' };
+    if (t > 200 * this.scale) return { target: hit, point: null, normal: null, reasonKey: 'sandbox.pick.tooFar' };
+    const point: [number, number, number] = [this.camPos[0] + t * dir[0], this.camPos[1] + t * dir[1], this.camPos[2] + t * dir[2]];
+    return { target: hit, point, normal: [...normal] };
+  }
+
+  // ── テレメトリ ────────────────────────────────────────────
+
+  telemetry(): TelemetryFrame {
+    const w = this.world;
+    const bodies = w.bodies;
+    const has = (c: BodyClass) => bodies.some((b) => b.spec.class === c);
+    const strong = this.compactness > STRONG_FIELD_COMPACTNESS;
+    const badges: BadgeEntry[] = [{ elementKey: 'badges.sbGravity', badge: 'ESTABLISHED' }];
+    if (has('probe') || bodies.length > 0) badges.push({ elementKey: 'badges.sbClockRate', badge: 'ESTABLISHED' });
+    if (has('star')) badges.push({ elementKey: 'badges.sbStarModel', badge: 'ESTABLISHED' });
+    if (has('white_dwarf')) badges.push({ elementKey: 'badges.sbWdRadius', badge: 'APPROXIMATION' });
+    if (has('black_hole')) badges.push({ elementKey: 'badges.sbLensing', badge: 'APPROXIMATION' });
+    badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
+    if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
+    if (has('white_dwarf') || has('neutron_star')) badges.push({ elementKey: 'badges.sbDisplayTemp', badge: 'ILLUSTRATIVE' });
+    if (has('planet')) badges.push({ elementKey: 'badges.sbPlanetShading', badge: 'ILLUSTRATIVE' });
+    if (this.exaggerate) badges.push({ elementKey: 'badges.sbMinSize', badge: 'ILLUSTRATIVE' });
+    badges.push({ elementKey: 'badges.sbMarkers', badge: 'ILLUSTRATIVE' });
+    this.badges = badges;
+
+    const state: Record<string, TelemetryValue> = {
+      preset: this.preset ?? '',
+      plane: this.plane,
+      exaggerate: this.exaggerate,
+      onePN: w.gravityOnePN,
+      selectedId: this.selectedId ?? -1,
+      focusId: this.focusId ?? -1,
+      bodiesCount: bodies.length,
+      canPaste: this.clipboard !== null,
+      contact: w.contact !== null,
+      contactA: w.contact?.a ?? -1,
+      contactB: w.contact?.b ?? -1,
+      strongField: strong,
+      compactness: this.compactness,
+      simTimeS: w.time * T0_SECONDS,
+      lastIssue: this.lastIssue ?? '',
+    };
+    const focus = this.focusId;
+    bodies.forEach((b, i) => {
+      const id = b.spec.id;
+      const v = w.velocity(id);
+      const ref = focus !== null && focus !== id ? focus : w.dominantBody(w.position(id), id);
+      const rel = ref !== null ? w.relative(id, ref) : null;
+      state[`b${i}Id`] = id;
+      state[`b${i}Spec`] = JSON.stringify(b.spec);
+      const p = w.position(id);
+      state[`b${i}X`] = p[0];
+      state[`b${i}Y`] = p[1];
+      state[`b${i}Z`] = p[2];
+      state[`b${i}Mass`] = b.derived.mass;
+      state[`b${i}Radius`] = b.derived.radius;
+      state[`b${i}Teff`] = b.derived.teffK ?? -1;
+      state[`b${i}Lum`] = b.derived.luminosity ?? -1;
+      state[`b${i}Phase`] = b.derived.phase ?? '';
+      state[`b${i}SpeedKmS`] = len(v) * KM_PER_S_PER_UNIT;
+      state[`b${i}RefId`] = ref ?? -1;
+      state[`b${i}RefDist`] = rel ? len(rel) : -1;
+      state[`b${i}TauS`] = w.properTime(id) * T0_SECONDS;
+      state[`b${i}RateMinus1`] = w.clockRate(id) - 1;
+    });
+
+    return {
+      values: {
+        sbBodies: bodies.length,
+        sbSimTimeDays: (w.time * T0_SECONDS) / 86400,
+        sbCompactness: this.compactness,
+        sbCOverV: Number.isFinite(this.compactness) && this.compactness > 0 ? 1 / Math.sqrt(this.compactness) : 0,
+      },
+      badges,
+      state,
+      time: this.timeTelemetry(),
+      edit: { canUndo: w.canUndo, canRedo: w.canRedo, canPaste: this.clipboard !== null },
+    };
+  }
+
+  private timeTelemetry(): TimeTelemetry {
+    return {
+      paused: this.time.paused,
+      mode: this.time.mode,
+      log10Rate: this.time.log10Rate,
+      reference: 'distant',
+      references: ['distant'],
+      referenceSecondsPerRealSecond: this.lastAdvance.referenceSecondsPerRealSecond,
+      limited: this.lastAdvance.limited,
+      referenceClockRate: 1,
+      cameraClockKey: 'sandbox.cameraClock',
+      rewind: true,
+      snapshots: this.snapshots.list().map((e) => ({ id: e.id, labelKey: e.labelKey, simTimeS: e.simTime * T0_SECONDS })),
+      rewound: this.elapsed < this.rewoundUntil,
+    };
+  }
+
+  dispose(): void {
+    this.raster?.dispose();
+    this.post?.dispose();
+    this.skyCube?.dispose();
+    this.noise?.dispose();
+    this.bbLut?.dispose();
+    this.raster = null;
+    this.post = null;
+    this.skyCube = null;
+  }
+}
+
+/** 可視光の帯域の代表の光子の温度（背景の星の色。nbody-lab と同じ） */
+const VISIBLE_BAND_THETA = photonTemperatureK(550e-9);
+
+export default function createSandbox(): ExperimentModule {
+  return new SandboxExperiment();
+}
