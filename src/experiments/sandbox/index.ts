@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CameraKeyframe } from '../../core/cameraPath';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import {
   DEFAULT_TIME_CONTROL,
@@ -8,20 +9,24 @@ import {
   type FrameAdvance,
   type TimeControlState,
 } from '../../core/timeControl';
-import type {
-  BadgeEntry,
-  DragModifiers,
-  EngineCommand,
-  EngineContext,
-  ExperimentModule,
-  PickInfo,
-  PresetConfig,
-  TelemetryFrame,
-  TelemetryValue,
-  TimeTelemetry,
+import {
+  CONFIDENCE_BADGES,
+  type BadgeEntry,
+  type CaptureSubtitleData,
+  type DragModifiers,
+  type EngineCommand,
+  type EngineContext,
+  type ExperimentModule,
+  type OfflineRenderOptions,
+  type PickInfo,
+  type PresetConfig,
+  type TelemetryFrame,
+  type TelemetryValue,
+  type TimeTelemetry,
 } from '../../core/types';
 import { photonTemperatureK } from '../../physics/schwarzschild';
 import { HdrPostPipeline } from '../../render/post/hdrPostPipeline';
+import { offlineSampleJitter, stripTiles } from '../../render/post/offlineAccumulation';
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
@@ -58,6 +63,9 @@ import { DragSession } from './drag';
  *
  * ドラッグ（ADR 0017 §2.2）：選んだ天体を、置く面に平行な面の上で動かす（Shift で 1 軸、Ctrl で格子の 1/4 に吸い付く）。
  * 速度は変えない。ドラッグの間は時間を進めず、カメラの注視点も止める。1 回のドラッグは 1 回の「元に戻す」。
+ *
+ * 撮影モード（ADR 0018）：撮影を始めた時点の状態から決定的時刻 t = k / fps で進め、終わったら撮影前の状態へ戻す。
+ * 撮影の映像には選択の ◆ と置く面の格子を描かない。
  */
 
 const FOV_DEG = 45;
@@ -76,6 +84,23 @@ const PICK_MIN_PX = 9;
 /** 格子の目盛り（注視距離に対する割合）と、吸い付きの目盛り（格子の目盛りに対する割合） */
 const GRID_STEP_FRACTION = 0.2;
 const SNAP_FRACTION = 0.25;
+/** 撮影の横帯の行数（nbody-lab と同じ。Windows TDR 対策） */
+const OFFLINE_STRIP_ROWS = 180;
+
+/** 撮影の前のリアルタイムの状態（ADR 0018 §2.2） */
+interface RealtimeBackup {
+  world: WorldSnapshot;
+  contact: World['contact'];
+  time: TimeControlState;
+  lastAdvance: FrameAdvance;
+  compactness: number;
+  trails: Map<number, number[]>;
+  trailClock: number;
+  trailsCurrent: boolean;
+  selectedId: number | null;
+  focusId: number | null;
+  center: Float64Vec3;
+}
 
 const len = (a: readonly number[]) => Math.hypot(a[0], a[1], a[2]);
 
@@ -134,6 +159,7 @@ class SandboxExperiment implements ExperimentModule {
   private readonly prevQuat = new THREE.Quaternion();
   private hasPrev = false;
   private prevScale = 1;
+  private realtimeBackup: RealtimeBackup | null = null;
 
   async load(ctx: EngineContext): Promise<void> {
     this.noise = createNoiseVolumeTexture();
@@ -444,8 +470,9 @@ class SandboxExperiment implements ExperimentModule {
     if (adv.dT > 0 && !blocked) {
       const r = this.world.advance(adv.dT);
       this.compactness = r.maxCompactness;
-      if (r.contact) {
-        if (!ctx.capture) this.time = { ...this.time, paused: true };
+      if (r.contact && !ctx.capture) {
+        // 撮影中は時間制御も巻き戻しの一覧も変えない（世界が進まないだけ、ADR 0018 §2.1）
+        this.time = { ...this.time, paused: true };
         this.snapshots.push('time.snapshot.contact', this.world.time, this.world.snapshot());
       }
       this.sampleTrails(adv.dT, T);
@@ -538,25 +565,9 @@ class SandboxExperiment implements ExperimentModule {
     post.setQuality(ctx.quality);
     post.setSize(w, h);
     const j = post.beginFrame();
-    post.exposure = 1;
-    post.band = 0;
-    post.toneMapping = 'cinematic';
-    post.bloomStrength = 0.45;
-    post.bloomThreshold = 1.0;
-    post.bloomKnee = 0.6;
-    post.vignette = 0.18;
+    this.configurePost(post);
     this.updateCamera(w / h);
-    raster.update({
-      bodies: this.renderBodies(),
-      camPos: this.camPos,
-      scale: this.scale,
-      pixelAngle: this.pixelAngle(),
-      exaggerate: this.exaggerate,
-      selectedId: this.selectedId,
-      grid: { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
-      band: 0,
-      bandTheta: VISIBLE_BAND_THETA,
-    });
+    this.updateRaster(raster, false);
     const target = post.sceneTarget;
     target.scissorTest = false;
     this.camera.setViewOffset(w, h, (j.x * w) / 2, (j.y * h) / 2, w, h);
@@ -567,8 +578,162 @@ class SandboxExperiment implements ExperimentModule {
     post.render(ctx.renderer, this.motion);
   }
 
+  private configurePost(post: HdrPostPipeline): void {
+    post.exposure = 1;
+    post.band = 0;
+    post.toneMapping = 'cinematic';
+    post.bloomStrength = 0.45;
+    post.bloomThreshold = 1.0;
+    post.bloomKnee = 0.6;
+    post.vignette = 0.18;
+  }
+
+  /** 描画する天体と道具（撮影では選択の ◆ と格子を描かない、ADR 0018 §2.3） */
+  private updateRaster(raster: SandboxScene, capture: boolean): void {
+    raster.update({
+      bodies: this.renderBodies(),
+      camPos: this.camPos,
+      scale: this.scale,
+      pixelAngle: this.pixelAngle(),
+      exaggerate: this.exaggerate,
+      selectedId: capture ? null : this.selectedId,
+      grid: capture ? null : { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
+      band: 0,
+      bandTheta: VISIBLE_BAND_THETA,
+    });
+  }
+
   onResize(): void {
     this.post?.resetHistory();
+  }
+
+  // ── 撮影モード（ADR 0018）──────────────────────────────────
+
+  beginCapture(): void {
+    this.drag = null;
+    this.stepRequested = false;
+    this.realtimeBackup = {
+      world: this.world.snapshot(),
+      contact: this.world.contact,
+      time: { ...this.time },
+      lastAdvance: this.lastAdvance,
+      compactness: this.compactness,
+      trails: new Map([...this.trails].map(([id, tr]) => [id, [...tr]])),
+      trailClock: this.trailClock,
+      trailsCurrent: this.trailVersion === this.world.version,
+      selectedId: this.selectedId,
+      focusId: this.focusId,
+      center: [...this.center] as Float64Vec3,
+    };
+    // 退避した状態から積分器を作り直して始める（積分器の刻み幅の履歴に依らず、何度撮っても同じ映像にする）
+    this.world.restore(this.realtimeBackup.world);
+    this.world.contact = this.realtimeBackup.contact;
+    this.resetMotion();
+  }
+
+  endCapture(): void {
+    const b = this.realtimeBackup;
+    this.realtimeBackup = null;
+    if (b) {
+      this.world.restore(b.world);
+      this.world.contact = b.contact;
+      this.time = b.time;
+      this.lastAdvance = b.lastAdvance;
+      this.compactness = b.compactness;
+      this.trails.clear();
+      for (const [id, tr] of b.trails) this.trails.set(id, tr);
+      this.trailClock = b.trailClock;
+      this.trailVersion = b.trailsCurrent ? this.world.version : -1;
+      this.selectedId = b.selectedId;
+      this.focusId = b.focusId;
+      this.center = b.center;
+    }
+    if (this.post) {
+      this.post.sceneTarget.scissorTest = false;
+      this.post.releaseOffline();
+    }
+    this.resetMotion();
+  }
+
+  captureCameraSnapshot(ctx: EngineContext): CameraKeyframe {
+    const rig = ctx.cameraRig;
+    return {
+      timeSec: 0,
+      view: 'sandbox',
+      distance: rig.distance,
+      yaw: rig.yaw,
+      pitch: rig.pitch,
+      target: this.target(),
+      fovDeg: FOV_DEG,
+    };
+  }
+
+  /** 向きと距離だけを当てはめる（注視点は追っている天体に合わせ続ける、ADR 0018 §2.4） */
+  applyCameraKeyframe(ctx: EngineContext, f: CameraKeyframe): void {
+    if (f.view !== 'sandbox') return;
+    const rig = ctx.cameraRig;
+    rig.yaw = f.yaw;
+    const lim = Math.PI / 2 - 1e-3;
+    rig.pitch = Math.max(-lim, Math.min(lim, f.pitch));
+    rig.setLimits(DISTANCE_LIMITS.min, DISTANCE_LIMITS.max);
+    rig.distance = Math.max(rig.minDistance, Math.min(rig.maxDistance, f.distance));
+  }
+
+  /** 決定的マルチサンプル HDR 蓄積（Halton(2,3) を投影行列に入れ、横帯ごとに scissor で描く。nbody-lab と同じ） */
+  async renderOfflineFrame(ctx: EngineContext, o: OfflineRenderOptions): Promise<void> {
+    const { post, raster } = this;
+    if (!post || !raster) throw new Error('sandbox: not ready for offline rendering');
+    const renderer = ctx.renderer;
+    const { width: W, height: H } = o;
+    this.heightPx = H;
+    this.skyCube?.ensureBaked(renderer, 0, VISIBLE_BAND_THETA);
+    post.setQuality('ultra');
+    post.setSize(W, H);
+    this.configurePost(post);
+    this.updateCamera(W / Math.max(H, 1));
+    this.updateRaster(raster, true);
+    const target = post.sceneTarget;
+    const strips = stripTiles(H, OFFLINE_STRIP_ROWS);
+
+    post.beginOfflineFrame();
+    try {
+      for (let s = 0; s < o.samplesPerFrame; s++) {
+        o.throwIfCancelled();
+        const [jx, jy] = offlineSampleJitter(s);
+        this.camera.setViewOffset(W, H, jx, jy, W, H);
+        target.scissorTest = false;
+        renderer.setRenderTarget(target);
+        renderer.clear(true, true, false);
+        for (const strip of strips) {
+          target.scissor.set(0, strip.y, W, strip.height);
+          target.scissorTest = true;
+          renderer.setRenderTarget(target);
+          renderer.render(raster.scene, this.camera);
+          await o.yieldToBrowser();
+          o.throwIfCancelled();
+        }
+        target.scissorTest = false;
+        post.accumulateSample(renderer, s);
+      }
+    } finally {
+      target.scissor.set(0, 0, W, H);
+      target.scissorTest = false;
+      this.camera.clearViewOffset();
+    }
+    post.finishOfflineFrame(renderer, o.outTarget, o.frameIndex);
+  }
+
+  /** 字幕：座標時（日）・天体の数・いちばん強い重力の GM/(rc²)（ADR 0018 §2.5） */
+  subtitleOverlayData(): CaptureSubtitleData {
+    const frame = this.telemetry();
+    const v = frame.values;
+    const items: CaptureSubtitleData['items'] = [
+      { key: 'sbSimTime', value: v.sbSimTimeDays },
+      { key: 'sbBodies', value: v.sbBodies },
+    ];
+    if (this.compactness > 0) items.push({ key: 'sbCompactness', value: this.compactness });
+    const present = new Set(frame.badges.map((b) => b.badge));
+    return { items, badges: CONFIDENCE_BADGES.filter((b) => present.has(b)) };
   }
 
   // ── 画面上の点の解釈（ADR 0014 §2.2）─────────────────────────

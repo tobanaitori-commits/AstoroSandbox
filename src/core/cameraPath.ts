@@ -62,6 +62,7 @@ export const CAMERA_VIEWS = [
   'light_echo',
   'stellar_system',
   'wormhole',
+  'sandbox',
 ] as const;
 export type CameraViewMode = (typeof CAMERA_VIEWS)[number];
 
@@ -293,7 +294,15 @@ export function evaluateCameraPath(framesIn: readonly CameraKeyframe[], timeSec:
       const v = pick(a);
       return v ? [v[0], v[1], v[2]] : undefined;
     }
-    const c = (axis: 0 | 1 | 2) => splineChannel(times, vs.map((v) => (v ? v[axis] : 0)), lo, hi, i, timeSec);
+    const c = (axis: 0 | 1 | 2) =>
+      splineChannel(
+        times,
+        vs.map((v) => (v ? v[axis] : 0)),
+        lo,
+        hi,
+        i,
+        timeSec,
+      );
     return [c(0), c(1), c(2)];
   };
   const target = vecChannel((f) => f.target);
@@ -303,7 +312,16 @@ export function evaluateCameraPath(framesIn: readonly CameraKeyframe[], timeSec:
   if (a.startRadius !== undefined) out.startRadius = a.startRadius;
   const radii = frames.map((f) => f.orbitRadius);
   if (allDefinedInRun(radii, lo, hi)) {
-    out.orbitRadius = Math.exp(splineChannel(times, radii.map((v) => Math.log(v ?? 1)), lo, hi, i, timeSec));
+    out.orbitRadius = Math.exp(
+      splineChannel(
+        times,
+        radii.map((v) => Math.log(v ?? 1)),
+        lo,
+        hi,
+        i,
+        timeSec,
+      ),
+    );
   } else if (a.orbitRadius !== undefined) {
     out.orbitRadius = a.orbitRadius;
   }

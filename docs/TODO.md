@@ -136,7 +136,11 @@
     元に戻すで「動かした天体」の位置・速度を戻すように `World` の履歴に `restoreMotion` を追加（以前は「円軌道にする」の元に戻すで速度が戻らなかった）
     - テスト：`tests/sceneCode.test.ts` 8・`tests/sandboxDrag.test.ts` 8・`tests/sandboxWorld.test.ts` +6。全 40 ファイル・652 テスト PASS
     - ヘッドレス Chrome：空のシーンに恒星と惑星を置き、惑星を選んでドラッグ（0.41 au → 0.72 au）、Ctrl+Z で戻る、視線に垂直な面、共有 URL（scene=、284 文字）を開き直して同じ天体が出る、新しいプリセット 3 種の表示。コンソールのエラーは favicon の 404 のみ
-  - [ ] 後半の残り：撮影モード対応（`beginCapture`／`endCapture`／`renderOfflineFrame`／`captureCameraSnapshot`）
+  - [x] 後半の 2 回目：撮影モード対応（[`adr/0018`](./adr/0018-sandbox-capture.md)、2026-12-10 夜間）：`beginCapture`／`endCapture`／`renderOfflineFrame`／`captureCameraSnapshot`。
+    撮影を始めた時点の状態から撮り、終わったら世界の運動・時間制御・軌跡・選択などを戻す（配置と元に戻すの履歴は変えない）。撮影中は一時停止でも進め、接触でも時間制御は止めない。
+    映像には ◆ と置く面の格子を描かない。カメラのキーフレームは視点 `sandbox` で向きと距離だけを補間し、注視点は追っている天体に合わせる。字幕は座標時（日）・天体の数・最大の `GM/(rc²)`
+    - テスト：`tests/sandboxCapture.test.ts` 7（2 回撮っても同じ映像になる決定性を含む）。全 41 ファイル・659 テスト PASS、`tsc --noEmit` エラー 0
+  - [ ] 実機での確認（撮影）：`sandbox` の 16:9 / 9:16 短尺 1080p MP4 の書き出しと再生（SPEC §15 ルール 7）、映像に ◆ と格子が出ないこと、撮影後に元の状態へ戻ること
   - [ ] 後半の残り：`stellar-evolution` の惑星系のプリセット化（恒星の年齢を進めないので、6F で恒星の一生と合わせる方がよいかも）と、comet・sun・nbody などの再生ボタンを下の帯（共通の時間制御）へ移すこと
   - [ ] 実機での確認（後半）：ドラッグの操作感（つかめる大きさ・Shift／Ctrl）、名前の欄、JSON の書き出し・読み込み
 - [ ] Milestone 6C：汎用観測者と描画の振り分け（事前 ADR：近くの天体 1 つを厳密に描き、他は全天キューブマップ＋弱場レンズ `[APPROXIMATION]`）

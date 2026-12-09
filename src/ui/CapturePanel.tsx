@@ -41,7 +41,8 @@ const ASPECT_LABEL: Record<CaptureAspect, string> = { '16:9': 'capture.aspect16x
 
 /** 字幕用数値オーバーレイの行（映像時刻 → 実験の数値 → 信頼度バッジの種類） */
 export function formatSubtitleLines(data: CaptureSubtitleData | null, videoTimeSec: number, t: TranslateFn): string[] {
-  const fmt = (v: string | number | boolean) => (typeof v === 'string' && v.startsWith('@') ? translateTelemetryString(v, t) : formatValue(v));
+  const fmt = (v: string | number | boolean) =>
+    typeof v === 'string' && v.startsWith('@') ? translateTelemetryString(v, t) : formatValue(v);
   const parts = [
     t('capture.subtitle.videoTime', { value: videoTimeSec.toFixed(2) }),
     ...(data?.items ?? []).map((it) => t(`capture.subtitle.${it.key}`, { value: fmt(it.value) })),
@@ -123,6 +124,7 @@ function viewLabelKey(view: CameraKeyframe['view'], experimentId: string | null)
   }
   if (view === 'stellar_system') return 'stellarEvolution.view';
   if (view === 'wormhole') return 'wormholeLab.view';
+  if (view === 'sandbox') return 'sandbox.view';
   if (view === 'sn1987a' || view === 'type_ia' || view === 'light_echo') {
     return `supernovaLab.views.${view}`;
   }
@@ -238,7 +240,12 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
             ))}
             <span className="w-2" />
             {CAPTURE_SAMPLE_OPTIONS.map((n) => (
-              <ToggleButton key={n} active={s.samplesPerFrame === n} disabled={active} onClick={() => controller.setSettings({ samplesPerFrame: n })}>
+              <ToggleButton
+                key={n}
+                active={s.samplesPerFrame === n}
+                disabled={active}
+                onClick={() => controller.setSettings({ samplesPerFrame: n })}
+              >
                 {t('capture.samplesValue', { value: n })}
               </ToggleButton>
             ))}
@@ -312,7 +319,13 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
               {t('capture.addKeyframe')}
             </ToggleButton>
           </div>
-          <KeyframeList keyframes={state.keyframes} experimentId={tel.experimentId} t={t}disabled={active} onDelete={(i) => controller.removeKeyframe(i)} />
+          <KeyframeList
+            keyframes={state.keyframes}
+            experimentId={tel.experimentId}
+            t={t}
+            disabled={active}
+            onDelete={(i) => controller.removeKeyframe(i)}
+          />
           <div className="mt-1 flex flex-wrap gap-1">
             {tel.pathPreviewing ? (
               <ToggleButton active onClick={() => controller.stopPreview()}>
@@ -340,7 +353,11 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
               </div>
             </>
           ) : (
-            <ToggleButton active={false} disabled={!canStart} onClick={() => void controller.start((d, tv) => formatSubtitleLines(d, tv, t))}>
+            <ToggleButton
+              active={false}
+              disabled={!canStart}
+              onClick={() => void controller.start((d, tv) => formatSubtitleLines(d, tv, t))}
+            >
               {t('capture.start', { frames: total })}
             </ToggleButton>
           )}

@@ -470,7 +470,10 @@ export class World {
     };
   }
 
-  /** 時刻と運動の状態を戻す（配置は変えない：あとから置いた天体は今の状態のまま、外した天体は戻らない） */
+  /**
+   * 時刻と運動の状態を戻す（配置は変えない：あとから置いた天体は今の状態のまま、外した天体は戻らない）。
+   * 積分器は作り直す（適応刻みの幅の履歴を捨てる）：同じスナップショットからは何度でも同じ結果になる（撮影、ADR 0018 §2.2）
+   */
   restore(snap: WorldSnapshot): void {
     const saved = new Map(snap.bodies.map((b) => [b.id, b]));
     const list = this.capture().bodies.map((b) => {
@@ -478,6 +481,7 @@ export class World {
       return v ? { spec: b.spec, pos: [...v.pos] as Vec3, vel: [...v.vel] as Vec3, tau: v.tau } : b;
     });
     this.s.time = snap.time;
+    this.makeIntegrator();
     this.rebuild(list);
   }
 

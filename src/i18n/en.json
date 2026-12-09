@@ -757,7 +757,7 @@
     "expand": "Open",
     "collapse": "Close",
     "summary": "Exports a deterministic offline-rendered 1080p MP4 (16:9 or Shorts 9:16).",
-    "unsupportedExperiment": "This experiment does not support capture mode (available in the black hole, Sun and compact object experiments).",
+    "unsupportedExperiment": "This experiment does not support capture mode (available in every experiment except the technical spike).",
     "supportChecking": "Checking the WebCodecs H.264 encoder…",
     "aspect": "Aspect ratio / resolution",
     "aspect16x9": "16:9 (1920×1080)",
@@ -874,7 +874,10 @@
       "whSide": "{value}",
       "whEll": "ℓ = {value} ρ",
       "whThroatAngleDeg": "Throat radius = {value}°",
-      "seenDistantTau": "Distant clock seen = {value} s"
+      "seenDistantTau": "Distant clock seen = {value} s",
+      "sbSimTime": "Coordinate time t = {value} d",
+      "sbBodies": "Bodies = {value}",
+      "sbCompactness": "Max GM/(rc²) = {value}"
     }
   },
   "modes": {
@@ -1710,6 +1713,7 @@
     "sceneNote": "Exports the current positions and velocities (a scene that restarts at time 0). Files are read and written only inside this browser and never sent anywhere. The Share link contains the same scene.",
     "sceneError": "Could not load the file (not an AstroSandbox scene JSON).",
     "dragBlocked": "A body cannot be moved inside another body.",
-    "dragging": "Moving (time is paused until you release)"
+    "dragging": "Moving (time is paused until you release)",
+    "view": "Sandbox"
   }
 }

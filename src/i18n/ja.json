@@ -757,7 +757,7 @@
     "expand": "開く",
     "collapse": "閉じる",
     "summary": "1080p（16:9 / Shorts 9:16）の決定的オフライン描画で MP4 を書き出します。",
-    "unsupportedExperiment": "この実験は撮影モードに対応していません（ブラックホール・太陽・コンパクト天体の実験で利用できます）。",
+    "unsupportedExperiment": "この実験は撮影モードに対応していません（技術スパイク以外のすべての実験で利用できます）。",
     "supportChecking": "WebCodecs の H.264 エンコーダを確認中…",
     "aspect": "アスペクト比・解像度",
     "aspect16x9": "16:9（1920×1080）",
@@ -874,7 +874,10 @@
       "whSide": "{value}",
       "whEll": "ℓ = {value} ρ",
       "whThroatAngleDeg": "喉の角半径 = {value}°",
-      "seenDistantTau": "見えている遠方の時計 = {value} s"
+      "seenDistantTau": "見えている遠方の時計 = {value} s",
+      "sbSimTime": "座標時 t = {value} 日",
+      "sbBodies": "天体の数 = {value}",
+      "sbCompactness": "GM/(rc²) の最大 = {value}"
     }
   },
   "modes": {
@@ -1710,6 +1713,7 @@
     "sceneNote": "書き出すのは今の位置と速度（時刻 0 からやり直すシーン）。ファイルはこのブラウザの中だけで読み書きし、外へは送りません。「共有」のリンクにも同じシーンが入ります。",
     "sceneError": "読み込めませんでした（AstroSandbox のシーン JSON ではありません）。",
     "dragBlocked": "ほかの天体の中へは動かせません。",
-    "dragging": "動かしています（離すまで時間は止まります）"
+    "dragging": "動かしています（離すまで時間は止まります）",
+    "view": "サンドボックス"
   }
 }
