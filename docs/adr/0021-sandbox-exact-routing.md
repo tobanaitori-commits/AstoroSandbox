@@ -55,3 +55,13 @@ ADR 0020 で、bh-showcase・kerr-bh・compact-objects・sun-showcase の全プ�
 | 6C-2 | カー（スピン）・中性子星のレイトレーサーへの振り分け | kerr-bh 3 種、compact `pulsar-lensing` |
 | 6C-3 | シーン JSON に `observer`・`display`、BH の降着円盤、地表・周回・自由落下の観測者、画面の分割、時計の視点 | bh-showcase 4 種 |
 | 6C-4 | 白色矮星・褐色矮星・環のあるガス惑星・恒星の表面と内部の描画 | compact 残り 3 種、sun-showcase 3 種 |
+
+## 4. 6C-2（前半）の追記（2026-12-10）
+
+- スピン χ > 0 の BH は `KerrRaytracer`（Kerr–Schild、M = 1 → 長さ r_g = r_s/2、時間 r_g/c、スピン軸 +y）で描く。
+  カメラの観測者は **ZAMO**（`kerrZamoTetrad`、エルゴ球の中でも存在）。BH が動いていれば −v/c でブースト（`boostedTetrad` はテトラッドの線形結合なのでカーにも使える）。
+  **地平面の 1.03 倍より内側は「未計算」**（カー BH の内部は 6E、ADR 0012 (b)）として黒く描き、HUD に出す。
+- 中性子星は `NeutronStarRaytracer`（PG 座標の外部時空＋表面、半径 R/R_s）で描く。自転・扁平・引きずりは無視 `[APPROXIMATION]`。
+  カメラが星の内部にあれば「未計算」。自転とパルサーのビームは sandbox の中性子星にまだ属性がないので描かない（6C-2 後半）。
+- 振り分けの距離の目安は、BH・中性子星とも r_s = 2GM/c² で測る（d ≤ 1000 r_s）。
+- 3 種のレイトレーサーは初めて使うときに作る（`src/render/sandbox/exactView.ts`）。

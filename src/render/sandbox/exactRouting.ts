@@ -1,5 +1,7 @@
 import type { Float64Vec3 } from '../../core/floatingOrigin';
+import { horizonRadius, kerrSchildRadius, kerrZamoTetrad } from '../../physics/kerr';
 import { boostedTetrad, raindropTetrad, staticTetrad, type Tetrad } from '../../physics/schwarzschild';
+import type { BodyClass } from '../../world/bodies';
 
 /**
  * sandbox の描画の振り分けとカメラの観測者（ADR 0021 §2.1・§2.2、Phase 6 / 6C-1）。three.js 非依存の純粋な関数。
@@ -45,7 +47,17 @@ export function chooseExactBody(bodies: readonly ExactCandidate[], camPos: Float
   return best.k <= EXACT_ENTER_RS ? best.id : null;
 }
 
-export type CameraObserverKind = 'static' | 'raindrop';
+/** どのレイトレーサーで描くか（ADR 0021 §3 6C-2） */
+export type ExactKind = 'schwarzschild' | 'kerr' | 'neutron_star';
+
+/** 天体の種類とスピンから、厳密に描くレイトレーサー（描かない天体は null） */
+export function exactKindOf(cls: BodyClass, spin: number): ExactKind | null {
+  if (cls === 'black_hole') return spin > 0 ? 'kerr' : 'schwarzschild';
+  if (cls === 'neutron_star') return 'neutron_star';
+  return null;
+}
+
+export type CameraObserverKind = 'static' | 'raindrop' | 'zamo' | 'uncomputed';
 
 /**
  * カメラの観測者（ADR 0021 §2.2）。
@@ -72,4 +84,27 @@ export function toRaytracerUnits(o: { camPos: Float64Vec3; bhPos: Float64Vec3; r
     pos: [(o.camPos[0] - o.bhPos[0]) / o.rs, (o.camPos[1] - o.bhPos[1]) / o.rs, (o.camPos[2] - o.bhPos[2]) / o.rs],
     time: (o.time * o.c) / o.rs,
   };
+}
+
+/** カーの地平面のこの倍率より内側は未計算（カー BH の内部は 6E、ADR 0012 (b)） */
+export const KERR_UNCOMPUTED_BELOW = 1.03;
+
+/**
+ * カーの BH のまわりのカメラの観測者（ADR 0021 §3 6C-2）。Kerr–Schild デカルト座標、M = 1（r_g 単位）、スピン軸 +y。
+ *   地平面の外：ZAMO（局所非回転の観測者、Bardeen et al. 1972。エルゴ球の中でも存在する）。BH が動いていれば −β でブースト。
+ *   地平面のすぐ外より内側：未計算（tetrad = null）。
+ */
+export function kerrCameraObserver(
+  posRg: Float64Vec3,
+  chi: number,
+  betaBh: Float64Vec3,
+): { kind: CameraObserverKind; tetrad: Tetrad | null } {
+  const r = kerrSchildRadius(posRg, chi);
+  if (!(r > KERR_UNCOMPUTED_BELOW * horizonRadius(chi))) return { kind: 'uncomputed', tetrad: null };
+  const base = kerrZamoTetrad(posRg, chi);
+  const b2 = betaBh[0] ** 2 + betaBh[1] ** 2 + betaBh[2] ** 2;
+  if (!(b2 > 0)) return { kind: 'zamo', tetrad: base };
+  const s = b2 < 0.98 ? 1 : Math.sqrt(0.98 / b2);
+  // boostedTetrad はテトラッドの線形結合だけで書かれているので、カーの正規直交テトラッドにもそのまま使える
+  return { kind: 'zamo', tetrad: boostedTetrad(base, [-betaBh[0] * s, -betaBh[1] * s, -betaBh[2] * s]) };
 }

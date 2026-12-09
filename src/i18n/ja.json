@@ -1120,7 +1120,10 @@
     "sbMarkers": "選択・時計・BH の輪、軌跡、置く面の格子は目印",
     "sbCircularOrbits": "惑星の軌道：同じ面の円軌道で始める近似",
     "sbExactBh": "カメラに近い BH：PG 座標の光線追跡で厳密に描く（影・光子リング・強いレンズ・光行差とドップラー）",
-    "sbExactSky": "BH の近くでは、他の天体と空を無限遠にあるとみなして曲げる（近くの天体の像の位置は少しずれる）"
+    "sbExactSky": "BH の近くでは、他の天体と空を無限遠にあるとみなして曲げる（近くの天体の像の位置は少しずれる）",
+    "sbExactKerr": "カメラに近い回転する BH：Kerr–Schild 座標の光線追跡で厳密に描く（D 字型の影・引きずり）",
+    "sbExactNs": "カメラに近い中性子星：PG 座標の光線追跡で厳密に描く（裏側が見える表面・重力赤方偏移）",
+    "sbExactNsSpin": "中性子星の自転による時空の引きずり・扁平は無視（球対称の外部時空）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -1390,7 +1393,7 @@
     "sbCompactness": "最大の GM/(rc²)",
     "sbCOverV": "c / v の目安（1/√(GM/(rc²))）",
     "sbCameraObserver": "カメラの観測者",
-    "sbExactDistanceRs": "厳密に描く BH からの距離 [r_s]"
+    "sbExactDistanceRs": "厳密に描く天体からの距離 [r_s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1721,7 +1724,9 @@
     "cameraObservers": {
       "distant": "重力の影響を無視した観測者（ラスタ表示）",
       "static": "その場に止まっている観測者（ホバリング）",
-      "raindrop": "無限遠から自由落下する観測者（雨滴）"
+      "raindrop": "無限遠から自由落下する観測者（雨滴）",
+      "zamo": "回転に引きずられた、局所的に回らない観測者（ZAMO）",
+      "uncomputed": "未計算：回転する BH の地平面の内側・中性子星の内部（カメラは描けない場所にある）"
     }
   }
 }

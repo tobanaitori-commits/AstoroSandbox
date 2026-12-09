@@ -82,3 +82,49 @@ describe('toRaytracerUnits（太陽単位 → R_s = 1）', () => {
     expect(r.time).toBeCloseTo((3 * 686) / 2, 12);
   });
 });
+
+// ── 6C-2：カー（スピン）と中性子星 ──
+import { horizonRadius, kerrMetricDot } from '../src/physics/kerr';
+import { exactKindOf, kerrCameraObserver } from '../src/render/sandbox/exactRouting';
+
+describe('exactKindOf（どのレイトレーサーで描くか）', () => {
+  it('スピン 0 の BH はシュワルツシルト、スピンがあればカー、中性子星は中性子星', () => {
+    expect(exactKindOf('black_hole', 0)).toBe('schwarzschild');
+    expect(exactKindOf('black_hole', 0.5)).toBe('kerr');
+    expect(exactKindOf('neutron_star', 0)).toBe('neutron_star');
+    expect(exactKindOf('star', 0)).toBeNull();
+    expect(exactKindOf('white_dwarf', 0)).toBeNull();
+  });
+});
+
+describe('kerrCameraObserver（カーの観測者、r_g 単位）', () => {
+  const chi = 0.9;
+  const orthonormal = (x: [number, number, number], t: { u: number[]; e: number[][] }) => {
+    const dot = (a: number[], b: number[]) => kerrMetricDot(x, chi, a as never, b as never);
+    expect(dot(t.u, t.u)).toBeCloseTo(-1, 8);
+    for (let i = 0; i < 3; i++) {
+      expect(dot(t.u, t.e[i])).toBeCloseTo(0, 8);
+      for (let j = 0; j < 3; j++) expect(dot(t.e[i], t.e[j])).toBeCloseTo(i === j ? 1 : 0, 8);
+    }
+  };
+  it('地平面の外では ZAMO（エルゴ球の中でも）、正規直交', () => {
+    for (const x of [
+      [12, 3, -5],
+      [1.8, 0, 0.2], // エルゴ球の中（赤道面の近く、r_+ ≈ 1.436 < r < 2）
+    ] as [number, number, number][]) {
+      const o = kerrCameraObserver(x, chi, [0, 0, 0]);
+      expect(o.kind).toBe('zamo');
+      orthonormal(x, o.tetrad!);
+    }
+  });
+  it('BH が動いていれば逆向きにブーストしても正規直交', () => {
+    const x: [number, number, number] = [20, 0, 0];
+    const o = kerrCameraObserver(x, chi, [0.05, 0, 0.1]);
+    orthonormal(x, o.tetrad!);
+  });
+  it('地平面のすぐ外より内側は未計算（6E）', () => {
+    const r = horizonRadius(chi);
+    expect(kerrCameraObserver([r * 1.01, 0, 0], chi, [0, 0, 0]).kind).toBe('uncomputed');
+    expect(kerrCameraObserver([0.3, 0, 0], chi, [0, 0, 0]).tetrad).toBeNull();
+  });
+});

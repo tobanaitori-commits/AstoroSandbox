@@ -1120,7 +1120,10 @@
     "sbMarkers": "Selection / clock / BH rings, trails and the placement grid are markers",
     "sbCircularOrbits": "Planet orbits: start as coplanar circles (approximation)",
     "sbExactBh": "BH near the camera: drawn exactly by PG-coordinate ray tracing (shadow, photon ring, strong lensing, aberration and Doppler)",
-    "sbExactSky": "Near a BH, other bodies and the sky are bent as if at infinity (images of nearby bodies are slightly off)"
+    "sbExactSky": "Near a BH, other bodies and the sky are bent as if at infinity (images of nearby bodies are slightly off)",
+    "sbExactKerr": "Spinning BH near the camera: drawn exactly by Kerr–Schild ray tracing (D-shaped shadow, frame dragging)",
+    "sbExactNs": "Neutron star near the camera: drawn exactly by PG-coordinate ray tracing (far side visible, gravitational redshift)",
+    "sbExactNsSpin": "Frame dragging and oblateness from the neutron star spin are ignored (spherical exterior spacetime)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1390,7 +1393,7 @@
     "sbCompactness": "Max GM/(rc²)",
     "sbCOverV": "c / v estimate (1/√(GM/(rc²)))",
     "sbCameraObserver": "Camera observer",
-    "sbExactDistanceRs": "Distance from the exactly drawn BH [r_s]"
+    "sbExactDistanceRs": "Distance from the exactly drawn body [r_s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1721,7 +1724,9 @@
     "cameraObservers": {
       "distant": "Observer ignoring gravity (raster view)",
       "static": "Observer holding still (hovering)",
-      "raindrop": "Observer free-falling from infinity (raindrop)"
+      "raindrop": "Observer free-falling from infinity (raindrop)",
+      "zamo": "Locally non-rotating observer dragged by the spin (ZAMO)",
+      "uncomputed": "Not computed: inside a spinning BH horizon or a neutron star (the camera is somewhere we cannot draw)"
     }
   }
 }
