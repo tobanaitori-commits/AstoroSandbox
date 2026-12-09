@@ -19,6 +19,7 @@ import type { Float64Vec3 } from './floatingOrigin';
  *   - sn1987a / type_ia / light_echo（supernova-lab）：overview と同じ
  *     （距離の単位は赤道リング半径 / 表示単位 / ly）
  *   - stellar_system（stellar-evolution）：overview と同じ（距離の単位は AU）
+ *   - wormhole（wormhole-lab）：overview と同じ（距離 = カメラの |ℓ|、単位は喉の半径 ρ。喉のどちら側かは記録しない）
  *
  * 補間（evaluateCameraPath）：
  *   - 同じ視点モードが続く区間内は、非一様ノットの Catmull-Rom 接線（m_i = (p_{i+1} − p_{i−1}) / (t_{i+1} − t_{i−1})）による
@@ -59,6 +60,7 @@ export const CAMERA_VIEWS = [
   'type_ia',
   'light_echo',
   'stellar_system',
+  'wormhole',
 ] as const;
 export type CameraViewMode = (typeof CAMERA_VIEWS)[number];
 

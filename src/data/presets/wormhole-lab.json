@@ -1,0 +1,82 @@
+{
+  "experiment": "wormhole-lab",
+  "defaultPreset": "ellis-throat",
+  "presets": [
+    {
+      "id": "ellis-throat",
+      "titleKey": "wormholeLab.presets.ellisThroat",
+      "descKey": "wormholeLab.presetDesc.ellisThroat",
+      "params": {
+        "view": "traverse",
+        "shape": "ellis",
+        "dnegA": 1,
+        "dnegM": 0.3,
+        "cameraEll": 6,
+        "beta": 0.8,
+        "tripYears": 10,
+        "separationLy": 1,
+        "grid": false,
+        "toneMapping": "cinematic",
+        "elevationDeg": 8,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "dneg-lensing",
+      "titleKey": "wormholeLab.presets.dnegLensing",
+      "descKey": "wormholeLab.presetDesc.dnegLensing",
+      "params": {
+        "view": "traverse",
+        "shape": "dneg",
+        "dnegA": 0.05,
+        "dnegM": 0.6,
+        "cameraEll": 9,
+        "beta": 0.8,
+        "tripYears": 10,
+        "separationLy": 1,
+        "grid": false,
+        "toneMapping": "cinematic",
+        "elevationDeg": 5,
+        "yawDeg": 30
+      }
+    },
+    {
+      "id": "long-tunnel",
+      "titleKey": "wormholeLab.presets.longTunnel",
+      "descKey": "wormholeLab.presetDesc.longTunnel",
+      "params": {
+        "view": "traverse",
+        "shape": "dneg",
+        "dnegA": 1.5,
+        "dnegM": 0.2,
+        "cameraEll": 5,
+        "beta": 0.8,
+        "tripYears": 10,
+        "separationLy": 1,
+        "grid": true,
+        "toneMapping": "cinematic",
+        "elevationDeg": 0,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "twin-time-machine",
+      "titleKey": "wormholeLab.presets.twinTimeMachine",
+      "descKey": "wormholeLab.presetDesc.twinTimeMachine",
+      "params": {
+        "view": "time_machine",
+        "shape": "ellis",
+        "dnegA": 1,
+        "dnegM": 0.3,
+        "cameraEll": 4,
+        "beta": 0.8,
+        "tripYears": 10,
+        "separationLy": 1,
+        "grid": false,
+        "toneMapping": "cinematic",
+        "elevationDeg": 6,
+        "yawDeg": 20
+      }
+    }
+  ]
+}

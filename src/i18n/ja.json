@@ -743,7 +743,14 @@
       "stMass": "初期質量 = {value} M☉",
       "stLuminosity": "L = {value} L☉",
       "stRadius": "R = {value} R☉",
-      "stTeff": "T_eff = {value} K"
+      "stTeff": "T_eff = {value} K",
+      "tmClockA": "口 A = {value} 年",
+      "tmClockB": "口 B = {value} 年",
+      "tmLag": "Δτ = {value} 年",
+      "tmStatus": "{value}",
+      "whSide": "{value}",
+      "whEll": "ℓ = {value} ρ",
+      "whThroatAngleDeg": "喉の角半径 = {value}°"
     }
   },
   "modes": {
@@ -961,7 +968,19 @@
     "stBhShadow": "BH の影の半径 b_c = (3√3/2) R_s",
     "stBhMassAssumed": "BH の質量は 10 M☉ と仮定（実際の残骸の質量は不確か）",
     "stNsRadius": "中性子星の半径 12 km・質量 1.4 M☉（典型値、状態方程式により不確か）",
-    "stLensExaggerated": "誇張表示では R_s も大きさと同じ倍率で拡大（R_s/R は実際の値）"
+    "stLensExaggerated": "誇張表示では R_s も大きさと同じ倍率で拡大（R_s/R は実際の値）",
+    "whMetric": "通過可能ワームホールの計量（Ellis 型・Morris–Thorne 型。実在は未確認）",
+    "whGeodesics": "光線＝その計量のヌル測地線（球対称：喉を抜けるかと掃引角の求積。計算自体は厳密）",
+    "whExoticMatter": "喉を支えるエキゾチック物質（ヌルエネルギー条件を破る負のエネルギー。量はアインシュタイン方程式から）",
+    "whNoDoppler": "カメラは静止または低速とみなす（移動中のドップラー・光行差は無視）",
+    "whSkyB": "向こう側の空（同じ星野を回転・色調変更し、星雲と近くの恒星を足した演出）",
+    "whGrid": "天球の経緯線（歪みを見るための補助線）",
+    "tmTwinClock": "動く口の時計の遅れ Δτ = ∫(1 − 1/γ) dt（特殊相対論・双子のパラドックス）",
+    "tmLightTravel": "口 A から口 B への光の到達時間（口 A の静止系）",
+    "tmThroatSync": "喉を通して同じ時計の読みの事象がつながる（内部の幾何は運動で変わらないと仮定）",
+    "tmCtc": "閉じた時間的曲線（過去へ戻る経路）と時間順序の地平面",
+    "tmChronologyProtection": "時間順序保護仮説（量子効果がタイムマシンを阻む。未解決）",
+    "tmInstantTurn": "口 B の折り返しを瞬間とみなす理想化（無限大の加速度）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -1196,7 +1215,29 @@
     "stShadowKm": "影の半径 b_c [km]",
     "stBhMass": "BH の質量",
     "stCompactness": "コンパクトさ R_s/R",
-    "stLimbDeflection": "表面すれすれの光の曲がり（弱場）"
+    "stLimbDeflection": "表面すれすれの光の曲がり（弱場）",
+    "whShape": "形",
+    "whSide": "カメラのいる側",
+    "whEll": "固有距離 ℓ [ρ]",
+    "whEllKm": "固有距離 ℓ [km]（ρ = 1 km）",
+    "whRadius": "半径 r(ℓ) [ρ]",
+    "whThroatAngleDeg": "喉の見かけの角半径 [°]",
+    "whClockRate": "時計の進み（遠方比）",
+    "whThroatEnergyDensity": "喉のエネルギー密度 [J/m³]",
+    "whNecHere": "ここの ρc² + p_ℓ [J/m³]（負 = 条件の破れ）",
+    "whTravelProgress": "通り抜けの進み",
+    "tmClockA": "口 A の時計 [年]",
+    "tmClockB": "口 B の時計 [年]",
+    "tmLag": "時計のずれ Δτ [年]",
+    "tmTotalLag": "往復後のずれ [年]",
+    "tmGamma": "ローレンツ因子 γ",
+    "tmLightTime": "光の所要時間 D/c [年]",
+    "tmMouthDistance": "口の距離 [光年]",
+    "tmLoopGain": "一周で戻る時間 [年]（正 = 過去へ）",
+    "tmHorizon": "時間順序の地平面 [年]",
+    "tmStatus": "状態",
+    "whNecMin": "最も強い破れ ρc² + p_ℓ [J/m³]",
+    "whNecMinEll": "その位置 |ℓ| [ρ]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1240,11 +1281,88 @@
       "kerrBh": "Phase 2：カー・ブラックホール",
       "bhShowcase": "Phase 1：ブラックホール",
       "phase0": "Phase 0：技術スパイク",
-      "stellarEvolution": "Phase 4：恒星進化・HR 図（4B）"
+      "stellarEvolution": "Phase 4：恒星進化・HR 図（4B）",
+      "wormholeLab": "Phase 5：理論ラボ・ワームホール"
     },
     "stellarEvolution": {
       "title": "Phase 4：恒星進化・HR 図・惑星の飲み込み（4B）",
       "units": "年齢 年 ／ 長さ AU ／ 質量 M☉ ／ 光度 L☉ ／ 半径 R☉（1 AU = 215 R☉）"
+    },
+    "wormholeLab": {
+      "title": "Phase 5：通過可能ワームホールとタイムマシン（理論）",
+      "units": "長さ：喉の半径 ρ = 1（表示は ρ = 1 km で換算）／ c = 1 ／ タイムマシン：年・光年"
+    }
+  },
+  "wormholeLab": {
+    "presets": {
+      "ellisThroat": "エリス型ワームホールの喉を眺める",
+      "dnegLensing": "強いレンズ：喉のまわりに歪んだ空",
+      "longTunnel": "長いトンネル（円筒部）＋座標グリッド",
+      "twinTimeMachine": "双子のパラドックスでタイムマシンを作る"
+    },
+    "presetDesc": {
+      "ellisThroat": "最も単純な通過可能ワームホール r = √(ρ² + ℓ²)。喉の円盤の中に向こう側の宇宙（赤い星雲の空）が見え、縁には向こう側の全天が何重にも映る。",
+      "dnegLensing": "外側にレンズ幅 M を持つ形。喉のまわりの星空がブラックホールのように大きく曲がる（ただし影はない：光は吸い込まれず向こう側へ抜ける）。",
+      "longTunnel": "長さ 2a の円筒部を持つ形。中を進むと、両側の空が輪になって何重にも見える。グリッドで歪みを確かめられる。",
+      "twinTimeMachine": "口 B を β = 0.8 で 10 年かけて往復させる。時計は 4 年遅れ、口の距離 1 光年より大きいので、地平面を越えると過去へ戻れる（理論上）。"
+    },
+    "views": {
+      "traverse": "喉を眺める・通り抜ける",
+      "time_machine": "タイムマシン"
+    },
+    "view": "ワームホール",
+    "shape": "形（計量）",
+    "shapes": {
+      "ellis": "エリス型",
+      "dneg": "モリス・ソーン型（レンズ幅つき）"
+    },
+    "shapeNote": {
+      "ellis": "r(ℓ) = √(ρ² + ℓ²)（Ellis 1973）。最も単純な形で、全域に負のエネルギーが必要。",
+      "dneg": "長さ 2a の円筒の外側を幅 M でなめらかに広げた形（James, von Tunzelmann, Franklin & Thorne 2015）。M が大きいほど外側のレンズが強い。"
+    },
+    "dnegA": "円筒部の半長 a",
+    "dnegM": "レンズ幅 M",
+    "rhoValue": "{value} ρ",
+    "sides": {
+      "a": "こちら側（A）",
+      "b": "向こう側（B）"
+    },
+    "sideShort": {
+      "a": "A 側 →",
+      "b": "← B 側"
+    },
+    "throat": "喉（r = ρ）",
+    "profile": "喉の断面（固有距離 ℓ に沿った半径 r）",
+    "profileCaption": "横：固有距離 ℓ（右が A、左が B）／縦：半径 r。白い点がカメラ。縦横の縮尺は同じ。",
+    "travelHeading": "移動",
+    "travel": "喉を通り抜ける",
+    "lookBack": "振り返る",
+    "grid": "天球のグリッド",
+    "travelNote": "マウスのドラッグで喉のまわりを回り、ホイールで近づく。喉の円盤の中は向こう側の空。通り抜けると前方に向こう側の宇宙が広がり、振り返ると喉の中にもとの天の川が見える。",
+    "exoticNote": "形を保つには、喉の付近で「エネルギー密度＋動径方向の圧力」が負の物質（エキゾチック物質）が必要（ヌルエネルギー条件の破れ）。量は下の計器を参照（喉の半径 1 km のとき）。",
+    "theoryNote": "この実験はすべて理論上の存在です（実在は確認されていません）。光線の曲がり方は与えた計量の測地線として正確に計算しています。",
+    "timeMachine": "タイムマシン（Morris・Thorne・Yurtsever 1988）",
+    "clockA": "口 A の時計（静止）",
+    "clockB": "口 B の時計（往復した）",
+    "yearsValue": "{value} 年",
+    "lyValue": "{value} 光年",
+    "spacetime": "時空図",
+    "spacetimeCaption": "口 A の静止系の時空図（横：距離、縦：時刻、光は 45°）。青：口 A、黄：口 B、桃の破線：喉でつながる事象（時計の読みが同じ）、赤：時間順序の地平面。成立後の黄色の経路は、光速で A → B と進み、喉を通って A の過去に戻る一周。",
+    "mouthA": "口 A",
+    "mouthB": "口 B",
+    "axisX": "x [光年]",
+    "axisT": "t [年]",
+    "replay": "最初から",
+    "beta": "口 B の速さ β",
+    "trip": "往復の時間 T（口 A の系）",
+    "separation": "口の距離 D",
+    "tmNote": "時計のずれ Δτ = T(1 − √(1 − β²)) = {lag} 年 は特殊相対論の時計の遅れ（実証済み）。これが距離 D = {d} 光年（光の所要時間）を超えると、口 B から喉を通って口 A の過去へ出られる。",
+    "protectionNote": "ホーキングの時間順序保護仮説：地平面に近づくと真空の量子揺らぎが喉を回って増幅し、タイムマシンの形成を阻むと予想されている（未解決）。",
+    "noHorizon": "できない（Δτ ≤ D）",
+    "status": {
+      "never": "タイムマシンはできない",
+      "before": "まだ過去へは戻れない",
+      "ctc": "閉じた時間的曲線あり（過去へ戻れる）"
     }
   }
 }

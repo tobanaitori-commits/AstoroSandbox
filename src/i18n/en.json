@@ -743,7 +743,14 @@
       "stMass": "Initial mass = {value} M☉",
       "stLuminosity": "L = {value} L☉",
       "stRadius": "R = {value} R☉",
-      "stTeff": "T_eff = {value} K"
+      "stTeff": "T_eff = {value} K",
+      "tmClockA": "Mouth A = {value} yr",
+      "tmClockB": "Mouth B = {value} yr",
+      "tmLag": "Δτ = {value} yr",
+      "tmStatus": "{value}",
+      "whSide": "{value}",
+      "whEll": "ℓ = {value} ρ",
+      "whThroatAngleDeg": "Throat radius = {value}°"
     }
   },
   "modes": {
@@ -961,7 +968,19 @@
     "stBhShadow": "Black-hole shadow radius b_c = (3√3/2) R_s",
     "stBhMassAssumed": "Black-hole mass assumed to be 10 M☉ (the actual remnant mass is uncertain)",
     "stNsRadius": "Neutron star radius 12 km, mass 1.4 M☉ (typical; uncertain with the equation of state)",
-    "stLensExaggerated": "In the exaggerated view R_s is scaled with the size (R_s/R keeps its real value)"
+    "stLensExaggerated": "In the exaggerated view R_s is scaled with the size (R_s/R keeps its real value)",
+    "whMetric": "Traversable wormhole metric (Ellis, Morris–Thorne; not observed)",
+    "whGeodesics": "Light rays = null geodesics of that metric (spherical symmetry: crossing test and sweep-angle quadrature; the computation itself is exact)",
+    "whExoticMatter": "Exotic matter holding the throat open (negative energy violating the null energy condition; amount from the Einstein equations)",
+    "whNoDoppler": "Camera treated as static or slow (Doppler and aberration while moving are ignored)",
+    "whSkyB": "Far-side sky (the same star field rotated and re-tinted, with a nebula and a nearby star added for contrast)",
+    "whGrid": "Celestial grid lines (a guide for seeing the distortion)",
+    "tmTwinClock": "Clock lag of the moving mouth Δτ = ∫(1 − 1/γ) dt (special relativity, twin paradox)",
+    "tmLightTravel": "Light travel time from mouth A to mouth B (rest frame of A)",
+    "tmThroatSync": "Events with equal clock readings are joined through the throat (assumes the interior geometry is unchanged by the motion)",
+    "tmCtc": "Closed timelike curves (paths into the past) and the chronology horizon",
+    "tmChronologyProtection": "Chronology protection conjecture (quantum effects prevent time machines; unresolved)",
+    "tmInstantTurn": "Mouth B turns around instantaneously (idealization with infinite acceleration)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1196,7 +1215,29 @@
     "stShadowKm": "Shadow radius b_c [km]",
     "stBhMass": "Black-hole mass",
     "stCompactness": "Compactness R_s/R",
-    "stLimbDeflection": "Light bending grazing the surface (weak field)"
+    "stLimbDeflection": "Light bending grazing the surface (weak field)",
+    "whShape": "Shape",
+    "whSide": "Camera side",
+    "whEll": "Proper distance ℓ [ρ]",
+    "whEllKm": "Proper distance ℓ [km] (ρ = 1 km)",
+    "whRadius": "Radius r(ℓ) [ρ]",
+    "whThroatAngleDeg": "Apparent throat radius [°]",
+    "whClockRate": "Clock rate (vs. far away)",
+    "whThroatEnergyDensity": "Energy density at the throat [J/m³]",
+    "whNecHere": "ρc² + p_ℓ here [J/m³] (negative = violated)",
+    "whTravelProgress": "Travel progress",
+    "tmClockA": "Mouth A clock [yr]",
+    "tmClockB": "Mouth B clock [yr]",
+    "tmLag": "Clock offset Δτ [yr]",
+    "tmTotalLag": "Offset after the trip [yr]",
+    "tmGamma": "Lorentz factor γ",
+    "tmLightTime": "Light travel time D/c [yr]",
+    "tmMouthDistance": "Mouth separation [ly]",
+    "tmLoopGain": "Time gained per loop [yr] (positive = into the past)",
+    "tmHorizon": "Chronology horizon [yr]",
+    "tmStatus": "Status",
+    "whNecMin": "Strongest violation ρc² + p_ℓ [J/m³]",
+    "whNecMinEll": "Its location |ℓ| [ρ]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1240,11 +1281,88 @@
       "kerrBh": "Phase 2: Kerr black hole",
       "bhShowcase": "Phase 1: Black hole",
       "phase0": "Phase 0: Technical spike",
-      "stellarEvolution": "Phase 4: Stellar evolution & HR diagram (4B)"
+      "stellarEvolution": "Phase 4: Stellar evolution & HR diagram (4B)",
+      "wormholeLab": "Phase 5: Theory lab – wormholes"
     },
     "stellarEvolution": {
       "title": "Phase 4: Stellar evolution, HR diagram, planet engulfment (4B)",
       "units": "Age yr / length AU / mass M☉ / luminosity L☉ / radius R☉ (1 AU = 215 R☉)"
+    },
+    "wormholeLab": {
+      "title": "Phase 5: Traversable wormholes and time machines (theory)",
+      "units": "Length: throat radius ρ = 1 (displayed for ρ = 1 km) / c = 1 / Time machine: years, light-years"
+    }
+  },
+  "wormholeLab": {
+    "presets": {
+      "ellisThroat": "Look into an Ellis wormhole throat",
+      "dnegLensing": "Strong lensing: a warped sky around the throat",
+      "longTunnel": "Long tunnel (cylinder) + coordinate grid",
+      "twinTimeMachine": "Build a time machine with the twin paradox"
+    },
+    "presetDesc": {
+      "ellisThroat": "The simplest traversable wormhole, r = √(ρ² + ℓ²). The disk of the throat shows the other universe (a sky with a red nebula); near its edge the whole far sky is imaged again and again.",
+      "dnegLensing": "A shape with a lensing width M outside. The stars around the throat are bent strongly, as around a black hole, but there is no shadow: light is not swallowed, it passes to the other side.",
+      "longTunnel": "A shape with a cylinder of length 2a. Inside, both skies appear as repeated rings. Use the grid to see the distortion.",
+      "twinTimeMachine": "Mouth B makes a round trip at β = 0.8 lasting 10 years. Its clock falls 4 years behind, more than the 1-light-year separation, so after the chronology horizon one can (in theory) return to the past."
+    },
+    "views": {
+      "traverse": "Look at / travel through the throat",
+      "time_machine": "Time machine"
+    },
+    "view": "Wormhole",
+    "shape": "Shape (metric)",
+    "shapes": {
+      "ellis": "Ellis",
+      "dneg": "Morris–Thorne (with lensing width)"
+    },
+    "shapeNote": {
+      "ellis": "r(ℓ) = √(ρ² + ℓ²) (Ellis 1973). The simplest shape; it needs negative energy everywhere.",
+      "dneg": "A cylinder of length 2a smoothly flared outside over a width M (James, von Tunzelmann, Franklin & Thorne 2015). Larger M means stronger lensing outside."
+    },
+    "dnegA": "Cylinder half-length a",
+    "dnegM": "Lensing width M",
+    "rhoValue": "{value} ρ",
+    "sides": {
+      "a": "This side (A)",
+      "b": "Far side (B)"
+    },
+    "sideShort": {
+      "a": "A side →",
+      "b": "← B side"
+    },
+    "throat": "Throat (r = ρ)",
+    "profile": "Throat profile (radius r along the proper distance ℓ)",
+    "profileCaption": "Horizontal: proper distance ℓ (right = A, left = B). Vertical: radius r. The white dot is the camera. Equal scales on both axes.",
+    "travelHeading": "Motion",
+    "travel": "Travel through the throat",
+    "lookBack": "Look back",
+    "grid": "Sky grid",
+    "travelNote": "Drag to circle the throat, scroll to approach. Inside the disk of the throat you see the far side. After travelling through, the other universe opens ahead; look back and the throat shows our Milky Way.",
+    "exoticNote": "Holding the throat open needs matter whose energy density plus radial pressure is negative near the throat (exotic matter, violating the null energy condition). See the gauges below (for a 1 km throat).",
+    "theoryNote": "Everything in this lab is theoretical (not observed). Light bending is computed exactly as geodesics of the chosen metric.",
+    "timeMachine": "Time machine (Morris, Thorne & Yurtsever 1988)",
+    "clockA": "Mouth A clock (at rest)",
+    "clockB": "Mouth B clock (travelled)",
+    "yearsValue": "{value} yr",
+    "lyValue": "{value} ly",
+    "spacetime": "Spacetime diagram",
+    "spacetimeCaption": "Spacetime diagram in the rest frame of mouth A (horizontal: distance, vertical: time, light at 45°). Cyan: mouth A, amber: mouth B, pink dashes: events joined through the throat (equal clock readings), red: chronology horizon. Once it forms, the yellow path goes A → B at light speed and back through the throat into A's past.",
+    "mouthA": "Mouth A",
+    "mouthB": "Mouth B",
+    "axisX": "x [ly]",
+    "axisT": "t [yr]",
+    "replay": "Restart",
+    "beta": "Speed of mouth B, β",
+    "trip": "Round-trip time T (frame of A)",
+    "separation": "Mouth separation D",
+    "tmNote": "The clock offset Δτ = T(1 − √(1 − β²)) = {lag} yr is special-relativistic time dilation (experimentally verified). Once it exceeds the separation D = {d} ly (the light travel time), entering mouth B leads through the throat into the past of mouth A.",
+    "protectionNote": "Hawking's chronology protection conjecture: near the horizon, vacuum fluctuations circulating through the throat are expected to grow without bound and prevent the time machine (unresolved).",
+    "noHorizon": "none (Δτ ≤ D)",
+    "status": {
+      "never": "No time machine",
+      "before": "Cannot reach the past yet",
+      "ctc": "Closed timelike curves (the past is reachable)"
     }
   }
 }

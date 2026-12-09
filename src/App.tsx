@@ -10,6 +10,7 @@ import { DEFAULT_NBODY_PRESET_ID, nbodyPresetById, nbodyPresetToConfig } from '.
 import { DEFAULT_SUN_PRESET_ID, sunPresetById, sunPresetToConfig } from './experiments/sun-showcase/params';
 import { DEFAULT_STELLAR_PRESET_ID, stellarPresetById, stellarPresetToConfig } from './experiments/stellar-evolution/params';
 import { DEFAULT_SUPERNOVA_PRESET_ID, supernovaPresetById, supernovaPresetToConfig } from './experiments/supernova-lab/params';
+import { DEFAULT_WORMHOLE_PRESET_ID, wormholePresetById, wormholePresetToConfig } from './experiments/wormhole-lab/params';
 import { I18nProvider, useI18n } from './i18n';
 import { Hud, type ExperimentId } from './ui/Hud';
 
@@ -49,6 +50,10 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
   'stellar-evolution': {
     factory: () => import('./experiments/stellar-evolution').then((m) => m.default()),
     preset: stellarPresetToConfig(stellarPresetById(DEFAULT_STELLAR_PRESET_ID)!),
+  },
+  'wormhole-lab': {
+    factory: () => import('./experiments/wormhole-lab').then((m) => m.default()),
+    preset: wormholePresetToConfig(wormholePresetById(DEFAULT_WORMHOLE_PRESET_ID)!),
   },
   'phase0-spike': {
     factory: () => import('./experiments/phase0-spike').then((m) => m.default()),

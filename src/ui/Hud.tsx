@@ -22,6 +22,7 @@ import { StellarControls } from './StellarControls';
 import { SunControls } from './SunControls';
 import { SupernovaControls } from './SupernovaControls';
 import { useTelemetry } from './useTelemetry';
+import { WormholeControls } from './WormholeControls';
 
 export type ExperimentId =
   | 'bh-showcase'
@@ -32,6 +33,7 @@ export type ExperimentId =
   | 'nbody-lab'
   | 'supernova-lab'
   | 'stellar-evolution'
+  | 'wormhole-lab'
   | 'phase0-spike';
 export const EXPERIMENT_IDS: readonly ExperimentId[] = [
   'bh-showcase',
@@ -42,6 +44,7 @@ export const EXPERIMENT_IDS: readonly ExperimentId[] = [
   'nbody-lab',
   'supernova-lab',
   'stellar-evolution',
+  'wormhole-lab',
   'phase0-spike',
 ];
 const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
@@ -53,6 +56,7 @@ const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
   'nbody-lab': 'experiments.selector.nbodyLab',
   'supernova-lab': 'experiments.selector.supernovaLab',
   'stellar-evolution': 'experiments.selector.stellarEvolution',
+  'wormhole-lab': 'experiments.selector.wormholeLab',
   'phase0-spike': 'experiments.selector.phase0',
 };
 
@@ -138,6 +142,11 @@ const EMPHASIZED_KEYS = new Set([
   'snNeutrinoCount',
   'snLuminosityW',
   'iaWdMassSolar',
+  'whThroatAngleDeg',
+  'whNecHere',
+  'tmLag',
+  'tmLoopGain',
+  'tmStatus',
   'echoSpeedC',
   'stAge',
   'stLuminositySolar',
@@ -583,6 +592,8 @@ export function Hud({
             <SupernovaControls tel={tel} t={t} send={send} />
           ) : activeId === 'stellar-evolution' ? (
             <StellarControls tel={tel} t={t} send={send} />
+          ) : activeId === 'wormhole-lab' ? (
+            <WormholeControls tel={tel} t={t} send={send} />
           ) : (
             <BhShowcaseControls tel={tel} t={t} send={send} />
           )}

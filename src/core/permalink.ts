@@ -4,7 +4,9 @@
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
  * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'nbody-lab' |
- *           'supernova-lab' | 'stellar-evolution' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ *           'supernova-lab' | 'stellar-evolution' | 'wormhole-lab' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - wormhole-lab：preset / view（traverse | time_machine）/ shape（ellis | dneg）/ a・mw（dneg の円筒半長・レンズ幅 [ρ]）/
+ *           l（カメラの符号付き固有距離 ℓ [ρ]。負 = 喉の向こう側）/ beta / trip [yr] / sep [ly] / grid / tm。
  * - stellar-evolution：preset / m（初期質量 [M☉]：1 | 5 | 15 | 25）/ scale（exaggerated | real）/
  *           tp（試しの惑星の最初の軌道 [AU]）/ auto / band / tm。
  * - supernova-lab：preset / view（sn1987a | type_ia | light_echo）/ sheet（ダスト層の距離 [ly]）/ auto / band / tm。
@@ -131,6 +133,23 @@ import {
   type StellarPresetId,
 } from '../experiments/stellar-evolution/params';
 import { TRACK_MASSES } from '../physics/stellarEvolution';
+import {
+  BETA_RANGE,
+  DEFAULT_WORMHOLE_PRESET_ID,
+  DNEG_A_RANGE,
+  DNEG_M_RANGE,
+  SEPARATION_RANGE,
+  TRIP_RANGE,
+  WORMHOLE_PRESET_IDS,
+  WORMHOLE_VIEWS,
+  clampSignedEll,
+  clampTo as clampWormhole,
+  wormholePresetById,
+  wormholePresetToConfig,
+  type WormholePresetId,
+  type WormholeViewId,
+} from '../experiments/wormhole-lab/params';
+import { WORMHOLE_SHAPES, type WormholeShape } from '../physics/wormhole';
 import { clampSpin } from '../physics/kerr';
 import { INTEGRATOR_KINDS, type IntegratorKind } from '../physics/nbodyIntegrators';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
@@ -145,6 +164,7 @@ export type PermalinkExperiment =
   | 'nbody-lab'
   | 'supernova-lab'
   | 'stellar-evolution'
+  | 'wormhole-lab'
   | 'phase0-spike';
 export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'bh-showcase',
@@ -155,12 +175,21 @@ export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'nbody-lab',
   'supernova-lab',
   'stellar-evolution',
+  'wormhole-lab',
   'phase0-spike',
 ];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId | SupernovaPresetId | StellarPresetId;
+  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId | SupernovaPresetId | StellarPresetId | WormholePresetId;
+  /** wormhole-lab：形状・カメラの符号付き ℓ [ρ]・タイムマシンの β / T [yr] / D [ly] */
+  shape?: WormholeShape;
+  dnegA?: number;
+  dnegM?: number;
+  cameraEll?: number;
+  beta?: number;
+  tripYears?: number;
+  separationLy?: number;
   /** stellar-evolution：初期質量 [M☉]・表示スケール・試しの惑星の軌道 [AU] */
   initialMassSolar?: number;
   scale?: ScaleMode;
@@ -201,7 +230,7 @@ export interface PermalinkState {
   /** kerr-bh の順行軌道半径 [r_g] */
   r?: number;
   jet?: boolean;
-  view?: ViewMode | SunViewMode | CompactBodyId | CometViewId | NbodyViewId | SupernovaViewId;
+  view?: ViewMode | SunViewMode | CompactBodyId | CometViewId | NbodyViewId | SupernovaViewId | WormholeViewId;
   mass?: MassPreset;
   band?: ObservationBand;
   tm?: ToneMappingMode;
@@ -618,6 +647,56 @@ function stellarConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── wormhole-lab ─────────────────────────────
+
+const WORMHOLE_NUMBERS = [
+  { field: 'dnegA', query: 'a', range: DNEG_A_RANGE },
+  { field: 'dnegM', query: 'mw', range: DNEG_M_RANGE },
+  { field: 'cameraEll', query: 'l', range: null },
+  { field: 'beta', query: 'beta', range: BETA_RANGE },
+  { field: 'tripYears', query: 'trip', range: TRIP_RANGE },
+  { field: 'separationLy', query: 'sep', range: SEPARATION_RANGE },
+] as const;
+
+/** 値の集まり（クエリ or telemetry().state）から wormhole-lab の状態を検証して取り出す */
+function wormholeState(get: (key: string) => unknown, fromQuery: boolean): PermalinkState {
+  const out: PermalinkState = { exp: 'wormhole-lab' };
+  const preset = oneOf(WORMHOLE_PRESET_IDS, get('preset'));
+  const view = oneOf(WORMHOLE_VIEWS, get('view'));
+  const shape = oneOf(WORMHOLE_SHAPES, get('shape'));
+  if (preset) out.preset = preset;
+  if (view) out.view = view;
+  if (shape) out.shape = shape;
+  for (const { field, query, range } of WORMHOLE_NUMBERS) {
+    const raw = get(fromQuery ? query : field);
+    if (raw === null || raw === undefined || String(raw).trim() === '') continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) continue;
+    out[field] = roundRadius(range ? clampWormhole(range, n) : clampSignedEll(n));
+  }
+  const rawGrid = get('grid');
+  const grid = typeof rawGrid === 'boolean' ? rawGrid : typeof rawGrid === 'string' ? parseBool(rawGrid) : undefined;
+  if (grid !== undefined) out.grid = grid;
+  const tm = oneOf(TONE_MAPS, get(fromQuery ? 'tm' : 'toneMapping'));
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function wormholeConfig(s: PermalinkState): PresetConfig {
+  const base = wormholePresetById(s.preset ?? DEFAULT_WORMHOLE_PRESET_ID) ?? wormholePresetById(DEFAULT_WORMHOLE_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...wormholePresetToConfig(base) };
+  const view = oneOf(WORMHOLE_VIEWS, s.view);
+  if (view) c.view = view;
+  if (s.shape) c.shape = s.shape;
+  for (const { field } of WORMHOLE_NUMBERS) {
+    const v = s[field];
+    if (v !== undefined) c[field] = v;
+  }
+  if (s.grid !== undefined) c.grid = s.grid;
+  if (s.tm) c.toneMapping = s.tm;
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -694,6 +773,16 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.autoTimeScale !== undefined) parts.push(['auto', s.autoTimeScale ? '1' : '0']);
     if (s.band) parts.push(['band', s.band]);
     if (s.tm) parts.push(['tm', s.tm]);
+  } else if (s.exp === 'wormhole-lab') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.view) parts.push(['view', s.view]);
+    if (s.shape) parts.push(['shape', s.shape]);
+    for (const { field, query } of WORMHOLE_NUMBERS) {
+      const v = s[field];
+      if (v !== undefined && Number.isFinite(v)) parts.push([query, String(roundRadius(v))]);
+    }
+    if (s.grid !== undefined) parts.push(['grid', s.grid ? '1' : '0']);
+    if (s.tm) parts.push(['tm', s.tm]);
   } else if (s.exp === 'supernova-lab') {
     if (s.preset) parts.push(['preset', s.preset]);
     if (s.view) parts.push(['view', s.view]);
@@ -729,6 +818,7 @@ export function decodePermalink(search: string): PermalinkState {
   if (exp === 'nbody-lab') return nbodyState((k) => params.get(k), true);
   if (exp === 'supernova-lab') return supernovaState((k) => params.get(k), true);
   if (exp === 'stellar-evolution') return stellarState((k) => params.get(k), true);
+  if (exp === 'wormhole-lab') return wormholeState((k) => params.get(k), true);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -769,6 +859,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
   if (s.exp === 'nbody-lab') return nbodyConfig(s);
   if (s.exp === 'supernova-lab') return supernovaConfig(s);
   if (s.exp === 'stellar-evolution') return stellarConfig(s);
+  if (s.exp === 'wormhole-lab') return wormholeConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -798,6 +889,7 @@ export function permalinkFromState(exp: PermalinkExperiment, state: Record<strin
   if (exp === 'nbody-lab') return nbodyState((k) => state[k], false);
   if (exp === 'supernova-lab') return supernovaState((k) => state[k], false);
   if (exp === 'stellar-evolution') return stellarState((k) => state[k], false);
+  if (exp === 'wormhole-lab') return wormholeState((k) => state[k], false);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);
