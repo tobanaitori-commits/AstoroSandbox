@@ -420,7 +420,6 @@
       "chelyabinsk": "Top-down orbital view above airburst"
     },
     "playback": "Playback & time control",
-    "replay": "Replay from start",
     "autoTimeScale": "Auto timescale",
     "autoTimeScaleNote": "When ON, high-altitude/distant approach accelerates while entry, breakup and airburst automatically slow down near 1× real time (2-stage TimeController).",
     "betaDust": "Dust radiation ratio β",
@@ -504,8 +503,6 @@
       "pythagorean": "Pythagorean problem (masses 3, 4, 5)"
     },
     "scene": "Scene",
-    "playback": "Playback",
-    "replay": "Restart",
     "integrator": "Integrator",
     "integratorNote": "The fixed-step Yoshida method keeps the energy error from drifting over long runs; the adaptive method handles close encounters. Switching restarts the playback.",
     "integratorLockedNote": "Locked to the adaptive method because the forces depend on velocity (1PN) or dissipate energy (2.5PN).",
@@ -606,7 +603,6 @@
     },
     "ringRange": "{min} to {max} days",
     "playback": "Playback",
-    "replay": "Replay",
     "autoTimeScale": "Automatic time scale",
     "jump": "Jump to stage",
     "manualScale": "Manual speed (time per screen second)",
@@ -639,7 +635,6 @@
     "hrDiagram": "Hertzsprung–Russell diagram",
     "hrCaption": "Horizontal: surface temperature [K] (hotter to the left). Vertical: luminosity [L☉]. Yellow circles are stages (click to jump); the white dot is the star now. Click near the line to go to that age. Dashed lines are the other masses.",
     "playback": "Playback",
-    "replay": "Restart",
     "autoTimeScale": "Automatic time scale",
     "jump": "Jump to stage",
     "manualScale": "Manual speed (per screen second)",
@@ -1511,7 +1506,6 @@
     "mouthB": "Mouth B",
     "axisX": "x [ly]",
     "axisT": "t [yr]",
-    "replay": "Restart",
     "beta": "Speed of mouth B, β",
     "trip": "Round-trip time T (frame of A)",
     "separation": "Mouth separation D",
@@ -1562,7 +1556,8 @@
     },
     "details": "Reference clock & rewind",
     "detailsShort": "More",
-    "ratePerSecond": "{v} per second"
+    "ratePerSecond": "{v} per second",
+    "replay": "Restart"
   },
   "toolbar": {
     "label": "Toolbar",

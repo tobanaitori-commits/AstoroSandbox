@@ -122,6 +122,10 @@ export interface TimeTelemetry {
   snapshots: { id: number; labelKey: string; simTimeS: number }[];
   /** 直前に巻き戻した（「ツール操作」表示用） */
   rewound: boolean;
+  /** 速さのつまみ（自動／手動）と基準の時計を出すか。省略時は出す。再生だけの実験は false（ADR 0019） */
+  rateControl?: boolean;
+  /** 「最初から」のボタンを出すか（ADR 0019） */
+  replay?: boolean;
 }
 
 /** エンジン全体のテレメトリ（Telemetry Store に毎フレーム publish される） */

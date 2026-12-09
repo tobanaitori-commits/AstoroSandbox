@@ -14,6 +14,7 @@ import {
   type TelemetryFrame,
   type TelemetryValue,
 } from '../../core/types';
+import { playbackDt, playbackIntent, playbackTimeTelemetry } from '../../core/timeControl';
 import { INTEGRATOR_KINDS, keplerPeriod, type IntegratorKind } from '../../physics/nbodyIntegrators';
 import { MERCURY, arcsecPerCentury, precessionPerOrbit } from '../../physics/postNewtonian';
 import { photonTemperatureFromKeV, photonTemperatureK } from '../../physics/schwarzschild';
@@ -127,6 +128,8 @@ class NbodyLabExperiment implements ExperimentModule {
   };
   private jet = true;
   private playing = true;
+  /** 一時停止中のコマ送りの要求（ADR 0019） */
+  private stepRequested = false;
   private volume = VOLUME_RANGE.default;
   private preset: NbodyPresetId | null = null;
   private cameraDefaults: CameraDefaults = viewCamera('binary_bh');
@@ -251,9 +254,27 @@ class NbodyLabExperiment implements ExperimentModule {
     this.activateCamera(ctx);
   }
 
+  /** 終わりまで進んだか（ADR 0019：このときの再生は最初から） */
+  private playbackFinished(): boolean {
+    return 'finished' in this.current.sim && this.current.sim.finished === true;
+  }
+
+  /** 下の帯で止まって見えるか */
+  private playbackPaused(): boolean {
+    return !this.playing || this.playbackFinished();
+  }
+
   handleCommand(ctx: EngineContext, command: EngineCommand): void {
     if (command.type === 'resetCamera') {
       this.activateCamera(ctx);
+      return;
+    }
+    if (command.type === 'time') {
+      // 下の帯（共通の時間制御）の操作を、この実験の再生の操作へ読み替える（ADR 0019）
+      const intent = playbackIntent(command.action, this.playbackPaused(), this.playbackFinished());
+      if (intent === 'step') this.stepRequested = true;
+      else if (intent === 'replay') this.handleCommand(ctx, { type: 'experiment', name: 'replay' });
+      else if (intent) this.handleCommand(ctx, { type: 'experiment', name: 'play', value: intent === 'play' });
       return;
     }
     if (command.type !== 'experiment') return;
@@ -329,9 +350,12 @@ class NbodyLabExperiment implements ExperimentModule {
   }
 
   step(ctx: EngineContext, dt: number): void {
-    if (this.playing) {
-      this.visualTime += dt;
-      this.current.sim.advance(dt);
+    // 一時停止中のコマ送りは 1/30 s ぶん進める（ADR 0019）。撮影中は決定的時刻のまま
+    const pdt = playbackDt(this.playing, this.stepRequested && !ctx.capture, dt);
+    this.stepRequested = false;
+    if (pdt > 0) {
+      this.visualTime += pdt;
+      this.current.sim.advance(pdt);
     }
     if (this.current.view === 'binary_bh' && !ctx.capture) {
       const b = this.current.sim;
@@ -615,6 +639,7 @@ class NbodyLabExperiment implements ExperimentModule {
     return {
       values: { observerKind: `@nbodyLab.observers.${this.view}`, ...this.values() },
       badges: this.currentBadges(),
+      time: playbackTimeTelemetry(this.playbackPaused()),
       state: {
         view: this.view,
         integrator: this.settings.integrator,

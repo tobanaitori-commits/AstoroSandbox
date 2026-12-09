@@ -48,6 +48,8 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
   const box = useRef<HTMLDivElement>(null);
   const shown = drag ?? time.log10Rate;
   const manual = time.mode === 'manual';
+  // 再生だけの実験（ADR 0019）は速さのつまみ・基準の時計・巻き戻しの窓を出さない
+  const rateControl = time.rateControl !== false;
 
   // 詳細の窓は、外をクリックするか Esc で閉じる
   useEffect(() => {
@@ -68,7 +70,7 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
 
   return (
     <div ref={box} className="pointer-events-auto relative flex flex-col items-center gap-1">
-      {open && (
+      {open && rateControl && (
         <div
           role="dialog"
           aria-label={t('time.details')}
@@ -84,7 +86,10 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
             ))}
           </div>
           <p className="mt-1 text-[11px] leading-snug text-slate-400">
-            {t('time.cameraClock', { clock: t(time.cameraClockKey), rate: formatNumber(time.referenceClockRate) })}
+            {t('time.cameraClock', {
+              clock: t(time.cameraClockKey),
+              rate: formatNumber(time.referenceClockRate),
+            })}
           </p>
           <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('time.simultaneityNote')}</p>
           {time.rewind && (
@@ -147,44 +152,61 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
         >
           ▶❘
         </button>
-        <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
-        <button type="button" className={dockButtonClass(!manual)} onClick={() => dispatch({ kind: 'mode', mode: 'auto' })}>
-          {t('time.auto')}
-        </button>
-        <button type="button" className={dockButtonClass(manual)} onClick={() => dispatch({ kind: 'mode', mode: 'manual' })}>
-          {t('time.manual')}
-        </button>
-        <input
-          type="range"
-          min={RATE_LOG10_RANGE.min}
-          max={RATE_LOG10_RANGE.max}
-          step={SLIDER_STEP}
-          value={shown}
-          aria-label={t('time.rateLabel')}
-          title={t('time.rateLabel')}
-          className="w-32 accent-cyan-400"
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            setDrag(v);
-            dispatch({ kind: 'rate', log10Rate: v });
-          }}
-          onPointerUp={() => setDrag(null)}
-          onKeyUp={() => setDrag(null)}
-          onBlur={() => setDrag(null)}
-        />
-        <span className="whitespace-nowrap text-[11px] text-slate-400">
-          {t('time.ratePerSecond', { v: formatDuration(manual ? 10 ** shown : time.referenceSecondsPerRealSecond, t) })}
-        </span>
-        <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
-        <button
-          type="button"
-          className={dockButtonClass(open)}
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-          title={t('time.details')}
-        >
-          {t('time.detailsShort')} ▾
-        </button>
+        {time.replay && (
+          <button
+            type="button"
+            className={dockButtonClass(false)}
+            onClick={() => dispatch({ kind: 'replay' })}
+            title={t('time.replay')}
+            aria-label={t('time.replay')}
+          >
+            ⟲
+          </button>
+        )}
+        {rateControl && (
+          <>
+            <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
+            <button type="button" className={dockButtonClass(!manual)} onClick={() => dispatch({ kind: 'mode', mode: 'auto' })}>
+              {t('time.auto')}
+            </button>
+            <button type="button" className={dockButtonClass(manual)} onClick={() => dispatch({ kind: 'mode', mode: 'manual' })}>
+              {t('time.manual')}
+            </button>
+            <input
+              type="range"
+              min={RATE_LOG10_RANGE.min}
+              max={RATE_LOG10_RANGE.max}
+              step={SLIDER_STEP}
+              value={shown}
+              aria-label={t('time.rateLabel')}
+              title={t('time.rateLabel')}
+              className="w-32 accent-cyan-400"
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setDrag(v);
+                dispatch({ kind: 'rate', log10Rate: v });
+              }}
+              onPointerUp={() => setDrag(null)}
+              onKeyUp={() => setDrag(null)}
+              onBlur={() => setDrag(null)}
+            />
+            <span className="whitespace-nowrap text-[11px] text-slate-400">
+              {t('time.ratePerSecond', {
+                v: formatDuration(manual ? 10 ** shown : time.referenceSecondsPerRealSecond, t),
+              })}
+            </span>
+            <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
+            <button
+              type="button"
+              className={dockButtonClass(open)}
+              aria-expanded={open}
+              onClick={() => setOpen((o) => !o)}
+              title={t('time.details')}
+            >
+              {t('time.detailsShort')} ▾
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

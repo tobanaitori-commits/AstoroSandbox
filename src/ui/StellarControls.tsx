@@ -127,7 +127,6 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
   const band = typeof s.band === 'string' ? s.band : 'visible';
   const toneMapping = s.toneMapping === 'scientific' ? 'scientific' : 'cinematic';
   const scale = s.scale === 'real' ? 'real' : 'exaggerated';
-  const playing = s.playing !== false;
   const auto = s.autoTimeScale !== false;
   const preset = STELLAR_PRESETS.find((p) => p.id === s.preset);
   const fate = stellarFate(mass);
@@ -171,12 +170,6 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
 
       <SubHeading>{t('stellarEvolution.playback')}</SubHeading>
       <div className="flex flex-wrap gap-1">
-        <ToggleButton active={playing} onClick={() => send('play', !playing)}>
-          {t(playing ? 'hud.pause' : 'hud.play')}
-        </ToggleButton>
-        <ToggleButton active={false} onClick={() => send('replay')}>
-          {t('stellarEvolution.replay')}
-        </ToggleButton>
         <ToggleButton active={auto} onClick={() => send('autoTimeScale', !auto)}>
           {onOff(t('stellarEvolution.autoTimeScale'), auto)}
         </ToggleButton>

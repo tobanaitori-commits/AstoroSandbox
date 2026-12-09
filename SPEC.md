@@ -515,7 +515,7 @@ interface Planet extends BodyBase {
 * **操作モデル**：[ADR 0014](./docs/adr/0014-placement-interaction-model.md) の操作（電磁界シミュレータと同じ右クリックメニュー・選択・キー・元に戻す・配置図）を天体へ広げ、
   置く面の選択（赤道面・軌道面・視線に垂直な面）と、◆ のハンドルによるドラッグ移動（Shift で 1 軸、吸い付き）を足す。
 * シーン JSON（既存プリセットとパーマリンクを包含）、天体の追加・削除・ドラッグ配置・パラメータ編集（導出量の即時表示）、`nbodyIntegrators.ts`／`postNewtonian.ts` による重力計算、俯瞰はラスタ／点光源表示、6A の時間制御を全シーンで共通化。
-* **状況（2026-12-10）**：前半を実装（[ADR 0016](./docs/adr/0016-world-model-and-sandbox.md) §3.1、`sandbox` 実験）。後半のうち、ドラッグ移動・視線に垂直な置く面・名前・シーンのパーマリンクと JSON の書き出し／読み込み・三体と太陽系のプリセットを実装（[ADR 0017](./docs/adr/0017-sandbox-drag-scene-link.md)）。撮影モード対応と、残りの実験の載せ替え（再生ボタンを下の帯へ）は残り。
+* **状況（2026-12-10）**：前半を実装（[ADR 0016](./docs/adr/0016-world-model-and-sandbox.md) §3.1、`sandbox` 実験）。後半のうち、ドラッグ移動・視線に垂直な置く面・名前・シーンのパーマリンクと JSON の書き出し／読み込み・三体と太陽系のプリセットを実装（[ADR 0017](./docs/adr/0017-sandbox-drag-scene-link.md)）。撮影モード対応（[ADR 0018](./docs/adr/0018-sandbox-capture.md)）と、再生だけの実験の再生ボタンを下の帯へ移すこと（[ADR 0019](./docs/adr/0019-playback-only-transport-dock.md)、速さのつまみは 6C 以降）を実装し、6B の実装は完了（実機での確認待ち）。`stellar-evolution` の惑星系のプリセット化は 6F へ回す。
 
 #### Milestone 6C：汎用観測者と描画の振り分け
 * **事前 ADR**：カメラに最も強く効く天体 1 つを専用レイトレーサー（PG・カー・中性子星・恒星表面）で厳密に描き、他の天体はその地点からの全天キューブマップと弱場レンズの重ね合わせ（`[APPROXIMATION]`、自動でバッジ表示）で描く方式。

@@ -13,6 +13,7 @@ import {
   type TelemetryFrame,
   type TelemetryValue,
 } from '../../core/types';
+import { playbackDt, playbackIntent, playbackTimeTelemetry } from '../../core/timeControl';
 import { remnantMassSolar, stellarFate } from '../../physics/phaseTransitions';
 import { photonTemperatureFromKeV, photonTemperatureK } from '../../physics/schwarzschild';
 import {
@@ -154,6 +155,8 @@ class StellarEvolutionExperiment implements ExperimentModule {
   private manualScale = MANUAL_SCALES[2].scale;
   private startMarker = 'present';
   private playing = true;
+  /** 一時停止中のコマ送りの要求（ADR 0019） */
+  private stepRequested = false;
   private preset: StellarPresetId | null = null;
   private cameraDefaults: CameraDefaults = defaultCameraForMass(1);
 
@@ -194,6 +197,8 @@ class StellarEvolutionExperiment implements ExperimentModule {
 
   setup(ctx: EngineContext, preset?: PresetConfig): void {
     if (preset) this.applyConfig(preset);
+    // プリセットなしで開いたときも惑星の一覧を作る（以前は空のまま telemetry が落ちた）
+    if (this.planetDefs.length === 0) this.rebuildPlanets();
     this.replay();
     this.activateCamera(ctx);
   }
@@ -255,9 +260,27 @@ class StellarEvolutionExperiment implements ExperimentModule {
     this.post?.resetHistory();
   }
 
+  /** 終わりまで進んだか（ADR 0019：このときの再生は最初から） */
+  private playbackFinished(): boolean {
+    return this.sim.finished;
+  }
+
+  /** 下の帯で止まって見えるか */
+  private playbackPaused(): boolean {
+    return !this.playing || this.playbackFinished();
+  }
+
   handleCommand(ctx: EngineContext, command: EngineCommand): void {
     if (command.type === 'resetCamera') {
       this.activateCamera(ctx);
+      return;
+    }
+    if (command.type === 'time') {
+      // 下の帯（共通の時間制御）の操作を、この実験の再生の操作へ読み替える（ADR 0019）
+      const intent = playbackIntent(command.action, this.playbackPaused(), this.playbackFinished());
+      if (intent === 'step') this.stepRequested = true;
+      else if (intent === 'replay') this.handleCommand(ctx, { type: 'experiment', name: 'replay' });
+      else if (intent) this.handleCommand(ctx, { type: 'experiment', name: 'play', value: intent === 'play' });
       return;
     }
     if (command.type !== 'experiment') return;
@@ -340,9 +363,12 @@ class StellarEvolutionExperiment implements ExperimentModule {
   }
 
   step(ctx: EngineContext, dt: number): void {
-    if (this.playing) {
-      this.visualTime += dt;
-      this.sim.advance(dt);
+    // 一時停止中のコマ送りは 1/30 s ぶん進める（ADR 0019）。撮影中は決定的時刻のまま
+    const pdt = playbackDt(this.playing, this.stepRequested && !ctx.capture, dt);
+    this.stepRequested = false;
+    if (pdt > 0) {
+      this.visualTime += pdt;
+      this.sim.advance(pdt);
     }
     this.updateCameraLimits(ctx);
     this.updateCamera(ctx, ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1));
@@ -736,6 +762,7 @@ class StellarEvolutionExperiment implements ExperimentModule {
     return {
       values: { observerKind: '@stellarEvolution.observer', ...this.values() },
       badges: this.currentBadges(),
+      time: playbackTimeTelemetry(this.playbackPaused()),
       state,
     };
   }

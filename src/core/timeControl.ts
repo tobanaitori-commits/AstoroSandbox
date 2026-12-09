@@ -17,6 +17,8 @@
  *   巻き戻しはツール操作であり物理現象ではない。
  */
 
+import type { TimeTelemetry } from './types';
+
 export type TimeReference = 'distant' | 'camera';
 export const TIME_REFERENCES: readonly TimeReference[] = ['distant', 'camera'];
 export type RateMode = 'auto' | 'manual';
@@ -49,7 +51,9 @@ export type TimeAction =
   | { kind: 'rate'; log10Rate: number }
   | { kind: 'reference'; reference: TimeReference }
   | { kind: 'snapshot' }
-  | { kind: 'restore'; id: number };
+  | { kind: 'restore'; id: number }
+  /** 最初から再生し直す（再生だけの実験、ADR 0019） */
+  | { kind: 'replay' };
 
 /** 時間制御の状態だけを変える操作（step・snapshot・restore は実験側で処理するので状態は変えない） */
 export function applyTimeAction(state: TimeControlState, action: TimeAction): TimeControlState {
@@ -180,4 +184,61 @@ export class SnapshotRing<T> {
   clear(): void {
     this.entries = [];
   }
+}
+
+// ── 再生だけの実験（ADR 0019）────────────────────────────────
+//   comet・nbody・supernova・stellar・wormhole（タイムマシン）は場面ごとに独自の時間の進め方（自動の時間スケール・倍率）を持つ。
+//   下の帯では再生／一時停止・コマ送り・最初から、だけを共通にし、速さのつまみ（自動／手動）は出さない。
+
+/** 再生だけの実験が帯の操作から行うこと */
+export type PlaybackIntent = 'play' | 'pause' | 'step' | 'replay';
+
+/**
+ * 帯の操作を、再生だけの実験の操作に読み替える。
+ *   paused  ：いま止まって見えるか（終わりまで進んだときも true）
+ *   finished：終わりまで進んだか（このときの再生は最初から）
+ */
+export function playbackIntent(action: TimeAction, paused: boolean, finished: boolean): PlaybackIntent | null {
+  switch (action.kind) {
+    case 'toggle':
+      if (!paused) return 'pause';
+      return finished ? 'replay' : 'play';
+    case 'play':
+      if (!paused) return null;
+      return finished ? 'replay' : 'play';
+    case 'pause':
+      return paused ? null : 'pause';
+    case 'step':
+      return paused && !finished ? 'step' : null;
+    case 'replay':
+      return 'replay';
+    default:
+      return null;
+  }
+}
+
+/** このフレームに再生を進める実時間 [s]：再生中は dt、止まっていればコマ送りのときだけ STEP_REAL_SECONDS */
+export function playbackDt(playing: boolean, stepRequested: boolean, dt: number): number {
+  if (playing) return dt;
+  return stepRequested ? STEP_REAL_SECONDS : 0;
+}
+
+/** 再生だけの実験の帯の状態（速さのつまみ・基準の時計・巻き戻しなし） */
+export function playbackTimeTelemetry(paused: boolean): TimeTelemetry {
+  return {
+    paused,
+    mode: 'auto',
+    log10Rate: 0,
+    reference: 'distant',
+    references: ['distant'],
+    referenceSecondsPerRealSecond: 0,
+    limited: false,
+    referenceClockRate: 1,
+    cameraClockKey: 'time.references.distant',
+    rewind: false,
+    snapshots: [],
+    rewound: false,
+    rateControl: false,
+    replay: true,
+  };
 }

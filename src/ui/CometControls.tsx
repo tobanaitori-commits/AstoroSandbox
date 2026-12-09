@@ -79,7 +79,6 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
   const view: CometViewId = (COMET_VIEWS as readonly string[]).includes(s.view as string) ? (s.view as CometViewId) : 'earth_comet';
   const band = typeof s.band === 'string' ? s.band : 'visible';
   const toneMapping = s.toneMapping === 'scientific' ? 'scientific' : 'cinematic';
-  const playing = s.playing !== false;
   const auto = s.autoTimeScale !== false;
   const roche = s.rocheGuide !== false;
   const preset = COMET_PRESETS.find((p) => p.id === s.preset);
@@ -110,21 +109,18 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
       </div>
       {note(`cometShowcase.viewDesc.${view}`)}
 
-      <SubHeading>{t('cometShowcase.playback')}</SubHeading>
-      <div className="flex flex-wrap gap-1">
-        <ToggleButton active={playing} onClick={() => send('play', !playing)}>
-          {t(playing ? 'hud.pause' : 'hud.play')}
-        </ToggleButton>
-        <ToggleButton active={false} onClick={() => send('replay')}>
-          {t('cometShowcase.replay')}
-        </ToggleButton>
-        {timed && (
-          <ToggleButton active={auto} onClick={() => send('autoTimeScale', !auto)}>
-            {onOff(t('cometShowcase.autoTimeScale'), auto)}
-          </ToggleButton>
-        )}
-      </div>
-      {timed && note('cometShowcase.autoTimeScaleNote')}
+      {/* 再生／一時停止・最初からは下の帯（ADR 0019）。ここには場面ごとの速さの設定だけを置く */}
+      {timed && (
+        <>
+          <SubHeading>{t('cometShowcase.playback')}</SubHeading>
+          <div className="flex flex-wrap gap-1">
+            <ToggleButton active={auto} onClick={() => send('autoTimeScale', !auto)}>
+              {onOff(t('cometShowcase.autoTimeScale'), auto)}
+            </ToggleButton>
+          </div>
+          {note('cometShowcase.autoTimeScaleNote')}
+        </>
+      )}
 
       {(view === 'earth_comet' || view === 'surface_comet') && (
         <>

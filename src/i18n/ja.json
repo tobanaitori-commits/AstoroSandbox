@@ -420,7 +420,6 @@
       "chelyabinsk": "爆発地点上空の見下ろし視点"
     },
     "playback": "再生・時間制御",
-    "replay": "最初から再生",
     "autoTimeScale": "自動時間スケール",
     "autoTimeScaleNote": "ON：接近時は数分〜数時間単位に早送りし、大気圏突入・爆発や分裂の瞬間は自動で実時間〜数倍へ減速します（TimeController 2 段制御）。",
     "betaDust": "ダスト輻射圧比 β",
@@ -504,8 +503,6 @@
       "pythagorean": "ピタゴラス問題（質量 3・4・5）"
     },
     "scene": "シーン",
-    "playback": "再生",
-    "replay": "最初から",
     "integrator": "積分器",
     "integratorNote": "固定刻みの吉田法は長時間でもエネルギー誤差が増え続けにくく、適応刻みは近接遭遇に強い方法です。切り替えると最初から再生します。",
     "integratorLockedNote": "速度に依存する力（1PN）や散逸する力（2.5PN）があるため、適応刻みに固定しています。",
@@ -606,7 +603,6 @@
     },
     "ringRange": "{min}〜{max} 日",
     "playback": "再生",
-    "replay": "最初から",
     "autoTimeScale": "時間倍率の自動切替",
     "jump": "段階へ移動",
     "manualScale": "手動の速さ（画面 1 秒あたり）",
@@ -639,7 +635,6 @@
     "hrDiagram": "HR 図（ヘルツシュプルング・ラッセル図）",
     "hrCaption": "横：表面温度 [K]（左ほど高温）、縦：光度 [L☉]。黄色の丸は段階（クリックで移動）、白い点がいまの星。線の近くをクリックすると、その年齢へ移動します。点線は他の質量の星。",
     "playback": "再生",
-    "replay": "最初から",
     "autoTimeScale": "時間倍率の自動切替",
     "jump": "段階へ移動",
     "manualScale": "手動の速さ（画面 1 秒あたり）",
@@ -1511,7 +1506,6 @@
     "mouthB": "口 B",
     "axisX": "x [光年]",
     "axisT": "t [年]",
-    "replay": "最初から",
     "beta": "口 B の速さ β",
     "trip": "往復の時間 T（口 A の系）",
     "separation": "口の距離 D",
@@ -1562,7 +1556,8 @@
     },
     "details": "基準の時計・巻き戻し",
     "detailsShort": "詳細",
-    "ratePerSecond": "1 秒で {v}"
+    "ratePerSecond": "1 秒で {v}",
+    "replay": "最初から"
   },
   "toolbar": {
     "label": "ツールバー",

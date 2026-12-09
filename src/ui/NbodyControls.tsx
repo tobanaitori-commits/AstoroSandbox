@@ -26,7 +26,6 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
   const view: NbodyViewId = (NBODY_VIEWS as readonly string[]).includes(s.view as string) ? (s.view as NbodyViewId) : 'binary_bh';
   const band = typeof s.band === 'string' ? s.band : 'visible';
   const toneMapping = s.toneMapping === 'scientific' ? 'scientific' : 'cinematic';
-  const playing = s.playing !== false;
   const onePN = s.onePN !== false;
   const locked = s.integratorLocked === true;
   const audio = s.audio === true;
@@ -58,15 +57,6 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
       </div>
       {note(`nbodyLab.viewDesc.${view}`)}
 
-      <SubHeading>{t('nbodyLab.playback')}</SubHeading>
-      <div className="flex flex-wrap gap-1">
-        <ToggleButton active={playing} onClick={() => send('play', !playing)}>
-          {t(playing ? 'hud.pause' : 'hud.play')}
-        </ToggleButton>
-        <ToggleButton active={false} onClick={() => send('replay')}>
-          {t('nbodyLab.replay')}
-        </ToggleButton>
-      </div>
 
       {view !== 'tde' && (
         <>

@@ -197,7 +197,6 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
     separationLy: num(s.separationLy, SEPARATION_RANGE.default),
   };
   const now = num(s.tmYears, 0);
-  const playing = s.tmPlaying === true;
   const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
   const note = (key: string, vars?: Record<string, string | number>) => (
     <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key, vars)}</p>
@@ -290,14 +289,6 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
             <Clock label={t('wormholeLab.clockB')} years={mouthBProperTime(tm, now)} color="text-amber-200" t={t} />
           </div>
           <SpacetimeDiagram p={tm} now={now} t={t} />
-          <div className="mt-1 flex flex-wrap gap-1">
-            <ToggleButton active={playing} onClick={() => send('tmPlay', !playing)}>
-              {t(playing ? 'hud.pause' : 'hud.play')}
-            </ToggleButton>
-            <ToggleButton active={false} onClick={() => send('tmReplay')}>
-              {t('wormholeLab.replay')}
-            </ToggleButton>
-          </div>
           <ValueSlider
             label={t('wormholeLab.beta')}
             range={BETA_RANGE}

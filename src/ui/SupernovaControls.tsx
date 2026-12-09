@@ -44,7 +44,6 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
     : 'sn1987a';
   const band = typeof s.band === 'string' ? s.band : 'visible';
   const toneMapping = s.toneMapping === 'scientific' ? 'scientific' : 'cinematic';
-  const playing = s.playing !== false;
   const auto = s.autoTimeScale !== false;
   const preset = SUPERNOVA_PRESETS.find((p) => p.id === s.preset);
   const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
@@ -75,12 +74,6 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
 
       <SubHeading>{t('supernovaLab.playback')}</SubHeading>
       <div className="flex flex-wrap gap-1">
-        <ToggleButton active={playing} onClick={() => send('play', !playing)}>
-          {t(playing ? 'hud.pause' : 'hud.play')}
-        </ToggleButton>
-        <ToggleButton active={false} onClick={() => send('replay')}>
-          {t('supernovaLab.replay')}
-        </ToggleButton>
         <ToggleButton active={auto} onClick={() => send('autoTimeScale', !auto)}>
           {onOff(t('supernovaLab.autoTimeScale'), auto)}
         </ToggleButton>

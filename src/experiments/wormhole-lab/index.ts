@@ -13,6 +13,7 @@ import {
   type TelemetryFrame,
   type TelemetryValue,
 } from '../../core/types';
+import { playbackDt, playbackIntent, playbackTimeTelemetry } from '../../core/timeControl';
 import {
   WORMHOLE_SHAPES,
   buildWormholeLut,
@@ -135,6 +136,8 @@ class WormholeLabExperiment implements ExperimentModule {
   private tm: TimeMachineParams = { beta: BETA_RANGE.default, tripYears: TRIP_RANGE.default, separationLy: SEPARATION_RANGE.default };
   private tmElapsed = 0;
   private tmPlaying = true;
+  /** タイムマシンの一時停止中のコマ送りの要求（ADR 0019） */
+  private stepRequested = false;
   // 通り抜け・振り返り
   private travel: { l0: number; t: number } | null = null;
   private turn = 0;
@@ -229,9 +232,24 @@ class WormholeLabExperiment implements ExperimentModule {
     this.turnT = 0;
   }
 
+  /** タイムマシンの再生が終わりまで進んだか（ADR 0019） */
+  private tmFinished(): boolean {
+    return this.tmElapsed >= TIME_MACHINE_PLAY_SECONDS;
+  }
+
   handleCommand(ctx: EngineContext, command: EngineCommand): void {
     if (command.type === 'resetCamera') {
       this.activateCamera(ctx);
+      return;
+    }
+    if (command.type === 'time') {
+      // 下の帯はタイムマシンの視点だけ（ADR 0019）。帯の操作を tmPlay／tmReplay へ読み替える
+      if (this.view !== 'time_machine') return;
+      const finished = this.tmFinished();
+      const intent = playbackIntent(command.action, !this.tmPlaying || finished, finished);
+      if (intent === 'step') this.stepRequested = true;
+      else if (intent === 'replay') this.handleCommand(ctx, { type: 'experiment', name: 'tmReplay' });
+      else if (intent) this.handleCommand(ctx, { type: 'experiment', name: 'tmPlay', value: intent === 'play' });
       return;
     }
     if (command.type !== 'experiment') return;
@@ -377,8 +395,10 @@ class WormholeLabExperiment implements ExperimentModule {
       this.turnT = Math.min(1, this.turnT + dt / TURN_SECONDS);
       this.turn = this.turnFrom + (this.turnTarget - this.turnFrom) * smooth(this.turnT);
     }
-    if (this.view === 'time_machine' && this.tmPlaying) {
-      this.tmElapsed = Math.min(TIME_MACHINE_PLAY_SECONDS, this.tmElapsed + dt);
+    const tmDt = playbackDt(this.tmPlaying, this.stepRequested && !ctx.capture, dt);
+    this.stepRequested = false;
+    if (this.view === 'time_machine' && tmDt > 0) {
+      this.tmElapsed = Math.min(TIME_MACHINE_PLAY_SECONDS, this.tmElapsed + tmDt);
       if (this.tmElapsed >= TIME_MACHINE_PLAY_SECONDS) this.tmPlaying = false;
     }
 
@@ -569,6 +589,7 @@ class WormholeLabExperiment implements ExperimentModule {
     return {
       values,
       badges: this.currentBadges(),
+      time: this.view === 'time_machine' ? playbackTimeTelemetry(!this.tmPlaying || this.tmFinished()) : undefined,
       state: {
         view: this.view,
         shape: this.shape,
