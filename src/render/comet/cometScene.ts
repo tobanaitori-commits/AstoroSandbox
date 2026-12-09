@@ -113,6 +113,7 @@ export class CometScene {
     uEncodeLdr: { value: 0 },
   };
   readonly pixelAngle = { value: 0.001 };
+  readonly bandTheta = { value: 26000 };
   private readonly skyGain = { value: 0.5 };
 
   private readonly earth = new THREE.Group();
@@ -183,7 +184,13 @@ export class CometScene {
       this.material(
         skyVertex,
         skyFragment,
-        { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uPixelAngle: this.pixelAngle, uSkyGain: this.skyGain },
+        {
+          uSkyCube: { value: skyCube },
+          uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
+          uPixelAngle: this.pixelAngle,
+          uBandTheta: this.bandTheta,
+          uSkyGain: this.skyGain,
+        },
         { side: THREE.BackSide, depthTest: false, depthWrite: false },
       ),
       this.scene,

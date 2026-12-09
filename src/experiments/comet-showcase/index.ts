@@ -380,6 +380,7 @@ class CometShowcaseExperiment implements ExperimentModule {
 
   private applySceneState(scene: CometScene, heightPx: number): void {
     scene.shared.uBand.value = BAND_INDEX[this.band];
+    scene.bandTheta.value = BAND_THETA[this.band];
     scene.pixelAngle.value = this.pixelAngle(heightPx);
     scene.update({
       view: this.view,
