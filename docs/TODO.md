@@ -151,7 +151,11 @@
   - [ ] 実機での確認（後半）：ドラッグの操作感（つかめる大きさ・Shift／Ctrl）、名前の欄、JSON の書き出し・読み込み
 - [ ] Milestone 6C：汎用観測者と描画の振り分け（事前 ADR：近くの天体 1 つを厳密に描き、他は全天キューブマップ＋弱場レンズ `[APPROXIMATION]`） ← 現在の作業対象
   - 方針（2026-12-10、ユーザー決定、[`adr/0020`](./adr/0020-all-presets-from-sandbox.md)）：**すべてのプリセットは sandbox のシーンから作る。既存の実験は残す。** 載せ替えたプリセットは同等性テストで元の実験と同じ値が出ることを確かめる
-  - [ ] 6C の事前 ADR（観測者・表示の設定をシーン JSON に入れる形、描画の振り分け）
+  - [x] 6C の事前 ADR（[`adr/0021`](./adr/0021-sandbox-exact-routing.md)：描画の振り分け・キューブマップの空・カメラの観測者、6C-1〜6C-4 の段階）
+  - [x] 6C-1：カメラが BH に近い（d ≤ 1000 r_s、離れるのは 1300 r_s）とき、その BH を PG レイトレーサーで厳密に描き、他の天体と空はカメラの位置からの全天キューブマップ（ラスタ、α = 0）をレイトレーサーの空にする（他の天体も BH のレンズで曲がる、無限遠とみなす `[APPROXIMATION]`）。
+    カメラは静止した観測者（BH が動いていれば逆向きにブースト）、1.05 r_s より内側は雨滴の観測者。HUD に「カメラの観測者」「厳密に描く BH からの距離」。撮影（横帯）にも対応。
+    `src/render/sandbox/exactRouting.ts`（純粋な関数）・`bhExactView.ts`。テスト `tests/sandboxExactRouting.test.ts` 9。ヘッドレス Chrome：10 M☉ の BH から 30 r_s で影・光子リング・恒星のレンズ像を確認
+  - [ ] 6C-1 の実機確認：BH に寄ったときの fps（キューブマップ 6 面＋レイトレーサー）、境目（1000／1300 r_s）での切り替わり、地平面の内側の見え方（SwiftShader では中心を向くと全面黒。bh-showcase の内側も SwiftShader では黒になるので実機で）、厳密に描くあいだ ◆ と格子が出ないこと
   - [x] nbody `mercury-1pn-precession` → sandbox `bh-precession`（光速は変えず、いて座 A* の質量の BH と 1 M☉ の恒星で同じ無次元の条件 G(M+m)/(ac²) = 1/81・e = 0.5 を作った）。同等性テスト `tests/presetEquivalence.test.ts`：1 周あたりの近点移動が nbody-lab の実測と 1% 以内で一致
   - [ ] 載せ替え：`bh-showcase` 4 種（`planet-surface`・`infall-comparison`・`hover-vs-fall`・`time-clocks`）
   - [ ] 載せ替え：`kerr-bh` 3 種（`high-spin-shadow`・`relativistic-jet`・`extreme-time-dilation`）

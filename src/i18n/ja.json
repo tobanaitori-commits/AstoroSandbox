@@ -1118,7 +1118,9 @@
     "sbPlanetShading": "惑星の色と明るさ（光は平方根で圧縮）",
     "sbMinSize": "「見やすく」：小さい天体を画面で最小 4 px に描く",
     "sbMarkers": "選択・時計・BH の輪、軌跡、置く面の格子は目印",
-    "sbCircularOrbits": "惑星の軌道：同じ面の円軌道で始める近似"
+    "sbCircularOrbits": "惑星の軌道：同じ面の円軌道で始める近似",
+    "sbExactBh": "カメラに近い BH：PG 座標の光線追跡で厳密に描く（影・光子リング・強いレンズ・光行差とドップラー）",
+    "sbExactSky": "BH の近くでは、他の天体と空を無限遠にあるとみなして曲げる（近くの天体の像の位置は少しずれる）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -1386,7 +1388,9 @@
     "sbBodies": "天体の数",
     "sbSimTimeDays": "経過時間（座標時）[日]",
     "sbCompactness": "最大の GM/(rc²)",
-    "sbCOverV": "c / v の目安（1/√(GM/(rc²))）"
+    "sbCOverV": "c / v の目安（1/√(GM/(rc²))）",
+    "sbCameraObserver": "カメラの観測者",
+    "sbExactDistanceRs": "厳密に描く BH からの距離 [r_s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1713,6 +1717,11 @@
     "sceneError": "読み込めませんでした（AstroSandbox のシーン JSON ではありません）。",
     "dragBlocked": "ほかの天体の中へは動かせません。",
     "dragging": "動かしています（離すまで時間は止まります）",
-    "view": "サンドボックス"
+    "view": "サンドボックス",
+    "cameraObservers": {
+      "distant": "重力の影響を無視した観測者（ラスタ表示）",
+      "static": "その場に止まっている観測者（ホバリング）",
+      "raindrop": "無限遠から自由落下する観測者（雨滴）"
+    }
   }
 }

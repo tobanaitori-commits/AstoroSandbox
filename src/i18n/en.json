@@ -1118,7 +1118,9 @@
     "sbPlanetShading": "Planet colours and brightness (light compressed by square root)",
     "sbMinSize": "\"Easy to see\": small bodies are drawn at least 4 px",
     "sbMarkers": "Selection / clock / BH rings, trails and the placement grid are markers",
-    "sbCircularOrbits": "Planet orbits: start as coplanar circles (approximation)"
+    "sbCircularOrbits": "Planet orbits: start as coplanar circles (approximation)",
+    "sbExactBh": "BH near the camera: drawn exactly by PG-coordinate ray tracing (shadow, photon ring, strong lensing, aberration and Doppler)",
+    "sbExactSky": "Near a BH, other bodies and the sky are bent as if at infinity (images of nearby bodies are slightly off)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1386,7 +1388,9 @@
     "sbBodies": "Bodies",
     "sbSimTimeDays": "Elapsed coordinate time [days]",
     "sbCompactness": "Max GM/(rc²)",
-    "sbCOverV": "c / v estimate (1/√(GM/(rc²)))"
+    "sbCOverV": "c / v estimate (1/√(GM/(rc²)))",
+    "sbCameraObserver": "Camera observer",
+    "sbExactDistanceRs": "Distance from the exactly drawn BH [r_s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1713,6 +1717,11 @@
     "sceneError": "Could not load the file (not an AstroSandbox scene JSON).",
     "dragBlocked": "A body cannot be moved inside another body.",
     "dragging": "Moving (time is paused until you release)",
-    "view": "Sandbox"
+    "view": "Sandbox",
+    "cameraObservers": {
+      "distant": "Observer ignoring gravity (raster view)",
+      "static": "Observer holding still (hovering)",
+      "raindrop": "Observer free-falling from infinity (raindrop)"
+    }
   }
 }

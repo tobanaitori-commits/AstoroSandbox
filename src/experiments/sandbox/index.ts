@@ -26,16 +26,18 @@ import {
 } from '../../core/types';
 import { photonTemperatureK } from '../../physics/schwarzschild';
 import { HdrPostPipeline } from '../../render/post/hdrPostPipeline';
-import { offlineSampleJitter, stripTiles } from '../../render/post/offlineAccumulation';
+import { offlineFrameSeed, offlineSampleJitter, stripTiles } from '../../render/post/offlineAccumulation';
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
 import { galacticRotationRowMajor } from '../../render/raytracer/skyfield';
+import { BhExactView, skyCubeSize } from '../../render/sandbox/bhExactView';
+import { cameraObserver, chooseExactBody, toRaytracerUnits, type CameraObserverKind } from '../../render/sandbox/exactRouting';
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type NewBodySpec } from '../../world/bodies';
 import type { SceneDoc, Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
-import { KM_PER_S_PER_UNIT, T0_SECONDS, YEAR } from '../../world/units';
+import { C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
   AUTO_SECONDS_PER_DYNAMICAL_TIME,
@@ -66,6 +68,10 @@ import { DragSession } from './drag';
  *
  * 撮影モード（ADR 0018）：撮影を始めた時点の状態から決定的時刻 t = k / fps で進め、終わったら撮影前の状態へ戻す。
  * 撮影の映像には選択の ◆ と置く面の格子を描かない。
+ *
+ * 描画の振り分け（ADR 0021、6C-1）：カメラが BH に近い（d ≤ 1000 r_s）ときは、その BH を PG レイトレーサーで厳密に描き、
+ * 他の天体と空はカメラの位置からの全天キューブマップ（ラスタ）にしてレイトレーサーの空にする。カメラは静止した観測者
+ * （1.05 r_s より内側は雨滴の観測者）。
  */
 
 const FOV_DEG = 45;
@@ -151,6 +157,10 @@ class SandboxExperiment implements ExperimentModule {
   private skyCube: SkyCubemap | null = null;
   private post: HdrPostPipeline | null = null;
   private raster: SandboxScene | null = null;
+  /** 厳密に描く BH（ADR 0021）。null ならラスタだけ */
+  private exact: BhExactView | null = null;
+  private exactId: number | null = null;
+  private exactKind: CameraObserverKind | null = null;
   private readonly camera = new THREE.PerspectiveCamera(FOV_DEG, 1, NEAR, FAR);
   private camPos: Float64Vec3 = [0, 0, 0];
   private scale = 1;
@@ -169,6 +179,7 @@ class SandboxExperiment implements ExperimentModule {
     this.skyCube = new SkyCubemap(ctx.renderer, this.noise, this.bbLut, g);
     this.post = new HdrPostPipeline(ctx.renderer);
     this.raster = new SandboxScene(this.noise, this.bbLut, this.skyCube.texture, this.skyCube.encodeLdr, this.post.encodeLdr);
+    this.exact = new BhExactView(this.noise, this.bbLut, this.post.encodeLdr, NEAR, FAR);
   }
 
   setup(ctx: EngineContext, preset?: PresetConfig): void {
@@ -485,6 +496,7 @@ class SandboxExperiment implements ExperimentModule {
     this.scale = ctx.cameraRig.distance;
     this.camPos = ctx.cameraRig.position();
     this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1));
+    this.routeExact();
     const pa = this.pixelAngle();
     if (this.hasPrev) {
       const angle = this.prevQuat.angleTo(this.camera.quaternion);
@@ -567,6 +579,14 @@ class SandboxExperiment implements ExperimentModule {
     const j = post.beginFrame();
     this.configurePost(post);
     this.updateCamera(w / h);
+    if (this.exact && this.exactId !== null) {
+      this.renderExactSky(ctx.renderer, raster, skyCubeSize(ctx.quality, false));
+      this.prepareExact(this.exact, ctx, false, w / h, h);
+      this.exact.setJitter(j.x, j.y, post.frame);
+      this.exact.raytracer.render(ctx.renderer, post.sceneTarget);
+      post.render(ctx.renderer, this.motion);
+      return;
+    }
     this.updateRaster(raster, false);
     const target = post.sceneTarget;
     target.scissorTest = false;
@@ -576,6 +596,59 @@ class SandboxExperiment implements ExperimentModule {
     ctx.renderer.render(raster.scene, this.camera);
     this.camera.clearViewOffset();
     post.render(ctx.renderer, this.motion);
+  }
+
+  // ── 描画の振り分け（ADR 0021）────────────────────────────
+
+  /** BH の一覧（id・位置・r_s） */
+  private exactCandidates(): { id: number; pos: Float64Vec3; rs: number }[] {
+    return this.world.bodies
+      .filter((b) => b.spec.class === 'black_hole')
+      .map((b) => ({ id: b.spec.id, pos: [...this.world.position(b.spec.id)] as Float64Vec3, rs: b.derived.radius }));
+  }
+
+  /** どの BH を厳密に描くか（step ごと） */
+  private routeExact(): void {
+    const prev = this.exactId;
+    this.exactId = this.exact ? chooseExactBody(this.exactCandidates(), this.camPos, prev) : null;
+    if (this.exactId === null) this.exactKind = null;
+    if (prev !== this.exactId) this.post?.resetHistory();
+  }
+
+  /** 厳密に描く BH 以外を、カメラの位置からの全天キューブマップへ（◆・格子は描かない） */
+  private renderExactSky(renderer: THREE.WebGLRenderer, raster: SandboxScene, size: number): void {
+    const bodies = this.renderBodies().filter((b) => b.id !== this.exactId);
+    raster.update({
+      bodies,
+      camPos: this.camPos,
+      scale: this.scale,
+      // キューブマップの 1 面は 90°
+      pixelAngle: 2 / size,
+      exaggerate: this.exaggerate,
+      selectedId: null,
+      grid: null,
+      band: 0,
+      bandTheta: VISIBLE_BAND_THETA,
+    });
+    this.exact!.renderSkyCube(renderer, raster.scene, size);
+  }
+
+  /** レイトレーサーの観測者・時刻・品質 */
+  private prepareExact(exact: BhExactView, ctx: EngineContext, capture: boolean, aspect: number, heightPx: number): void {
+    const id = this.exactId!;
+    const b = this.world.body(id)!;
+    const rs = b.derived.radius;
+    const bhPos = this.world.position(id);
+    const u = toRaytracerUnits({ camPos: this.camPos, bhPos: [...bhPos] as Float64Vec3, rs, c: C, time: this.world.time });
+    const v = this.world.velocity(id);
+    const obs = cameraObserver(u.pos, [v[0] / C, v[1] / C, v[2] / C]);
+    this.exactKind = obs.kind;
+    const e = this.camera.matrixWorld.elements;
+    const right: Float64Vec3 = [e[0], e[1], e[2]];
+    const up: Float64Vec3 = [e[4], e[5], e[6]];
+    const fwd: Float64Vec3 = [-e[8], -e[9], -e[10]];
+    exact.setCommon({ quality: ctx.quality, capture, timeRs: u.time, realTime: ctx.elapsedSeconds, band: 0, bandTheta: VISIBLE_BAND_THETA });
+    exact.setObserver({ pos: u.pos, tetrad: obs.tetrad, fwd, right, up, fovDeg: this.camera.fov, aspect, heightPx });
   }
 
   private configurePost(post: HdrPostPipeline): void {
@@ -691,9 +764,31 @@ class SandboxExperiment implements ExperimentModule {
     post.setSize(W, H);
     this.configurePost(post);
     this.updateCamera(W / Math.max(H, 1));
-    this.updateRaster(raster, true);
+    this.routeExact();
     const target = post.sceneTarget;
     const strips = stripTiles(H, OFFLINE_STRIP_ROWS);
+    if (this.exact && this.exactId !== null) {
+      // 厳密に描く BH（ADR 0021）：キューブマップは 1 フレームに 1 回、レイトレーサーを横帯ごとに
+      const exact = this.exact;
+      this.renderExactSky(renderer, raster, skyCubeSize('ultra', true));
+      this.prepareExact(exact, ctx, true, W / Math.max(H, 1), H);
+      post.beginOfflineFrame();
+      for (let s = 0; s < o.samplesPerFrame; s++) {
+        o.throwIfCancelled();
+        const [jx, jy] = offlineSampleJitter(s);
+        exact.setJitter((2 * jx) / W, (2 * jy) / H, offlineFrameSeed(o.seedOffset, o.frameIndex, o.samplesPerFrame, s));
+        for (const strip of strips) {
+          exact.raytracer.renderRegion(renderer, target, { x: 0, y: 0, width: W, height: H }, { x: 0, y: strip.y, width: W, height: strip.height });
+          renderer.setRenderTarget(null);
+          await o.yieldToBrowser();
+          o.throwIfCancelled();
+        }
+        post.accumulateSample(renderer, s);
+      }
+      post.finishOfflineFrame(renderer, o.outTarget, o.frameIndex);
+      return;
+    }
+    this.updateRaster(raster, true);
 
     post.beginOfflineFrame();
     try {
@@ -834,6 +929,10 @@ class SandboxExperiment implements ExperimentModule {
     if (has('star')) badges.push({ elementKey: 'badges.sbStarModel', badge: 'ESTABLISHED' });
     if (has('white_dwarf')) badges.push({ elementKey: 'badges.sbWdRadius', badge: 'APPROXIMATION' });
     if (has('black_hole')) badges.push({ elementKey: 'badges.sbLensing', badge: 'APPROXIMATION' });
+    if (this.exactId !== null) {
+      badges.push({ elementKey: 'badges.sbExactBh', badge: 'ESTABLISHED' });
+      badges.push({ elementKey: 'badges.sbExactSky', badge: 'APPROXIMATION' });
+    }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
     if (has('white_dwarf') || has('neutron_star')) badges.push({ elementKey: 'badges.sbDisplayTemp', badge: 'ILLUSTRATIVE' });
@@ -893,12 +992,23 @@ class SandboxExperiment implements ExperimentModule {
         sbSimTimeDays: (w.time * T0_SECONDS) / 86400,
         sbCompactness: this.compactness,
         sbCOverV: Number.isFinite(this.compactness) && this.compactness > 0 ? 1 / Math.sqrt(this.compactness) : 0,
+        sbCameraObserver: `@sandbox.cameraObservers.${this.exactKind ?? 'distant'}`,
+        ...this.exactValues(),
       },
       badges,
       state,
       time: this.timeTelemetry(),
       edit: { canUndo: w.canUndo, canRedo: w.canRedo, canPaste: this.clipboard !== null },
     };
+  }
+
+  /** 厳密に描いている BH からのカメラの距離 [r_s] と、カメラの時計の進み dτ/dt（ADR 0021） */
+  private exactValues(): Record<string, TelemetryValue> {
+    if (this.exactId === null || this.world.indexOf(this.exactId) < 0) return {};
+    const b = this.world.body(this.exactId)!;
+    const p = this.world.position(this.exactId);
+    const r = Math.hypot(this.camPos[0] - p[0], this.camPos[1] - p[1], this.camPos[2] - p[2]) / b.derived.radius;
+    return { sbExactDistanceRs: r };
   }
 
   private timeTelemetry(): TimeTelemetry {
@@ -920,6 +1030,8 @@ class SandboxExperiment implements ExperimentModule {
 
   dispose(): void {
     this.raster?.dispose();
+    this.exact?.dispose();
+    this.exact = null;
     this.post?.dispose();
     this.skyCube?.dispose();
     this.noise?.dispose();
