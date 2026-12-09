@@ -135,3 +135,8 @@ export function compactPresetById(id: string): CompactPreset | undefined {
 export function compactPresetToConfig(p: CompactPreset): PresetConfig {
   return { preset: p.id, ...p.params };
 }
+
+/** パルサービームの半値半幅 [rad]（12°）。sandbox の中性子星も同じ値（ADR 0021 §5） */
+export const BEAM_HALF_ANGLE = (12 * Math.PI) / 180;
+/** ビームを描く長さ [星の半径] */
+export const BEAM_LENGTH_RADII = 8;

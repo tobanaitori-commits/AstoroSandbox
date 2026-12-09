@@ -65,3 +65,16 @@ ADR 0020 で、bh-showcase・kerr-bh・compact-objects・sun-showcase の全プ�
   カメラが星の内部にあれば「未計算」。自転とパルサーのビームは sandbox の中性子星にまだ属性がないので描かない（6C-2 後半）。
 - 振り分けの距離の目安は、BH・中性子星とも r_s = 2GM/c² で測る（d ≤ 1000 r_s）。
 - 3 種のレイトレーサーは初めて使うときに作る（`src/render/sandbox/exactView.ts`）。
+
+## 5. 6C-2（後半）の追記（2026-12-10）：天体の属性とシーンの符号 v2
+
+- BH に `disk`（0/1）・`diskTiltDeg`（0〜25°、スピンのあるときだけ効く）・`jet`（0/1、スピンのあるときだけ）を、
+  中性子星に `spinHz`（0〜716 Hz、既定 0）・`magneticTiltDeg`（0〜90°、既定 80°）を足した（`src/world/bodies.ts`）。
+- 描き方は元の実験と同じ式・同じ定数を使う。定数は各実験の `params.ts` へ移し、sandbox からも読む
+  （bh-showcase の `DISK_OUTER`・`DISK_DISPLAY_TEMP`、kerr-bh の円盤の外縁・歳差の半径・ジェットの β と長さと明るさ、
+  compact-objects のビームの半開き角と長さ）。値が二重に定義されないようにするため。
+- 円盤の傾きの歳差はレンズ・ティリング（`lenseThirringPrecessionRate(PRECESSION_RADIUS, χ) × t`）、
+  パルサーの位相は `2π·frac(f·t[s])`、ビームの明るさは `pulsarBeamFlux`、赤道の速さは `equatorialSurfaceSpeed`（kerr-bh・compact と同じ）。
+  時刻 t は sandbox の座標時（太陽単位 → 秒）。
+- シーンの符号は **v2**（BH・中性子星のパラメータの並びを伸ばした）。v1 の符号も読み、足した値は既定（円盤・ジェットなし、自転 0）。
+  JSON の `disk`・`jet` は 0/1 と true/false のどちらも読む。

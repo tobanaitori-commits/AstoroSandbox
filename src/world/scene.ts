@@ -33,6 +33,8 @@ function vec(v: unknown): Vec3 | null {
 }
 
 const num = (v: unknown) => (finite(v) ? v : Number.NaN);
+/** 0／1 の印（JSON では true／false も受け付ける） */
+const flagOf = (v: unknown) => (v === true ? 1 : v === false ? 0 : num(v));
 
 function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
   const cls = r.class;
@@ -42,13 +44,14 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
   let s: BodySpec;
   switch (cls as BodyClass) {
     case 'black_hole':
-      s = { ...base, class: 'black_hole', mass: num(r.mass), spin: num(r.spin) };
+      // disk・diskTiltDeg・jet は 6C で足した（なければ既定：円盤なし・ジェットなし）
+      s = { ...base, class: 'black_hole', mass: num(r.mass), spin: num(r.spin), disk: flagOf(r.disk), diskTiltDeg: num(r.diskTiltDeg), jet: flagOf(r.jet) };
       break;
     case 'star':
       s = { ...base, class: 'star', initialMass: num(r.initialMass), ageYr: num(r.ageYr) };
       break;
     case 'neutron_star':
-      s = { ...base, class: 'neutron_star', mass: num(r.mass), radiusKm: num(r.radiusKm) };
+      s = { ...base, class: 'neutron_star', mass: num(r.mass), radiusKm: num(r.radiusKm), spinHz: num(r.spinHz), magneticTiltDeg: num(r.magneticTiltDeg) };
       break;
     case 'white_dwarf':
       s = { ...base, class: 'white_dwarf', mass: num(r.mass) };

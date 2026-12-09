@@ -43,8 +43,8 @@ describe('天体の導出量', () => {
   });
 
   it('BH の半径は地平面、中性子星は km から換算、時計は半径 0・質量 0', () => {
-    expect(deriveBody({ class: 'black_hole', id: 1, name: '', mass: 10, spin: 0 }).radius).toBeCloseTo(schwarzschildRadius(10), 15);
-    expect(deriveBody({ class: 'neutron_star', id: 2, name: '', mass: 1.4, radiusKm: 12 }).radius).toBeCloseTo(12 * KM, 15);
+    expect(deriveBody({ class: 'black_hole', id: 1, name: '', mass: 10, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 }).radius).toBeCloseTo(schwarzschildRadius(10), 15);
+    expect(deriveBody({ class: 'neutron_star', id: 2, name: '', mass: 1.4, radiusKm: 12, spinHz: 0, magneticTiltDeg: 80 }).radius).toBeCloseTo(12 * KM, 15);
     const p = deriveBody({ class: 'probe', id: 3, name: '' });
     expect(p.radius).toBe(0);
     expect(p.mass).toBe(0);
@@ -121,7 +121,7 @@ describe('World：置く・重力・時計', () => {
   it('時計の固有時間（1PN）：円軌道で dτ/dt = 1 − (3/2)GM/(rc²)', () => {
     const w = new World();
     // BH の質量の下限は 3 M☉（BODY_RANGES）。10 M☉ の周り r = 100 R☉
-    const m = w.add({ class: 'black_hole', mass: 10, spin: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
+    const m = w.add({ class: 'black_hole', mass: 10, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
     const p = w.add({ class: 'probe' }, { point: [100, 0, 0], normal: Y_UP }, 'circular');
     if (!m.ok || !p.ok) throw new Error('place failed');
     const t = 2000;
@@ -169,7 +169,7 @@ describe('World：置く・重力・時計', () => {
 describe('World：編集と元に戻す', () => {
   it('置く・外す・パラメータ・元に戻す／やり直し、ID は使い回さない', () => {
     const w = new World();
-    const a = w.add({ class: 'black_hole', mass: 10, spin: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
+    const a = w.add({ class: 'black_hole', mass: 10, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
     const b = w.add({ class: 'probe' }, { point: [100, 0, 0], normal: Y_UP }, 'circular');
     if (!a.ok || !b.ok) throw new Error('place failed');
     expect(w.bodies).toHaveLength(2);
@@ -198,7 +198,7 @@ describe('World：編集と元に戻す', () => {
 
   it('巻き戻し用の状態の保存と復元（配置は変えない）', () => {
     const w = new World();
-    w.add({ class: 'black_hole', mass: 10, spin: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
+    w.add({ class: 'black_hole', mass: 10, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
     const p = w.add({ class: 'probe' }, { point: [100, 0, 0], normal: Y_UP }, 'circular');
     if (!p.ok) throw new Error('place failed');
     const snap = w.snapshot();
@@ -231,7 +231,7 @@ describe('World：力学的な時間と自動の速さ', () => {
     w.add({ class: 'probe' }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
     w.add({ class: 'probe' }, { point: [5, 0, 0], normal: Y_UP }, 'rest');
     expect(w.shortestDynamicalTime()).toBe(Infinity);
-    w.add({ class: 'black_hole', mass: 10, spin: 0 }, { point: [100, 0, 0], normal: Y_UP }, 'rest');
+    w.add({ class: 'black_hole', mass: 10, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 }, { point: [100, 0, 0], normal: Y_UP }, 'rest');
     // 近いのは (5,0,0) の時計：r = 95
     expect(w.shortestDynamicalTime()).toBeCloseTo(2 * Math.PI * Math.sqrt(95 ** 3 / 10), 6);
   });

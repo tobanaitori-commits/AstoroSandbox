@@ -121,6 +121,8 @@ import {
   type BhPresetId,
   type MassPreset,
   type ViewMode,
+  DISK_DISPLAY_TEMP,
+  DISK_OUTER,
 } from './params';
 
 export { DEFAULT_MASS, MASS_SOLAR, PLANET_ORBIT, type MassPreset, type ViewMode };
@@ -169,10 +171,6 @@ export { DEFAULT_MASS, MASS_SOLAR, PLANET_ORBIT, type MassPreset, type ViewMode 
 const SIM_SPEED = 8;
 /** 落下・分割の再生係数：dT/dt_real = FALL_PLAYBACK · r^{3/2} [R_s/c per s] */
 const FALL_PLAYBACK = 0.55;
-/** 降着円盤の外縁 [R_s]（内縁は ISCO r = 3） */
-export const DISK_OUTER = 8.5;
-/** 表示用の円盤最高温度 [K]（演出値 [ILLUSTRATIVE]。物理温度は帯域モードで使用） */
-const DISK_DISPLAY_TEMP = 9000;
 /** 惑星半径 [R_s]（誇張表示 [ILLUSTRATIVE]：10⁸ M☉ で約 8×10⁷ km。実在の地球型惑星は ~2×10⁻⁵ R_s） */
 export const PLANET_RADIUS = 0.28;
 /** 惑星の軌道傾斜角（円盤面 y = 0 に対して） */

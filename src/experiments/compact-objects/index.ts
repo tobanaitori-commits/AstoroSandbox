@@ -63,6 +63,8 @@ import {
   compactPresetToConfig,
   type CompactBodyId,
   type CompactPresetId,
+  BEAM_HALF_ANGLE,
+  BEAM_LENGTH_RADII,
 } from './params';
 
 /**
@@ -81,10 +83,6 @@ import {
 
 /** 軌道カメラの縦の視野角 [deg]（縦長の画面では水平方向がこの値になるよう広げる） */
 const ORBIT_FOV_DEG = 40;
-/** パルサービームの半値半幅 [rad] */
-const BEAM_HALF_ANGLE = THREE.MathUtils.degToRad(12);
-/** ビームを描く長さ [星の半径] */
-const BEAM_LENGTH_RADII = 8;
 /** 撮影時の横帯の行数（TDR 対策） */
 const OFFLINE_RAY_STRIP_ROWS = 120;
 const OFFLINE_RASTER_STRIP_ROWS = 180;

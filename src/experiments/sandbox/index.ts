@@ -39,9 +39,13 @@ import {
   toRaytracerUnits,
   type CameraObserverKind,
 } from '../../render/sandbox/exactRouting';
-import { ExactView, skyCubeSize } from '../../render/sandbox/exactView';
+import { ExactView, skyCubeSize, type ExactBody } from '../../render/sandbox/exactView';
+import { BEAM_HALF_ANGLE } from '../compact-objects/params';
+import { PRECESSION_RADIUS } from '../kerr-bh/params';
+import { lenseThirringPrecessionRate } from '../../physics/kerr';
+import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
-import { BODY_CLASSES, defaultSpec, type BodyClass, type NewBodySpec } from '../../world/bodies';
+import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
 import type { SceneDoc, Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import { C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
@@ -682,10 +686,49 @@ class SandboxExperiment implements ExperimentModule {
     const right: Float64Vec3 = [e[0], e[1], e[2]];
     const up: Float64Vec3 = [e[4], e[5], e[6]];
     const fwd: Float64Vec3 = [-e[8], -e[9], -e[10]];
-    exact.setBody({ kind, chi, starRadiusRs });
+    exact.setBody(this.exactBodyParams(kind, b.spec, b.derived.mass, chi, starRadiusRs, u.time, bodyPos));
     exact.setCommon({ quality: ctx.quality, capture, time: u.time, realTime: ctx.elapsedSeconds, band: 0, bandTheta: VISIBLE_BAND_THETA });
     exact.setObserver({ pos: u.pos, tetrad: obs.tetrad, fwd, right, up, fovDeg: this.camera.fov, aspect, heightPx });
     return true;
+  }
+
+  /**
+   * 円盤・ジェット・パルサーの描画の値（ADR 0021 §5）。どれも世界の座標時から決める（撮影でも決定的）。
+   *   カー：傾いた円盤の歳差 Ω_LT(r_p = 4 r_g)（kerr-bh と同じ）、角度 = Ω_LT · t [r_g/c]
+   *   中性子星：自転の位相 2π f t（t は秒。表示のための減速はしない。速すぎると時間の速さによっては止まって見える）、
+   *            ビームの見かけの強さはカメラの方位・仰角からの灯台モデル（compact-objects と同じ）
+   */
+  private exactBodyParams(
+    kind: ReturnType<typeof exactKindOf>,
+    spec: BodySpec,
+    massSolar: number,
+    chi: number,
+    starRadiusRs: number,
+    timeUnits: number,
+    bodyPos: readonly number[],
+  ): ExactBody {
+    const base: ExactBody = { kind: kind!, chi, starRadiusRs, massSolar };
+    if (spec.class === 'black_hole') {
+      const tilt = THREE.MathUtils.degToRad(spec.diskTiltDeg);
+      const precRate = kind === 'kerr' && tilt > 0 ? lenseThirringPrecessionRate(PRECESSION_RADIUS, chi) : 0;
+      return { ...base, disk: spec.disk === 1, jet: spec.jet === 1, tiltRad: kind === 'kerr' ? tilt : 0, precRate, precAngle: (precRate * timeUnits) % (2 * Math.PI) };
+    }
+    if (spec.class === 'neutron_star' && spec.spinHz > 0) {
+      const tSec = this.world.time * T0_SECONDS;
+      const turns = spec.spinHz * tSec;
+      const phase = 2 * Math.PI * (turns - Math.floor(turns));
+      const rel = [this.camPos[0] - bodyPos[0], this.camPos[1] - bodyPos[1], this.camPos[2] - bodyPos[2]];
+      const elevation = Math.asin(Math.max(-1, Math.min(1, rel[1] / Math.max(Math.hypot(rel[0], rel[1], rel[2]), 1e-30))));
+      const magTiltRad = THREE.MathUtils.degToRad(spec.magneticTiltDeg);
+      return {
+        ...base,
+        phase,
+        magTiltRad,
+        beamFlux: pulsarBeamFlux(phase - Math.atan2(rel[0], rel[2]), elevation, magTiltRad, BEAM_HALF_ANGLE),
+        betaEq: equatorialSurfaceSpeed(spec.spinHz, spec.radiusKm, compactness(massSolar, spec.radiusKm)),
+      };
+    }
+    return base;
   }
 
   private configurePost(post: HdrPostPipeline): void {

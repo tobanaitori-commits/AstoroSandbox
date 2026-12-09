@@ -1,9 +1,21 @@
 import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import type { QualityPreset } from '../../core/types';
-import { horizonRadius, kerrLowerIndex } from '../../physics/kerr';
+import { DISK_DISPLAY_TEMP as BH_DISK_DISPLAY_TEMP, DISK_OUTER } from '../../experiments/bh-showcase/params';
+import { BEAM_HALF_ANGLE, BEAM_LENGTH_RADII } from '../../experiments/compact-objects/params';
+import { DISK_DISPLAY_TEMP as KERR_DISK_DISPLAY_TEMP, JET_BETA, JET_EMISSION, JET_LENGTH, KERR_DISK_OUTER } from '../../experiments/kerr-bh/params';
+import {
+  horizonRadius,
+  iscoRadius,
+  jetPowerScale,
+  kerrLowerIndex,
+  kerrPageThorneCoefficients,
+  kerrPageThorneFluxPeak,
+  kerrPageThorneTemperatureK,
+} from '../../physics/kerr';
 import { kerrCaptureMargin } from '../../physics/kerrGeodesic';
-import type { Tetrad, Vec4 } from '../../physics/schwarzschild';
+import { PAGE_THORNE_PEAK_FLUX, PAGE_THORNE_PEAK_RADIUS, pageThorneTemperatureK, type Tetrad, type Vec4 } from '../../physics/schwarzschild';
+import { OFFLINE_RAY_QUALITY } from '../post/offlineAccumulation';
 import { BhPhase1Raytracer } from '../raytracer/bhPhase1Raytracer';
 import { KerrRaytracer } from '../raytracer/kerrRaytracer';
 import { NeutronStarRaytracer } from '../raytracer/neutronStarRaytracer';
@@ -18,30 +30,38 @@ import type { ExactKind } from './exactRouting';
  *   - neutron_star ：PG 座標の外部時空＋表面（NeutronStarRaytracer、R_s = 1）。自転・扁平・引きずりは無視 [APPROXIMATION]
  * 他の天体・軌跡・背景の空は、カメラの位置から全天キューブマップへラスタで描き（renderSkyCube）、レイトレーサーの空にする。
  * 無限遠にあるとみなして曲げる [APPROXIMATION]。キューブマップの α は 0（レイトレーサーが明るい星の層を重ねて足さない）。
- * 降着円盤・ジェット・パルサーのビーム・bh-showcase の惑星・時計のビーコンは描かない（6C-3 以降でシーンの属性として足す）。
+ * 降着円盤・ジェット（BH の disk・jet）とパルサーのビーム（中性子星の spinHz > 0）は、元の実験（bh-showcase・kerr-bh・
+ * compact-objects）と同じ値・同じ式で描く（ADR 0021 §5）。bh-showcase の惑星・時計のビーコンは描かない（6C-3）。
  * レイトレーサーは初めて使うときに作る（シェーダーのコンパイルを必要なときだけにする）。
  */
 
 interface RayQuality {
   maxSteps: number;
   stepScale: number;
+  /** 円盤・ジェットの体積の刻みと標本数（BH のみ） */
+  volumeStep?: number;
+  maxVolumeSamples?: number;
+  fbmOctaves?: number;
+  maxJetSamples?: number;
+  jetStep?: number;
 }
 
 /** bh-showcase・kerr-bh・compact-objects と同じ品質の表 */
 const QUALITY: Record<ExactKind, Record<QualityPreset | 'offline', RayQuality>> = {
   schwarzschild: {
-    low: { maxSteps: 120, stepScale: 0.13 },
-    medium: { maxSteps: 180, stepScale: 0.095 },
-    high: { maxSteps: 260, stepScale: 0.07 },
-    ultra: { maxSteps: 400, stepScale: 0.05 },
-    offline: { maxSteps: 600, stepScale: 0.035 },
+    low: { maxSteps: 120, stepScale: 0.13, volumeStep: 1.25, maxVolumeSamples: 18, fbmOctaves: 2 },
+    medium: { maxSteps: 180, stepScale: 0.095, volumeStep: 0.95, maxVolumeSamples: 28, fbmOctaves: 2 },
+    high: { maxSteps: 260, stepScale: 0.07, volumeStep: 0.75, maxVolumeSamples: 40, fbmOctaves: 3 },
+    ultra: { maxSteps: 400, stepScale: 0.05, volumeStep: 0.55, maxVolumeSamples: 64, fbmOctaves: 4 },
+    // 撮影は bh-showcase と同じ OFFLINE_RAY_QUALITY
+    offline: { ...OFFLINE_RAY_QUALITY },
   },
   kerr: {
-    low: { maxSteps: 150, stepScale: 0.14 },
-    medium: { maxSteps: 220, stepScale: 0.105 },
-    high: { maxSteps: 320, stepScale: 0.08 },
-    ultra: { maxSteps: 460, stepScale: 0.06 },
-    offline: { maxSteps: 620, stepScale: 0.048 },
+    low: { maxSteps: 150, stepScale: 0.14, volumeStep: 1.2, maxVolumeSamples: 20, fbmOctaves: 2, maxJetSamples: 20, jetStep: 0.75 },
+    medium: { maxSteps: 220, stepScale: 0.105, volumeStep: 0.95, maxVolumeSamples: 28, fbmOctaves: 2, maxJetSamples: 28, jetStep: 0.6 },
+    high: { maxSteps: 320, stepScale: 0.08, volumeStep: 0.75, maxVolumeSamples: 40, fbmOctaves: 3, maxJetSamples: 40, jetStep: 0.45 },
+    ultra: { maxSteps: 460, stepScale: 0.06, volumeStep: 0.55, maxVolumeSamples: 64, fbmOctaves: 4, maxJetSamples: 56, jetStep: 0.35 },
+    offline: { maxSteps: 620, stepScale: 0.048, volumeStep: 0.55, maxVolumeSamples: 72, fbmOctaves: 4, maxJetSamples: 72, jetStep: 0.3 },
   },
   neutron_star: {
     low: { maxSteps: 200, stepScale: 0.09 },
@@ -67,6 +87,20 @@ export interface ExactBody {
   chi: number;
   /** 中性子星の半径 / R_s（neutron_star のとき） */
   starRadiusRs: number;
+  /** 質量 [M☉]（円盤の物理温度、Page & Thorne 1974、0.1 L_Edd） */
+  massSolar?: number;
+  /** 降着円盤・ジェットを描くか（BH） */
+  disk?: boolean;
+  jet?: boolean;
+  /** 円盤の傾き [rad]・歳差の角度 [rad]・歳差の角速度 [rad / (r_g/c)]（カー） */
+  tiltRad?: number;
+  precAngle?: number;
+  precRate?: number;
+  /** 自転の位相 [rad]・磁軸の傾き [rad]・ビームの見かけの強さ・赤道の表面の速さ / c（中性子星） */
+  phase?: number;
+  magTiltRad?: number;
+  beamFlux?: number;
+  betaEq?: number;
 }
 
 export interface ExactObserver {
@@ -137,15 +171,58 @@ export class ExactView {
     return this.tracer().uniforms as Uniforms;
   }
 
+  private kerrCache: { chi: number; mass: number; fluxPeak: number; peakTempK: number } | null = null;
+
   setBody(body: ExactBody): void {
     this.body = body;
     const u = this.u;
+    const mass = body.massSolar ?? 10;
     if (body.kind === 'kerr') {
-      u.uChi.value = body.chi;
-      u.uHorizon.value = horizonRadius(body.chi);
-      u.uCaptureRadius.value = horizonRadius(body.chi) + kerrCaptureMargin(body.chi);
+      const chi = body.chi;
+      u.uChi.value = chi;
+      u.uHorizon.value = horizonRadius(chi);
+      u.uCaptureRadius.value = horizonRadius(chi) + kerrCaptureMargin(chi);
+      // 円盤（kerr-bh と同じ：内縁 ISCO、外縁 17 r_g、Page & Thorne の流束、0.1 L_Edd の物理温度）
+      if (this.kerrCache?.chi !== chi || this.kerrCache.mass !== mass) {
+        const peak = kerrPageThorneFluxPeak(chi);
+        this.kerrCache = { chi, mass, fluxPeak: peak.flux, peakTempK: kerrPageThorneTemperatureK(peak.radius, chi, mass, 0.1) };
+      }
+      const pt = kerrPageThorneCoefficients(chi);
+      u.uDiskEnabled.value = body.disk ? 1 : 0;
+      u.uDiskInner.value = iscoRadius(chi);
+      u.uDiskOuter.value = KERR_DISK_OUTER;
+      u.uPtX0.value = pt.x0;
+      (u.uPtRoots.value as THREE.Vector3).set(...pt.roots);
+      (u.uPtCoeff.value as THREE.Vector3).set(...pt.coeff);
+      u.uDiskFluxPeak.value = this.kerrCache.fluxPeak;
+      u.uDiskTempDisplay.value = KERR_DISK_DISPLAY_TEMP;
+      u.uDiskTempPhys.value = this.kerrCache.peakTempK;
+      u.uDiskTempRef.value = 1.4 * this.kerrCache.peakTempK;
+      u.uTilt.value = body.tiltRad ?? 0;
+      u.uPrecAngle.value = body.precAngle ?? 0;
+      u.uPrecRate.value = body.precRate ?? 0;
+      u.uJetStrength.value = body.jet ? JET_EMISSION * jetPowerScale(chi) : 0;
+      u.uJetBeta.value = JET_BETA;
+      u.uJetLength.value = JET_LENGTH;
     } else if (body.kind === 'neutron_star') {
       u.uStarRadius.value = body.starRadiusRs;
+      // パルサー（compact-objects と同じ灯台モデル・ビームの形）
+      u.uPhase.value = body.phase ?? 0;
+      u.uMagTilt.value = body.magTiltRad ?? 0;
+      u.uBeamHalfAngle.value = BEAM_HALF_ANGLE;
+      u.uBeamLength.value = BEAM_LENGTH_RADII * body.starRadiusRs;
+      u.uBeamFlux.value = body.beamFlux ?? 0;
+      u.uBetaEq.value = body.betaEq ?? 0;
+    } else {
+      // 円盤（bh-showcase と同じ：内縁 ISCO = 3 R_s、外縁 8.5 R_s、Page & Thorne の流束、0.1 L_Edd の物理温度）
+      const tPhys = pageThorneTemperatureK(PAGE_THORNE_PEAK_RADIUS, mass, 0.1);
+      u.uDiskEnabled.value = body.disk ? 1 : 0;
+      u.uDiskInner.value = 3;
+      u.uDiskOuter.value = DISK_OUTER;
+      u.uDiskFluxPeak.value = PAGE_THORNE_PEAK_FLUX;
+      u.uDiskTempDisplay.value = BH_DISK_DISPLAY_TEMP;
+      u.uDiskTempPhys.value = tPhys;
+      u.uDiskTempRef.value = 1.4 * tPhys;
     }
   }
 
@@ -198,6 +275,15 @@ export class ExactView {
     const q = QUALITY[this.body.kind][o.capture ? 'offline' : o.quality];
     u.uMaxSteps.value = q.maxSteps;
     u.uStepScale.value = q.stepScale;
+    if (q.volumeStep !== undefined) {
+      u.uVolumeStep.value = q.volumeStep;
+      u.uMaxVolumeSamples.value = q.maxVolumeSamples;
+      u.uFbmOctaves.value = q.fbmOctaves;
+    }
+    if (q.maxJetSamples !== undefined) {
+      u.uMaxJetSamples.value = q.maxJetSamples;
+      u.uJetStep.value = q.jetStep;
+    }
     if (u.uTime) u.uTime.value = o.time;
     if (u.uRealTime) u.uRealTime.value = o.realTime;
     u.uBand.value = o.band;

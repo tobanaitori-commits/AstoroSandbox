@@ -63,6 +63,12 @@ import {
   kerrPresetToConfig,
   type KerrObserverMode,
   type KerrPresetId,
+  DISK_DISPLAY_TEMP,
+  JET_BETA,
+  JET_EMISSION,
+  JET_LENGTH,
+  KERR_DISK_OUTER,
+  PRECESSION_RADIUS,
 } from './params';
 
 /**
@@ -81,15 +87,6 @@ import {
 
 /** 再生速度 [r_g/c（座標時）/ 実時間 s]（演出値。HUD に倍率を表示） */
 const SIM_SPEED: Record<KerrObserverMode, number> = { zamo: 4, prograde: 1.5 };
-export const KERR_DISK_OUTER = 17;
-const DISK_DISPLAY_TEMP = 10000;
-/** 歳差の代表半径 [r_g]：Ω_p = Ω_LT(r_p) = 2χ/r_p³（見える速さになるよう選んだ値） */
-export const PRECESSION_RADIUS = 4;
-/** ジェットの速さ β = v/c と描画する長さ [r_g] */
-export const JET_BETA = 0.9;
-const JET_LENGTH = 40;
-/** χ = 1 でのジェット放射係数（演出値） */
-const JET_EMISSION = 5;
 /** 撮影時の横帯の行数（カーは 1 画素が重いので Phase 1 より細かく分ける） */
 const OFFLINE_STRIP_ROWS = 120;
 

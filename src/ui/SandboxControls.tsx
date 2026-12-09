@@ -45,6 +45,29 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
             onChange={(v) => set({ spin: v })}
           />
           <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.spinNote')}</p>
+          {/* 降着円盤・ジェット（ADR 0021 §5）：カメラが近づいてレイトレーサーで描くときに見える */}
+          <div className="mt-1 flex flex-wrap gap-1">
+            <ToggleButton active={s.disk === 1} onClick={() => set({ disk: s.disk === 1 ? 0 : 1 })}>
+              {`${t('sandbox.params.disk')}: ${t(s.disk === 1 ? 'hud.on' : 'hud.off')}`}
+            </ToggleButton>
+            {s.spin > 0 && (
+              <ToggleButton active={s.jet === 1} onClick={() => set({ jet: s.jet === 1 ? 0 : 1 })}>
+                {`${t('sandbox.params.jet')}: ${t(s.jet === 1 ? 'hud.on' : 'hud.off')}`}
+              </ToggleButton>
+            )}
+          </div>
+          {s.spin > 0 && s.disk === 1 && (
+            <ValueSlider
+              label={t('sandbox.params.diskTilt')}
+              range={BODY_RANGES.black_hole.diskTiltDeg}
+              value={s.diskTiltDeg}
+              step={1}
+              digits={0}
+              format={(v) => `${v}°`}
+              onChange={(v) => set({ diskTiltDeg: v })}
+            />
+          )}
+          <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.diskNote')}</p>
         </>
       );
     case 'star': {
@@ -93,6 +116,27 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
             format={(v) => t('sandbox.units.km', { v })}
             onChange={(v) => set({ radiusKm: v })}
           />
+          <ValueSlider
+            label={t('sandbox.params.spinHz')}
+            range={BODY_RANGES.neutron_star.spinHz}
+            value={s.spinHz}
+            step={0.5}
+            digits={1}
+            format={(v) => t('sandbox.units.hz', { v })}
+            onChange={(v) => set({ spinHz: v })}
+          />
+          {s.spinHz > 0 && (
+            <ValueSlider
+              label={t('sandbox.params.magneticTilt')}
+              range={BODY_RANGES.neutron_star.magneticTiltDeg}
+              value={s.magneticTiltDeg}
+              step={1}
+              digits={0}
+              format={(v) => `${v}°`}
+              onChange={(v) => set({ magneticTiltDeg: v })}
+            />
+          )}
+          <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.pulsarNote')}</p>
         </>
       );
     case 'white_dwarf':

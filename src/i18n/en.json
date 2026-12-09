@@ -1642,12 +1642,19 @@
     "params": {
       "mass": "Mass",
       "spin": "Spin χ",
-      "spinNote": "Spin is stored only (6B gravity and rendering treat the BH as non-rotating).",
+      "spinNote": "Spin is not included in the gravity (1PN). When the camera comes close, the BH is drawn as a spinning (Kerr) BH.",
       "initialMass": "Initial mass (MIST track)",
       "age": "Age",
       "ageNote": "Stars do not evolve in 6B (age is fixed). Whole-life evolution comes in 6F.",
       "radius": "Radius",
-      "probeNote": "A clock is a massless observer. It moves under gravity and keeps its own proper time."
+      "probeNote": "A clock is a massless observer. It moves under gravity and keeps its own proper time.",
+      "disk": "Accretion disk",
+      "jet": "Jet",
+      "diskTilt": "Disk tilt (from the spin axis)",
+      "diskNote": "The disk and jet appear when the camera is close and the BH is ray traced (same formulas as kerr-bh and bh-showcase; the turbulence pattern and display temperature are illustrative). Disk mass and gravity are not computed.",
+      "spinHz": "Spin frequency",
+      "magneticTilt": "Magnetic axis tilt (from the spin axis)",
+      "pulsarNote": "A spin above 0 draws pulsar beams (lighthouse model). The phase follows coordinate time, so at some time rates it looks frozen (slow time down manually to see it turn)."
     },
     "derived": {
       "mass": "Mass (now)",
@@ -1677,7 +1684,8 @@
       "rearth": "{v} R⊕",
       "lsun": "{v} L☉",
       "kms": "{v} km/s",
-      "myr": "{v} Myr"
+      "myr": "{v} Myr",
+      "hz": "{v} Hz"
     },
     "pick": {
       "edgeOn": "Looking at the placement plane edge-on (no point to place)",

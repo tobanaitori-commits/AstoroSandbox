@@ -145,3 +145,15 @@ export function kerrPresetToConfig(p: KerrPreset): PresetConfig {
   for (const [k, v] of Object.entries(optional)) if (v !== undefined) c[k] = v;
   return c;
 }
+
+/** 降着円盤の外縁 [r_g]（内縁は ISCO）。sandbox のカーの BH の円盤も同じ値（ADR 0021 §5） */
+export const KERR_DISK_OUTER = 17;
+/** 表示用の円盤最高温度 [K]（演出値 [ILLUSTRATIVE]） */
+export const DISK_DISPLAY_TEMP = 10000;
+/** 歳差の代表半径 [r_g]：Ω_p = Ω_LT(r_p) = 2χ/r_p³（見える速さになるよう選んだ値） */
+export const PRECESSION_RADIUS = 4;
+/** ジェットの速さ β = v/c と描画する長さ [r_g] */
+export const JET_BETA = 0.9;
+export const JET_LENGTH = 40;
+/** χ = 1 でのジェット放射係数（演出値） */
+export const JET_EMISSION = 5;

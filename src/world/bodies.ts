@@ -18,9 +18,14 @@ interface SpecBase {
 }
 
 export type BodySpec =
-  | (SpecBase & { class: 'black_hole'; mass: number; spin: number })
+  /**
+   * BH：disk・jet は 0／1（降着円盤・ジェットを描くか、ADR 0021 §5）。diskTiltDeg は円盤の法線とスピン軸のなす角 [deg]
+   * （スピンがあるときだけ意味を持ち、レンズ・ティリング歳差で回る。kerr-bh と同じ）
+   */
+  | (SpecBase & { class: 'black_hole'; mass: number; spin: number; disk: number; diskTiltDeg: number; jet: number })
   | (SpecBase & { class: 'star'; initialMass: number; ageYr: number })
-  | (SpecBase & { class: 'neutron_star'; mass: number; radiusKm: number })
+  /** 中性子星：spinHz は自転の周波数（0 で自転なし・ビームなし）、magneticTiltDeg は磁軸と自転軸のなす角（灯台モデル） */
+  | (SpecBase & { class: 'neutron_star'; mass: number; radiusKm: number; spinHz: number; magneticTiltDeg: number })
   | (SpecBase & { class: 'white_dwarf'; mass: number })
   | (SpecBase & { class: 'planet'; mass: number; radius: number })
   | (SpecBase & { class: 'probe' });
@@ -62,11 +67,16 @@ export const BODY_RANGES = {
   black_hole: {
     mass: { min: 3, max: 1e10, default: 10 },
     spin: { min: 0, max: 0.998, default: 0 },
+    // kerr-bh と同じ範囲
+    diskTiltDeg: { min: 0, max: 25, default: 0 },
   },
   neutron_star: {
     // 上限は状態方程式による（約 2.2〜2.5 M☉、不確か）[APPROXIMATION]
     mass: { min: 1.0, max: 2.2, default: 1.4 },
     radiusKm: { min: 10, max: 14, default: 12 },
+    // 0 は自転なし。最速の既知のパルサーは PSR J1748−2446ad の 716 Hz（Hessels et al. 2006, Science 311, 1901）
+    spinHz: { min: 0, max: 716, default: 0 },
+    magneticTiltDeg: { min: 0, max: 90, default: 80 },
   },
   white_dwarf: {
     mass: { min: 0.2, max: 1.38, default: 0.6 },
@@ -80,6 +90,8 @@ export const BODY_RANGES = {
 
 export const MAX_BODIES = 32;
 
+/** 0／1 の印（0.5 以上を 1、それ以外・NaN を 0） */
+const flag = (v: number) => (v >= 0.5 ? 1 : 0);
 const clamp = (v: number, r: NumberRange) => (Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : r.default);
 
 function nearestTrackMass(m: number): number {
@@ -94,13 +106,26 @@ function nearestTrackMass(m: number): number {
 export function clampSpec(s: BodySpec): BodySpec {
   switch (s.class) {
     case 'black_hole':
-      return { ...s, mass: clamp(s.mass, BODY_RANGES.black_hole.mass), spin: clamp(s.spin, BODY_RANGES.black_hole.spin) };
+      return {
+        ...s,
+        mass: clamp(s.mass, BODY_RANGES.black_hole.mass),
+        spin: clamp(s.spin, BODY_RANGES.black_hole.spin),
+        disk: flag(s.disk),
+        diskTiltDeg: clamp(s.diskTiltDeg, BODY_RANGES.black_hole.diskTiltDeg),
+        jet: flag(s.jet),
+      };
     case 'star': {
       const initialMass = nearestTrackMass(s.initialMass);
       return { ...s, initialMass, ageYr: clamp(s.ageYr, starAgeRange(initialMass)) };
     }
     case 'neutron_star':
-      return { ...s, mass: clamp(s.mass, BODY_RANGES.neutron_star.mass), radiusKm: clamp(s.radiusKm, BODY_RANGES.neutron_star.radiusKm) };
+      return {
+        ...s,
+        mass: clamp(s.mass, BODY_RANGES.neutron_star.mass),
+        radiusKm: clamp(s.radiusKm, BODY_RANGES.neutron_star.radiusKm),
+        spinHz: clamp(s.spinHz, BODY_RANGES.neutron_star.spinHz),
+        magneticTiltDeg: clamp(s.magneticTiltDeg, BODY_RANGES.neutron_star.magneticTiltDeg),
+      };
     case 'white_dwarf':
       return { ...s, mass: clamp(s.mass, BODY_RANGES.white_dwarf.mass) };
     case 'planet':
@@ -114,11 +139,17 @@ export function clampSpec(s: BodySpec): BodySpec {
 export function defaultSpec(cls: BodyClass): NewBodySpec {
   switch (cls) {
     case 'black_hole':
-      return { class: cls, mass: BODY_RANGES.black_hole.mass.default, spin: 0 };
+      return { class: cls, mass: BODY_RANGES.black_hole.mass.default, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 };
     case 'star':
       return { class: cls, initialMass: 1, ageYr: starAgeRange(1).default };
     case 'neutron_star':
-      return { class: cls, mass: BODY_RANGES.neutron_star.mass.default, radiusKm: BODY_RANGES.neutron_star.radiusKm.default };
+      return {
+        class: cls,
+        mass: BODY_RANGES.neutron_star.mass.default,
+        radiusKm: BODY_RANGES.neutron_star.radiusKm.default,
+        spinHz: BODY_RANGES.neutron_star.spinHz.default,
+        magneticTiltDeg: BODY_RANGES.neutron_star.magneticTiltDeg.default,
+      };
     case 'white_dwarf':
       return { class: cls, mass: BODY_RANGES.white_dwarf.mass.default };
     case 'planet':

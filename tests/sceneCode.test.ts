@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodePermalink, encodePermalink, permalinkFromState, permalinkToPresetConfig } from '../src/core/permalink';
 import { SCENE_CODE_MAX_LENGTH, decodeSceneCode, encodeSceneCode } from '../src/world/sceneCode';
-import type { SceneDoc } from '../src/world/scene';
+import { parseScene, type SceneDoc } from '../src/world/scene';
 
 const doc: SceneDoc = {
   format: 'astrosandbox-scene',
@@ -17,8 +17,8 @@ const doc: SceneDoc = {
       position: [215.032, 0, 0],
       velocity: [0, 0, -0.0693],
     },
-    { spec: { class: 'black_hole', id: 4, name: '', mass: 21.2, spin: 0.95 }, position: [-1e4, 3.5, 2], velocity: [0.01, 0, 0] },
-    { spec: { class: 'neutron_star', id: 5, name: '', mass: 1.44, radiusKm: 12 }, position: [1, 2, 3], velocity: [4, 5, 6] },
+    { spec: { class: 'black_hole', id: 4, name: '', mass: 21.2, spin: 0.95, disk: 0, diskTiltDeg: 0, jet: 0 }, position: [-1e4, 3.5, 2], velocity: [0.01, 0, 0] },
+    { spec: { class: 'neutron_star', id: 5, name: '', mass: 1.44, radiusKm: 12, spinHz: 0, magneticTiltDeg: 80 }, position: [1, 2, 3], velocity: [4, 5, 6] },
     { spec: { class: 'white_dwarf', id: 7, name: '', mass: 0.6 }, position: [7, 8, 9], velocity: [0, 0, 0] },
     { spec: { class: 'probe', id: 9, name: '時計 A' }, position: [64.5, 0, 0], velocity: [0, 0, 0.1245] },
   ],
@@ -59,7 +59,7 @@ describe('シーンの符号', () => {
   });
 
   it('範囲外のパラメータは収める（parseScene と同じ）', () => {
-    const d: SceneDoc = { ...doc, bodies: [{ ...doc.bodies[3], spec: { class: 'neutron_star', id: 5, name: '', mass: 9, radiusKm: 12 } }] };
+    const d: SceneDoc = { ...doc, bodies: [{ ...doc.bodies[3], spec: { class: 'neutron_star', id: 5, name: '', mass: 9, radiusKm: 12, spinHz: 0, magneticTiltDeg: 80 } }] };
     const back = decodeSceneCode(encodeSceneCode(d))!;
     expect(back.bodies[0].spec).toMatchObject({ mass: 2.2 });
   });
@@ -99,5 +99,41 @@ describe('sandbox のパーマリンク（scene・plane・ex）', () => {
     });
     const code = encodeSceneCode(doc);
     expect(permalinkFromState('sandbox', { preset: '', sceneCode: code })).toEqual({ exp: 'sandbox', scene: code });
+  });
+});
+
+describe('6C（ADR 0021 §5）：BH の円盤・ジェット、中性子星の自転', () => {
+  const doc6c = (): SceneDoc => ({
+    format: 'astrosandbox-scene',
+    version: 1,
+    bodies: [
+      { spec: { class: 'black_hole', id: 1, name: '', mass: 1e8, spin: 0.95, disk: 1, diskTiltDeg: 15, jet: 1 }, position: [0, 0, 0], velocity: [0, 0, 0] },
+      { spec: { class: 'neutron_star', id: 2, name: '', mass: 1.4, radiusKm: 12, spinHz: 30, magneticTiltDeg: 80 }, position: [1, 0, 0], velocity: [0, 0, 0] },
+    ],
+    gravity: { onePN: true },
+  });
+
+  it('符号（v2）で往復しても円盤・傾き・ジェット・自転・磁軸が変わらない', () => {
+    const back = decodeSceneCode(encodeSceneCode(doc6c()))!;
+    expect(back.bodies[0].spec).toMatchObject({ disk: 1, diskTiltDeg: 15, jet: 1 });
+    expect(back.bodies[1].spec).toMatchObject({ spinHz: 30, magneticTiltDeg: 80 });
+  });
+
+  it('v1 の符号（6B までのパーマリンク）も読める：足した値は既定（円盤なし・自転なし）', () => {
+    const v1 = { v: 1, p: 1, b: [[1, 'bh', '', 10, 0.5, 0, 0, 0, 0, 0, 0], [2, 'ns', '', 1.4, 12, 1, 0, 0, 0, 0, 0]] };
+    const code = btoa(JSON.stringify(v1)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const back = decodeSceneCode(code)!;
+    expect(back.bodies[0].spec).toMatchObject({ class: 'black_hole', mass: 10, spin: 0.5, disk: 0, diskTiltDeg: 0, jet: 0 });
+    expect(back.bodies[1].spec).toMatchObject({ class: 'neutron_star', spinHz: 0, magneticTiltDeg: 80 });
+  });
+
+  it('JSON では true／false も受け付け、範囲の外は収める', () => {
+    const doc = parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'black_hole', mass: 10, spin: 0.5, disk: true, diskTiltDeg: 80, jet: false, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+    });
+    expect(doc.bodies[0].spec).toMatchObject({ disk: 1, diskTiltDeg: 25, jet: 0 });
   });
 });

@@ -201,3 +201,8 @@ export function presetToConfig(p: BhPreset): PresetConfig {
   if (p.params.startRadius !== undefined) c.startRadius = p.params.startRadius;
   return c;
 }
+
+/** 降着円盤の外縁 [R_s]（内縁は ISCO r = 3）。sandbox の BH の円盤も同じ値（ADR 0021 §5） */
+export const DISK_OUTER = 8.5;
+/** 表示用の円盤最高温度 [K]（演出値 [ILLUSTRATIVE]。物理温度は帯域モードで使用） */
+export const DISK_DISPLAY_TEMP = 9000;
