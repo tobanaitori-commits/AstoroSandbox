@@ -118,6 +118,9 @@ function viewLabelKey(view: CameraKeyframe['view'], experimentId: string | null)
   if (view === 'earth_comet' || view === 'surface_comet' || view === 'sl9' || view === 'chelyabinsk') {
     return `cometShowcase.views.${view}`;
   }
+  if (view === 'binary_bh' || view === 'precession' || view === 'tde' || view === 'three_body') {
+    return `nbodyLab.views.${view}`;
+  }
   if (view === 'zamo' || view === 'prograde') return `kerrBh.observers.${view}`;
   if (view === 'neutron_star' || view === 'white_dwarf' || view === 'brown_dwarf' || view === 'gas_giant') {
     return `compactObjects.bodies.${view}`;

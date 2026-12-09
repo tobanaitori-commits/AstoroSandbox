@@ -6,6 +6,7 @@ import type { ExperimentModule, PresetConfig } from './core/types';
 import { DEFAULT_COMET_PRESET_ID, cometPresetById, cometPresetToConfig } from './experiments/comet-showcase/params';
 import { DEFAULT_COMPACT_PRESET_ID, compactPresetById, compactPresetToConfig } from './experiments/compact-objects/params';
 import { DEFAULT_KERR_PRESET_ID, kerrPresetById, kerrPresetToConfig } from './experiments/kerr-bh/params';
+import { DEFAULT_NBODY_PRESET_ID, nbodyPresetById, nbodyPresetToConfig } from './experiments/nbody-lab/params';
 import { DEFAULT_SUN_PRESET_ID, sunPresetById, sunPresetToConfig } from './experiments/sun-showcase/params';
 import { I18nProvider, useI18n } from './i18n';
 import { Hud, type ExperimentId } from './ui/Hud';
@@ -34,6 +35,10 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
   'comet-showcase': {
     factory: () => import('./experiments/comet-showcase').then((m) => m.default()),
     preset: cometPresetToConfig(cometPresetById(DEFAULT_COMET_PRESET_ID)!),
+  },
+  'nbody-lab': {
+    factory: () => import('./experiments/nbody-lab').then((m) => m.default()),
+    preset: nbodyPresetToConfig(nbodyPresetById(DEFAULT_NBODY_PRESET_ID)!),
   },
   'phase0-spike': {
     factory: () => import('./experiments/phase0-spike').then((m) => m.default()),

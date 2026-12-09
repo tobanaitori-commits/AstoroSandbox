@@ -331,6 +331,79 @@
       "skipped": "Skips / passes through upper layer"
     }
   },
+  "nbodyLab": {
+    "presets": {
+      "binaryBhGwChirp": "Merging black-hole binary and gravitational-wave chirp",
+      "mercury1pnPrecession": "Mercury-like perihelion precession (1PN)",
+      "tdeSwiftJ1644": "Tidal disruption (inspired by Swift J1644+57)",
+      "threeBodyChoreography": "Three-body figure-eight"
+    },
+    "presetDesc": {
+      "binaryBhGwChirp": "Two black holes spiral together while emitting gravitational waves, then merge (2.5PN). Sound is off by default.",
+      "mercury1pnPrecession": "The relativistic correction (1PN) slowly rotates the ellipse into a rosette. The speed of light is lowered to make the effect visible.",
+      "tdeSwiftJ1644": "A Sun-like star is torn apart by a 10⁶ M☉ black hole. Raise the mass and the star is swallowed whole before it can break up.",
+      "threeBodyChoreography": "A periodic solution in which three equal masses chase each other along one figure-eight. Switch integrators to compare their errors."
+    },
+    "views": {
+      "binary_bh": "Binary BH",
+      "precession": "Precession",
+      "tde": "Tidal disruption",
+      "three_body": "Three bodies"
+    },
+    "viewDesc": {
+      "binary_bh": "Background stars are bent by both black holes at once. The rippling grid is a schematic of the gravitational waves. Drag to orbit, wheel to change the distance.",
+      "precession": "The orbit rotates into a rosette. The faint ellipse is the closed Newtonian orbit.",
+      "tde": "The star breaks up at the tidal radius; half of the debris returns and accretes, the rest escapes. Times and sizes are adjusted for display.",
+      "three_body": "The Newtonian three-body problem. Energy and angular-momentum errors are shown in the telemetry."
+    },
+    "observers": {
+      "binary_bh": "Looking at the binary's centre of mass from outside",
+      "precession": "Looking down obliquely on the orbital plane",
+      "tde": "Outside the black hole",
+      "three_body": "Looking down on the orbital plane"
+    },
+    "integrators": {
+      "yoshida4": "Yoshida 4th order (fixed step)",
+      "dopri45": "Dormand–Prince 5(4) (adaptive)",
+      "analytic": "Analytic Kepler orbits"
+    },
+    "gwStatus": {
+      "inspiral": "Inspiral",
+      "ringdown": "Merged (ringdown)"
+    },
+    "tdeOutcome": {
+      "swallowed": "Swallowed whole before breaking up",
+      "plunge": "Disrupted, but the debris plunges straight in",
+      "disrupted": "Tidally disrupted (part of the debris returns and accretes)"
+    },
+    "systems": {
+      "figure8": "Figure-eight",
+      "pythagorean": "Pythagorean problem (masses 3, 4, 5)"
+    },
+    "scene": "Scene",
+    "playback": "Playback",
+    "replay": "Restart",
+    "integrator": "Integrator",
+    "integratorNote": "The fixed-step Yoshida method keeps the energy error from drifting over long runs; the adaptive method handles close encounters. Switching restarts the playback.",
+    "integratorLockedNote": "Locked to the adaptive method because the forces depend on velocity (1PN) or dissipate energy (2.5PN).",
+    "onePN": "1PN correction",
+    "onePNNote": "OFF removes the 1PN terms. The binary's gravitational-wave decay (2.5PN) remains.",
+    "cOverV": "Strong-field parameter c/v (smaller is more relativistic)",
+    "cOverVNote": "The speed of light relative to v = √(GM/a). Mercury's value is about 6300, too large for the shift to be visible.",
+    "massRatio": "Mass ratio q = m₂/m₁",
+    "sound": "Sound",
+    "chirpSound": "Chirp sound",
+    "volume": "Volume",
+    "soundNote": "Off by default. This maps the gravitational-wave frequency and amplitude to audible sound; it is not a real sound.",
+    "bhMass": "Black hole mass (logarithmic)",
+    "solarMassValue": "{value} M☉",
+    "bhMassNote": "r_t grows as M^(1/3) but the horizon grows as M. Above about 4×10⁸ M☉ (non-spinning) the star is swallowed without breaking up.",
+    "penetration": "Penetration β = r_t/r_p",
+    "penetrationNote": "Larger values take the star closer to the black hole.",
+    "jet": "Jet (artistic)",
+    "system": "Initial setup",
+    "systemNote": "The Pythagorean problem has repeated close encounters, where a fixed step picks up large errors."
+  },
   "capture": {
     "title":"Capture mode (MP4 export)",
     "expand": "Open",
@@ -426,7 +499,15 @@
       "chEnergy": "released = {value} kt TNT",
       "cometSunDistance": "r_sun = {value} AU",
       "cometBeta": "β_dust = {value}",
-      "cometTimeScale": "timescale ×{value}"
+      "cometTimeScale": "timescale ×{value}",
+      "gwFrequency": "f_GW = {value} Hz",
+      "gwSeparation": "separation = {value} GM/c²",
+      "precShift": "precession Δφ = {value}°/orbit",
+      "precMercury": "real Mercury = {value}″/century",
+      "tdeMass": "M_BH = {value} M☉",
+      "tdeRatio": "r_t / r_+ = {value}",
+      "tbEnergy": "|ΔE/E₀| = {value}",
+      "tbIntegrator": "integrator: {value}"
     }
   },
   "modes": {
@@ -581,7 +662,28 @@
     "chModel": "Exponential atmosphere (H = 7.6 km) with Chyba et al. (1993) pancake spreading approximation",
     "chAppearance": "Top-down winter terrain, clouds, shock glow ring, plasma wake and HDR airburst flash",
     "cometPlayback": "Two-stage TimeController automatic timescale switching (fast approach, real-time entry)",
-    "cometBands": "Relative brightness trends across observing bands"
+    "cometBands": "Relative brightness trends across observing bands",
+    "tdeObserved": "Observed tidal disruption (Swift J1644+57, 2011: a jetted TDE)",
+    "nbPostNewtonian": "Post-Newtonian dynamics (1PN: EIH equations; 2.5PN: gravitational-radiation reaction)",
+    "nbLensSuperposition": "Lensing by several black holes (weak-field deflection angles added together)",
+    "nbLensRim": "Photon-ring-like glow at the shadow edge (artistic)",
+    "nbInspiralModel": "PN approximation used until a cut-off at 5 GM/c²; remnant mass from an approximate fit",
+    "nbWaveMesh": "Gravitational-wave grid (wave speed and height are for display)",
+    "nbMergerFlash": "Merger flash and ringdown effect (a vacuum black-hole merger emits no light)",
+    "nbChirpSound": "Chirp sound (sonification of the gravitational wave)",
+    "nbBinaryPlayback": "Playback speed (time heavily rescaled)",
+    "nbPrecession": "1PN periapsis advance Δφ = 6πGM/(c² a (1 − e²)) per orbit",
+    "nbNewtonian": "Newtonian gravity",
+    "nbPrecessionModel": "1PN approximation for a nearly massless body orbiting a central mass",
+    "nbStrongFieldScale": "Strong-field parameter c/v made far smaller than reality (exaggeration)",
+    "nbBodyAppearance": "Size and glow of the bodies",
+    "tdeHills": "Tidal radius compared with the horizon (Hills condition)",
+    "tdeDebrisModel": "Debris as test particles with a uniform energy spread (frozen-in; no gas dynamics or self-gravity); fallback rate ∝ t^(−5/3)",
+    "tdeDiskModel": "Accretion brightness assumed proportional to the fallback rate",
+    "tdeAppearance": "Exaggerated debris spread, star and horizon sizes and time; colours and glow",
+    "tdeJet": "Relativistic jet (shape and brightness are artistic; launching is not computed)",
+    "nbIntegrators": "4th-order symplectic (Yoshida) and adaptive Runge–Kutta (Dormand–Prince) methods",
+    "nbThreeBodyScale": "The three bodies drawn as small black holes of exaggerated size"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -739,7 +841,38 @@
     "chEnergyReleasedKt": "Cumulative energy released [kt TNT]",
     "chEnergyTotalKt": "Initial kinetic energy [kt TNT]",
     "chPeakAltitudeKm": "Modelled peak burst altitude [km]",
-    "chObservedPeakKm": "Observed Chelyabinsk burst [km]"
+    "chObservedPeakKm": "Observed Chelyabinsk burst [km]",
+    "gwStatus": "Binary state",
+    "gwFrequencyHz": "Gravitational-wave frequency f_GW [Hz] (for 65 M☉ total)",
+    "gwSeparation": "Separation [GM/c²]",
+    "gwOrbits": "Orbits completed",
+    "gwStrain": "Relative wave amplitude",
+    "gwTimeS": "Elapsed time [s] (for 65 M☉ total)",
+    "gwRemnantMass": "Remnant mass (fraction of initial total)",
+    "nbIntegratorName": "Integrator in use",
+    "precPredictedDeg": "Predicted periapsis advance Δφ [°/orbit]",
+    "precMeasuredDeg": "Measured periapsis advance Δφ [°/orbit]",
+    "precOrbits": "Orbits completed",
+    "precEccentricity": "Eccentricity e",
+    "precMercuryRad": "Real Mercury Δφ [rad/orbit]",
+    "precMercuryArcsec": "Real Mercury relativistic advance [″/century]",
+    "precMercuryCOverV": "Real Mercury c/v",
+    "tdeOutcome": "Hills verdict",
+    "tdeBhMassSolar": "BH mass [M☉]",
+    "tdeHillsMassSolar": "Hills mass (r_t = r_+) [M☉]",
+    "tdeTidalRadiusKm": "Tidal radius r_t [km]",
+    "tdeHorizonRadiusKm": "Horizon radius r_+ [km]",
+    "tdeRtOverRplus": "r_t / r_+",
+    "tdePeriapsisKm": "Periapsis r_p [km]",
+    "tdeFallbackDays": "First debris returns after t_fb [days]",
+    "tdeElapsedDays": "Time since periapsis [days]",
+    "tdeFallbackRate": "Fallback rate [M☉/yr]",
+    "tbIntegrator": "Integrator in use",
+    "tbEnergyError": "Energy error |ΔE/E₀|",
+    "tbAngularError": "Relative angular-momentum error",
+    "tbStep": "Latest time step",
+    "tbMinSeparation": "Closest separation so far",
+    "tbTime": "Simulation time"
   },
   "experiments": {
     "phase0Spike": {
@@ -766,7 +899,12 @@
       "title": "Phase 3: Earth, comet tails, SL9 & Chelyabinsk (3A)",
       "units": "Comet: AU/day / SL9: R_J/s (stress Pa) / Entry: SI (km, MPa, kt TNT)"
     },
+    "nbodyLab": {
+      "title": "Phase 3: N-body, post-Newtonian & TDE (3B)",
+      "units": "Binary: G = c = M = 1 / Precession: G = M = a = 1 / Three-body: G = 1 / TDE: display r_t = 1 (physics in SI)"
+    },
     "selector": {
+      "nbodyLab": "Phase 3: N-body, post-Newtonian & TDE (3B)",
       "cometShowcase": "Phase 3: Earth, comet & impacts (3A)",
       "compactObjects": "Phase 2: Compact objects & gas giant",
       "sunShowcase": "Phase 2: The Sun (a star)",

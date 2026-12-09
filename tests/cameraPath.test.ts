@@ -231,6 +231,15 @@ describe('evaluateCameraPath: view modes', () => {
     expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
   });
 
+  it('nbody-lab views: accepted, and never blended with each other', () => {
+    for (const v of ['binary_bh', 'precession', 'tde', 'three_body'] as const) expect(CAMERA_VIEWS).toContain(v);
+    const frames = [kf(0, { view: 'binary_bh', distance: 55 }), kf(2, { view: 'tde', distance: 16 })];
+    const mid = evaluateCameraPath(frames, 1)!;
+    expect(mid.view).toBe('binary_bh');
+    expect(mid.distance).toBeCloseTo(55, 12);
+    expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
+  });
+
   it('JSON round-trips every view mode', () => {
     const frames: CameraKeyframe[] = CAMERA_VIEWS.map((view, i) => ({
       timeSec: i * 1.5,

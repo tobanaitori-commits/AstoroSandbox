@@ -3,8 +3,11 @@
  *
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
- * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'phase0-spike'）。
- *           不正・欠落は 'bh-showcase'。
+ * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'nbody-lab' |
+ *           'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - nbody-lab：preset / view（binary_bh | precession | tde | three_body）/ integ（yoshida4 | dopri45）/
+ *           sys（figure8 | pythagorean）/ cv（c/v）/ q（質量比）/ mbh（BH 質量 [M☉]）/ pen（貫通度 β）/ pn / jet / band / tm。
+ *           チャープ音の ON/OFF は共有しない（開いた直後は常に OFF）。
  * - comet-showcase：preset / view（earth_comet | surface_comet | sl9 | chelyabinsk）/ beta / rau（太陽距離 [AU]）/
  *           sl9s（SL9 の引張強度 [Pa]）/ angle（突入角 [deg]）/ mpa（突入体の強度 [MPa]）/ roche / auto / band / tm。
  * - compact-objects：preset / view（neutron_star | white_dwarf | brown_dwarf | gas_giant）/ ms（質量 [M☉]）/ rkm（半径 [km]）/
@@ -88,23 +91,55 @@ import {
   type CometPresetId,
   type CometViewId,
 } from '../experiments/comet-showcase/params';
+import {
+  BH_MASS_RANGE,
+  C_OVER_V_RANGE,
+  DEFAULT_NBODY_PRESET_ID,
+  MASS_RATIO_RANGE,
+  NBODY_PRESET_IDS,
+  NBODY_SYSTEMS,
+  NBODY_VIEWS,
+  PENETRATION_RANGE,
+  nbodyPresetById,
+  nbodyPresetToConfig,
+  type NbodyPresetId,
+  type NbodySystemId,
+  type NbodyViewId,
+} from '../experiments/nbody-lab/params';
 import { clampSpin } from '../physics/kerr';
+import { INTEGRATOR_KINDS, type IntegratorKind } from '../physics/nbodyIntegrators';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
 import type { ToneMappingMode } from '../render/post/postMath';
 
-export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'phase0-spike';
+export type PermalinkExperiment =
+  | 'bh-showcase'
+  | 'kerr-bh'
+  | 'sun-showcase'
+  | 'compact-objects'
+  | 'comet-showcase'
+  | 'nbody-lab'
+  | 'phase0-spike';
 export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'bh-showcase',
   'kerr-bh',
   'sun-showcase',
   'compact-objects',
   'comet-showcase',
+  'nbody-lab',
   'phase0-spike',
 ];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId;
+  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId;
+  /** nbody-lab（jet は kerr-bh と共用） */
+  integrator?: IntegratorKind;
+  system?: NbodySystemId;
+  onePN?: boolean;
+  cOverV?: number;
+  massRatio?: number;
+  bhMassSolar?: number;
+  penetration?: number;
   /** comet-showcase */
   betaDust?: number;
   sunDistanceAu?: number;
@@ -131,7 +166,7 @@ export interface PermalinkState {
   /** kerr-bh の順行軌道半径 [r_g] */
   r?: number;
   jet?: boolean;
-  view?: ViewMode | SunViewMode | CompactBodyId | CometViewId;
+  view?: ViewMode | SunViewMode | CompactBodyId | CometViewId | NbodyViewId;
   mass?: MassPreset;
   band?: ObservationBand;
   tm?: ToneMappingMode;
@@ -394,6 +429,72 @@ function cometConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── nbody-lab ─────────────────────────────
+
+const NBODY_NUMBERS: readonly {
+  field: 'cOverV' | 'massRatio' | 'bhMassSolar' | 'penetration';
+  query: string;
+  range: NumberRange;
+}[] = [
+  { field: 'cOverV', query: 'cv', range: C_OVER_V_RANGE },
+  { field: 'massRatio', query: 'q', range: MASS_RATIO_RANGE },
+  { field: 'bhMassSolar', query: 'mbh', range: BH_MASS_RANGE },
+  { field: 'penetration', query: 'pen', range: PENETRATION_RANGE },
+];
+
+/** 値の集まり（クエリ or telemetry().state）から nbody-lab の状態を検証して取り出す */
+function nbodyState(get: (key: string) => unknown, fromQuery: boolean): PermalinkState {
+  const out: PermalinkState = { exp: 'nbody-lab' };
+  const preset = oneOf(NBODY_PRESET_IDS, get('preset'));
+  const view = oneOf(NBODY_VIEWS, get('view'));
+  const integrator = oneOf(INTEGRATOR_KINDS, get(fromQuery ? 'integ' : 'integrator'));
+  const system = oneOf(NBODY_SYSTEMS, get(fromQuery ? 'sys' : 'system'));
+  const band = oneOf(BANDS, get('band'));
+  const tm = oneOf(TONE_MAPS, get(fromQuery ? 'tm' : 'toneMapping'));
+  if (preset) out.preset = preset;
+  if (view) out.view = view;
+  if (integrator) out.integrator = integrator;
+  if (system) out.system = system;
+  for (const { field, query, range } of NBODY_NUMBERS) {
+    const raw = get(fromQuery ? query : field);
+    if (raw === null || raw === undefined || String(raw).trim() === '') continue;
+    const n = Number(raw);
+    if (Number.isFinite(n)) out[field] = roundRadius(clampTo(range, n));
+  }
+  const bool = (v: unknown) => (typeof v === 'boolean' ? v : typeof v === 'string' ? parseBool(v) : undefined);
+  const onePN = bool(get(fromQuery ? 'pn' : 'onePN'));
+  const jet = bool(get('jet'));
+  if (onePN !== undefined) out.onePN = onePN;
+  if (jet !== undefined) out.jet = jet;
+  if (band) out.band = band;
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function nbodyConfig(s: PermalinkState): PresetConfig {
+  const base = nbodyPresetById(s.preset ?? DEFAULT_NBODY_PRESET_ID) ?? nbodyPresetById(DEFAULT_NBODY_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...nbodyPresetToConfig(base) };
+  const view = oneOf(NBODY_VIEWS, s.view);
+  if (view && view !== base.params.view) c.view = view;
+  if (s.system) c.system = s.system;
+  // プリセットのカメラは元のシーン（と 3 体の配置）専用
+  if (c.view !== base.params.view || c.system !== base.params.system) {
+    delete c.cameraDistance;
+    delete c.elevationDeg;
+    delete c.yawDeg;
+  }
+  for (const { field } of NBODY_NUMBERS) {
+    const v = s[field];
+    if (v !== undefined) c[field] = v;
+  }
+  if (s.integrator) c.integrator = s.integrator;
+  if (s.onePN !== undefined) c.onePN = s.onePN;
+  if (s.jet !== undefined) c.jet = s.jet;
+  if (s.band) c.band = s.band;
+  if (s.tm) c.toneMapping = s.tm;
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -449,6 +550,19 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.autoTimeScale !== undefined) parts.push(['auto', s.autoTimeScale ? '1' : '0']);
     if (s.band) parts.push(['band', s.band]);
     if (s.tm) parts.push(['tm', s.tm]);
+  } else if (s.exp === 'nbody-lab') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.view) parts.push(['view', s.view]);
+    if (s.integrator) parts.push(['integ', s.integrator]);
+    if (s.system) parts.push(['sys', s.system]);
+    for (const { field, query } of NBODY_NUMBERS) {
+      const v = s[field];
+      if (v !== undefined && Number.isFinite(v)) parts.push([query, String(roundRadius(v))]);
+    }
+    if (s.onePN !== undefined) parts.push(['pn', s.onePN ? '1' : '0']);
+    if (s.jet !== undefined) parts.push(['jet', s.jet ? '1' : '0']);
+    if (s.band) parts.push(['band', s.band]);
+    if (s.tm) parts.push(['tm', s.tm]);
   }
   return `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
@@ -472,6 +586,7 @@ export function decodePermalink(search: string): PermalinkState {
   if (exp === 'sun-showcase') return decodeSun(params);
   if (exp === 'compact-objects') return compactState((k) => params.get(k), true);
   if (exp === 'comet-showcase') return cometState((k) => params.get(k), true);
+  if (exp === 'nbody-lab') return nbodyState((k) => params.get(k), true);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -509,6 +624,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
   if (s.exp === 'sun-showcase') return sunConfig(s);
   if (s.exp === 'compact-objects') return compactConfig(s);
   if (s.exp === 'comet-showcase') return cometConfig(s);
+  if (s.exp === 'nbody-lab') return nbodyConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -535,6 +651,7 @@ export function permalinkFromState(exp: PermalinkExperiment, state: Record<strin
   if (exp === 'sun-showcase') return sunFromState(state);
   if (exp === 'compact-objects') return compactState((k) => state[k], false);
   if (exp === 'comet-showcase') return cometState((k) => state[k], false);
+  if (exp === 'nbody-lab') return nbodyState((k) => state[k], false);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

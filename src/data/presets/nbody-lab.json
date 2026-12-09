@@ -1,0 +1,90 @@
+{
+  "experiment": "nbody-lab",
+  "defaultPreset": "binary-bh-gw-chirp",
+  "presets": [
+    {
+      "id": "binary-bh-gw-chirp",
+      "titleKey": "nbodyLab.presets.binaryBhGwChirp",
+      "descKey": "nbodyLab.presetDesc.binaryBhGwChirp",
+      "params": {
+        "view": "binary_bh",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "integrator": "dopri45",
+        "onePN": true,
+        "cOverV": 9,
+        "massRatio": 0.82,
+        "bhMassSolar": 1000000,
+        "penetration": 1.5,
+        "jet": true,
+        "system": "figure8",
+        "cameraDistance": 55,
+        "elevationDeg": 34,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "mercury-1pn-precession",
+      "titleKey": "nbodyLab.presets.mercury1pnPrecession",
+      "descKey": "nbodyLab.presetDesc.mercury1pnPrecession",
+      "params": {
+        "view": "precession",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "integrator": "dopri45",
+        "onePN": true,
+        "cOverV": 9,
+        "massRatio": 1,
+        "bhMassSolar": 1000000,
+        "penetration": 1.5,
+        "jet": true,
+        "system": "figure8",
+        "cameraDistance": 4.8,
+        "elevationDeg": 66,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "tde-swift-j1644",
+      "titleKey": "nbodyLab.presets.tdeSwiftJ1644",
+      "descKey": "nbodyLab.presetDesc.tdeSwiftJ1644",
+      "params": {
+        "view": "tde",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "integrator": "dopri45",
+        "onePN": true,
+        "cOverV": 9,
+        "massRatio": 1,
+        "bhMassSolar": 1000000,
+        "penetration": 1.5,
+        "jet": true,
+        "system": "figure8",
+        "cameraDistance": 16,
+        "elevationDeg": 52,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "three-body-choreography",
+      "titleKey": "nbodyLab.presets.threeBodyChoreography",
+      "descKey": "nbodyLab.presetDesc.threeBodyChoreography",
+      "params": {
+        "view": "three_body",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "integrator": "yoshida4",
+        "onePN": true,
+        "cOverV": 9,
+        "massRatio": 1,
+        "bhMassSolar": 1000000,
+        "penetration": 1.5,
+        "jet": true,
+        "system": "figure8",
+        "cameraDistance": 4.8,
+        "elevationDeg": 72,
+        "yawDeg": 0
+      }
+    }
+  ]
+}

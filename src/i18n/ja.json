@@ -331,6 +331,79 @@
       "skipped": "大気上層を通過・スキップ"
     }
   },
+  "nbodyLab": {
+    "presets": {
+      "binaryBhGwChirp": "連星ブラックホールの合体と重力波チャープ",
+      "mercury1pnPrecession": "水星型の近日点移動（1PN）",
+      "tdeSwiftJ1644": "潮汐破壊（Swift J1644+57 を参考）",
+      "threeBodyChoreography": "3 体の 8 の字解"
+    },
+    "presetDesc": {
+      "binaryBhGwChirp": "2 個のブラックホールが重力波を出しながら近づき、合体します（2.5PN）。音は初期状態で OFF です。",
+      "mercury1pnPrecession": "一般相対論の補正（1PN）で楕円軌道の向きが少しずつ回り、ロゼット模様になります。効果を見やすくするため、光速を小さくしています。",
+      "tdeSwiftJ1644": "太陽型の星が 10⁶ M☉ のブラックホールに引き裂かれます。質量を上げると、壊れる前に丸ごと呑み込まれます。",
+      "threeBodyChoreography": "等しい質量の 3 体が 1 本の 8 の字を追いかけ合う周期解です。積分器を切り替えて誤差を比べられます。"
+    },
+    "views": {
+      "binary_bh": "連星 BH",
+      "precession": "近点移動",
+      "tde": "潮汐破壊",
+      "three_body": "3 体問題"
+    },
+    "viewDesc": {
+      "binary_bh": "背景の星は 2 個のブラックホールで同時に曲げられます。格子の波は重力波を模式的に表したものです。ドラッグで周回、ホイールで距離を変えます。",
+      "precession": "軌跡がロゼット状に回っていきます。薄い楕円はニュートン力学の閉じた軌道です。",
+      "tde": "星は潮汐半径で壊れ、破片の半分は戻ってきて降着し、残りは飛び去ります。時間と大きさは表示用に調整しています。",
+      "three_body": "ニュートン重力の 3 体問題です。エネルギーと角運動量の誤差は右のテレメトリに出ます。"
+    },
+    "observers": {
+      "binary_bh": "連星の重心を外から見る",
+      "precession": "軌道面を斜め上から見る",
+      "tde": "ブラックホールの外から見る",
+      "three_body": "軌道面を上から見る"
+    },
+    "integrators": {
+      "yoshida4": "4 次吉田（固定刻み）",
+      "dopri45": "Dormand–Prince 5(4)（適応刻み）",
+      "analytic": "ケプラー軌道の解析解"
+    },
+    "gwStatus": {
+      "inspiral": "インスパイラル（接近中）",
+      "ringdown": "合体後（リングダウン）"
+    },
+    "tdeOutcome": {
+      "swallowed": "壊れる前に丸ごと呑み込まれる",
+      "plunge": "壊れるが、破片はそのまま落ち込む",
+      "disrupted": "潮汐破壊（破片の一部が戻って降着）"
+    },
+    "systems": {
+      "figure8": "8 の字解",
+      "pythagorean": "ピタゴラス問題（質量 3・4・5）"
+    },
+    "scene": "シーン",
+    "playback": "再生",
+    "replay": "最初から",
+    "integrator": "積分器",
+    "integratorNote": "固定刻みの吉田法は長時間でもエネルギー誤差が増え続けにくく、適応刻みは近接遭遇に強い方法です。切り替えると最初から再生します。",
+    "integratorLockedNote": "速度に依存する力（1PN）や散逸する力（2.5PN）があるため、適応刻みに固定しています。",
+    "onePN": "1PN 補正",
+    "onePNNote": "OFF にすると 1PN 項を外します。連星の重力波による減衰（2.5PN）は残ります。",
+    "cOverV": "強場パラメータ c/v（小さいほど相対論的）",
+    "cOverVNote": "v = √(GM/a) に対する光速の比です。水星は約 6300 で、そのままでは移動が見えません。",
+    "massRatio": "質量比 q = m₂/m₁",
+    "sound": "音",
+    "chirpSound": "チャープ音",
+    "volume": "音量",
+    "soundNote": "初期状態は OFF です。重力波の周波数と振幅を聞こえる音に置き換えたもので、実際の音ではありません。",
+    "bhMass": "BH の質量（対数）",
+    "solarMassValue": "{value} M☉",
+    "bhMassNote": "r_t は M^(1/3)、地平面は M に比例して大きくなります。約 4×10⁸ M☉（自転なし）を超えると、星は壊れずに呑み込まれます。",
+    "penetration": "貫通度 β = r_t/r_p",
+    "penetrationNote": "大きいほど星はブラックホールの近くを通ります。",
+    "jet": "ジェット（演出）",
+    "system": "初期配置",
+    "systemNote": "ピタゴラス問題では何度も近接遭遇が起きます。固定刻みでは、その瞬間に誤差が大きくなります。"
+  },
   "capture": {
     "title":"撮影モード（MP4 書き出し）",
     "expand": "開く",
@@ -426,7 +499,15 @@
       "chEnergy": "解放 = {value} kt TNT",
       "cometSunDistance": "r_sun = {value} AU",
       "cometBeta": "β_dust = {value}",
-      "cometTimeScale": "時間倍率 ×{value}"
+      "cometTimeScale": "時間倍率 ×{value}",
+      "gwFrequency": "f_GW = {value} Hz",
+      "gwSeparation": "軌道間隔 = {value} GM/c²",
+      "precShift": "近点移動 Δφ = {value}°/周",
+      "precMercury": "実際の水星 = {value}″/世紀",
+      "tdeMass": "M_BH = {value} M☉",
+      "tdeRatio": "r_t / r_+ = {value}",
+      "tbEnergy": "|ΔE/E₀| = {value}",
+      "tbIntegrator": "積分器：{value}"
     }
   },
   "modes": {
@@ -581,7 +662,28 @@
     "chModel": "指数大気（H = 7.6 km）と Chyba et al. (1993) 型パンケーキ破砕拡がり近似",
     "chAppearance": "上空視点の冬季地形・雲・衝撃波発光リング・プラズマ軌跡と HDR 閃光",
     "cometPlayback": "TimeController による自動時間スケール切替（接近圧縮・突入時実時間）",
-    "cometBands": "観測波長ごとの輝度傾向"
+    "cometBands": "観測波長ごとの輝度傾向",
+    "tdeObserved": "潮汐破壊の観測例（Swift J1644+57, 2011 年：ジェットを伴う TDE）",
+    "nbPostNewtonian": "ポストニュートン力学（1PN：EIH 方程式、2.5PN：重力波放射の反作用）",
+    "nbLensSuperposition": "複数 BH の重力レンズ（弱い場の偏向角を足し合わせる近似）",
+    "nbLensRim": "影の縁の光子リング状の光（演出）",
+    "nbInspiralModel": "合体直前まで PN 近似を使い 5 GM/c² で打ち切り。残った BH の質量は近似式",
+    "nbWaveMesh": "重力波の格子（波の速さ・高さは表示用）",
+    "nbMergerFlash": "合体の閃光とリングダウン表現（真空の BH 合体は光らない）",
+    "nbChirpSound": "チャープ音（重力波を音に置き換えたもの）",
+    "nbBinaryPlayback": "再生速度（時間を大幅に圧縮・引き伸ばし）",
+    "nbPrecession": "1PN の近点移動 Δφ = 6πGM/(c² a (1 − e²))（1 周あたり）",
+    "nbNewtonian": "ニュートン重力",
+    "nbPrecessionModel": "ほぼ質量のない天体が中心天体を回る 1PN 近似",
+    "nbStrongFieldScale": "強場パラメータ c/v を実際より大幅に小さくした誇張",
+    "nbBodyAppearance": "天体の大きさと光り方",
+    "tdeHills": "潮汐破壊半径と地平面の比較（Hills 条件）",
+    "tdeDebrisModel": "破片は一様なエネルギー幅をもつ試験粒子（凍結近似・流体と自己重力なし）、フォールバック率 ∝ t^(−5/3)",
+    "tdeDiskModel": "降着の明るさはフォールバック率に比例すると仮定",
+    "tdeAppearance": "破片の広がり・星と地平面の大きさ・時間の誇張、色と光り方",
+    "tdeJet": "相対論的ジェット（形と明るさは演出。生成は計算しない）",
+    "nbIntegrators": "4 次シンプレクティック法（吉田）と適応 Runge–Kutta 法（Dormand–Prince）",
+    "nbThreeBodyScale": "3 体を誇張した大きさの小さな BH として表示"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -739,7 +841,38 @@
     "chEnergyReleasedKt": "累積解放エネルギー [kt TNT]",
     "chEnergyTotalKt": "初期運動エネルギー [kt TNT]",
     "chPeakAltitudeKm": "計算上の最大爆発高度 [km]",
-    "chObservedPeakKm": "チェリャビンスク観測爆発高度 [km]"
+    "chObservedPeakKm": "チェリャビンスク観測爆発高度 [km]",
+    "gwStatus": "連星の状態",
+    "gwFrequencyHz": "重力波の周波数 f_GW [Hz]（全質量 65 M☉ の場合）",
+    "gwSeparation": "軌道間隔 [GM/c²]",
+    "gwOrbits": "公転数",
+    "gwStrain": "重力波の相対振幅",
+    "gwTimeS": "経過時間 [s]（全質量 65 M☉ の場合）",
+    "gwRemnantMass": "合体後の BH の質量（初期の全質量比）",
+    "nbIntegratorName": "使用中の積分器",
+    "precPredictedDeg": "近点移動の理論値 Δφ [°/周]",
+    "precMeasuredDeg": "近点移動の実測値 Δφ [°/周]",
+    "precOrbits": "公転数",
+    "precEccentricity": "離心率 e",
+    "precMercuryRad": "実際の水星の Δφ [rad/周]",
+    "precMercuryArcsec": "実際の水星の相対論的移動 [″/世紀]",
+    "precMercuryCOverV": "実際の水星の c/v",
+    "tdeOutcome": "Hills 判定",
+    "tdeBhMassSolar": "BH の質量 [M☉]",
+    "tdeHillsMassSolar": "Hills 質量（r_t = r_+）[M☉]",
+    "tdeTidalRadiusKm": "潮汐破壊半径 r_t [km]",
+    "tdeHorizonRadiusKm": "地平面半径 r_+ [km]",
+    "tdeRtOverRplus": "r_t / r_+",
+    "tdePeriapsisKm": "近点距離 r_p [km]",
+    "tdeFallbackDays": "最初の破片が戻る時間 t_fb [日]",
+    "tdeElapsedDays": "近点通過からの時間 [日]",
+    "tdeFallbackRate": "フォールバック率 [M☉/年]",
+    "tbIntegrator": "使用中の積分器",
+    "tbEnergyError": "エネルギー誤差 |ΔE/E₀|",
+    "tbAngularError": "角運動量の相対誤差",
+    "tbStep": "直近の時間刻み",
+    "tbMinSeparation": "最小の天体間距離",
+    "tbTime": "シミュレーション時間"
   },
   "experiments": {
     "phase0Spike": {
@@ -766,7 +899,12 @@
       "title": "Phase 3：地球・彗星・潮汐分裂・大気突入（3A）",
       "units": "彗星：AU/日 ／ SL9：R_J/秒（潮汐応力 Pa）／ 突入：SI（高度 km, 動圧 MPa, kt TNT）"
     },
+    "nbodyLab": {
+      "title": "Phase 3：N 体・ポストニュートン・TDE（3B）",
+      "units": "連星：G = c = M = 1 ／ 近点移動：G = M = a = 1 ／ 3 体：G = 1 ／ TDE：表示は r_t = 1（物理量は SI）"
+    },
     "selector": {
+      "nbodyLab": "Phase 3：N 体・ポストニュートン・TDE（3B）",
       "cometShowcase": "Phase 3：彗星・地球・衝突（3A）",
       "compactObjects": "Phase 2：コンパクト天体とガス惑星",
       "sunShowcase": "Phase 2：太陽（恒星）",

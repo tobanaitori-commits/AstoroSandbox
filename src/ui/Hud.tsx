@@ -16,17 +16,26 @@ import { CometControls } from './CometControls';
 import { CompactControls } from './CompactControls';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
 import { KerrControls } from './KerrControls';
+import { NbodyControls } from './NbodyControls';
 import { Panel, SubHeading, ToggleButton } from './primitives';
 import { SunControls } from './SunControls';
 import { useTelemetry } from './useTelemetry';
 
-export type ExperimentId = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'phase0-spike';
+export type ExperimentId =
+  | 'bh-showcase'
+  | 'kerr-bh'
+  | 'sun-showcase'
+  | 'compact-objects'
+  | 'comet-showcase'
+  | 'nbody-lab'
+  | 'phase0-spike';
 export const EXPERIMENT_IDS: readonly ExperimentId[] = [
   'bh-showcase',
   'kerr-bh',
   'sun-showcase',
   'compact-objects',
   'comet-showcase',
+  'nbody-lab',
   'phase0-spike',
 ];
 const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
@@ -35,6 +44,7 @@ const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
   'sun-showcase': 'experiments.selector.sunShowcase',
   'compact-objects': 'experiments.selector.compactObjects',
   'comet-showcase': 'experiments.selector.cometShowcase',
+  'nbody-lab': 'experiments.selector.nbodyLab',
   'phase0-spike': 'experiments.selector.phase0',
 };
 
@@ -110,6 +120,12 @@ const EMPHASIZED_KEYS = new Set([
   'chDynamicPressureMPa',
   'chEnergyReleasedKt',
   'cometTimeScale',
+  'gwFrequencyHz',
+  'gwSeparation',
+  'precMeasuredDeg',
+  'tdeOutcome',
+  'tdeRtOverRplus',
+  'tbEnergyError',
 ]);
 
 function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
@@ -544,6 +560,8 @@ export function Hud({
             <CompactControls tel={tel} t={t} send={send} />
           ) : activeId === 'comet-showcase' ? (
             <CometControls tel={tel} t={t} send={send} />
+          ) : activeId === 'nbody-lab' ? (
+            <NbodyControls tel={tel} t={t} send={send} />
           ) : (
             <BhShowcaseControls tel={tel} t={t} send={send} />
           )}

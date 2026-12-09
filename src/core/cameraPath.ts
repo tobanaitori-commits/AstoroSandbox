@@ -14,6 +14,8 @@ import type { Float64Vec3 } from './floatingOrigin';
  *     （距離の単位は各天体の半径。ガス惑星は赤道半径）
  *   - earth_comet / sl9 / chelyabinsk（comet-showcase）：overview と同じ（距離の単位は地球半径 / 木星半径 / 10 km）
  *   - surface_comet（comet-showcase）：yaw / pitch = 視線、distance = 視野角 [deg]
+ *   - binary_bh / precession / tde / three_body（nbody-lab）：overview と同じ
+ *     （距離の単位は GM/c² / 軌道長半径 / 潮汐半径 / 系の長さ単位）
  *
  * 補間（evaluateCameraPath）：
  *   - 同じ視点モードが続く区間内は、非一様ノットの Catmull-Rom 接線（m_i = (p_{i+1} − p_{i−1}) / (t_{i+1} − t_{i−1})）による
@@ -46,6 +48,10 @@ export const CAMERA_VIEWS = [
   'surface_comet',
   'sl9',
   'chelyabinsk',
+  'binary_bh',
+  'precession',
+  'tde',
+  'three_body',
 ] as const;
 export type CameraViewMode = (typeof CAMERA_VIEWS)[number];
 

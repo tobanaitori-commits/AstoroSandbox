@@ -20,7 +20,7 @@ const LOG_STEPS = 1000;
 
 type SendFn = (name: string, value?: string | number | boolean) => void;
 
-function ValueSlider({
+export function ValueSlider({
   label,
   range,
   value,
