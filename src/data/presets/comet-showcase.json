@@ -1,0 +1,86 @@
+{
+  "experiment": "comet-showcase",
+  "defaultPreset": "earth-orbit-comet",
+  "presets": [
+    {
+      "id": "earth-orbit-comet",
+      "titleKey": "cometShowcase.presets.earthOrbitComet",
+      "descKey": "cometShowcase.presetDesc.earthOrbitComet",
+      "params": {
+        "view": "earth_comet",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "betaDust": 0.4,
+        "sunDistanceAu": 1,
+        "sl9StrengthPa": 30,
+        "rocheGuide": true,
+        "entryAngleDeg": 18.3,
+        "strengthMPa": 1.5,
+        "autoTimeScale": true,
+        "cameraDistance": 5,
+        "elevationDeg": 8,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "surface-comet-tail",
+      "titleKey": "cometShowcase.presets.surfaceCometTail",
+      "descKey": "cometShowcase.presetDesc.surfaceCometTail",
+      "params": {
+        "view": "surface_comet",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "betaDust": 0.5,
+        "sunDistanceAu": 0.8,
+        "sl9StrengthPa": 30,
+        "rocheGuide": true,
+        "entryAngleDeg": 18.3,
+        "strengthMPa": 1.5,
+        "autoTimeScale": true,
+        "cameraDistance": 75,
+        "elevationDeg": 24,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "sl9-tidal-breakup",
+      "titleKey": "cometShowcase.presets.sl9TidalBreakup",
+      "descKey": "cometShowcase.presetDesc.sl9TidalBreakup",
+      "params": {
+        "view": "sl9",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "betaDust": 0.4,
+        "sunDistanceAu": 1,
+        "sl9StrengthPa": 30,
+        "rocheGuide": true,
+        "entryAngleDeg": 18.3,
+        "strengthMPa": 1.5,
+        "autoTimeScale": true,
+        "cameraDistance": 9,
+        "elevationDeg": 14,
+        "yawDeg": 0
+      }
+    },
+    {
+      "id": "chelyabinsk-airburst",
+      "titleKey": "cometShowcase.presets.chelyabinskAirburst",
+      "descKey": "cometShowcase.presetDesc.chelyabinskAirburst",
+      "params": {
+        "view": "chelyabinsk",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "betaDust": 0.4,
+        "sunDistanceAu": 1,
+        "sl9StrengthPa": 30,
+        "rocheGuide": true,
+        "entryAngleDeg": 18.3,
+        "strengthMPa": 1.5,
+        "autoTimeScale": true,
+        "cameraDistance": 24,
+        "elevationDeg": 32,
+        "yawDeg": 24
+      }
+    }
+  ]
+}

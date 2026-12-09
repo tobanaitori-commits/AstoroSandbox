@@ -265,6 +265,72 @@
     "ringParticles": "リングの粒子",
     "ringNote": "8,000 個の氷の粒子が円形のケプラー軌道を回ります。粒子の大きさは大幅に誇張しています。"
   },
+  "cometShowcase": {
+    "presets": {
+      "earthOrbitComet": "軌道からの地球と彗星（2 本の尾）",
+      "surfaceCometTail": "夜の地表から見上げる彗星",
+      "sl9TidalBreakup": "シューメーカー・レヴィ第 9 彗星（SL9）の潮汐分裂",
+      "chelyabinskAirburst": "チェリャビンスク隕石の大気突入・空中爆発"
+    },
+    "presetDesc": {
+      "earthOrbitComet": "軌道上から見る青い地球のレイリー大気・雲・夜景の街灯りと、その先を行く彗星。青いイオン尾（反太陽方向）と湾曲したダスト尾（シンダイン軌道）を同時に描く。",
+      "surfaceCometTail": "夜の地平線と淡い大気光・天の川の上を横切る巨大な双尾の彗星。ドラッグで夜空を見回せます。",
+      "sl9TidalBreakup": "1992 年 7 月の木星最接近（1.35 R_J < ロッシュ限界）で 21 個の砕片（A〜W）に分裂し、1994 年 7 月に木星へ相次いで衝突した実在の現象（[OBSERVED] 諸元）。",
+      "chelyabinskAirburst": "2013 年 2 月 15 日の大気突入（直径約 19.5 m、速度 19.16 km/s、突入角 18.3°）。動圧 ρv² が強度を超えると破砕（パンケーキ化）し、高度約 30 km で空中爆発を起こす。"
+    },
+    "views": {
+      "earth_comet": "軌道：地球と彗星",
+      "surface_comet": "地表から見上げる",
+      "sl9": "SL9 潮汐分裂",
+      "chelyabinsk": "チェリャビンスク突入"
+    },
+    "viewDesc": {
+      "earth_comet": "地球の軌道視点。太陽に照らされた海・大陸・雲・青い縁と、夜側の都市の灯り、さらに遠方の彗星の 2 本の尾を見る。",
+      "surface_comet": "地球の地表に立つ一人称視点。ドラッグで視線、ホイールで視野角を変えられる。",
+      "sl9": "第 1 幕：1992 年の木星近木点通過（ロッシュ限界と引張応力による潮汐分裂）→ 第 2 幕：1994 年の 21 砕片連続衝突と黒い衝突痕。",
+      "chelyabinsk": "上空からの見下ろし視点。接近時は時間加速し、大気圏突入〜爆発中は自動で実時間（1×）付近へ減速して見せる。"
+    },
+    "observers": {
+      "earth_comet": "地球を周回する軌道上",
+      "surface_comet": "夜の地表から空を見上げる",
+      "sl9": "木星近傍の軌道視点",
+      "chelyabinsk": "爆発地点上空の見下ろし視点"
+    },
+    "playback": "再生・時間制御",
+    "replay": "最初から再生",
+    "autoTimeScale": "自動時間スケール",
+    "autoTimeScaleNote": "ON：接近時は数分〜数時間単位に早送りし、大気圏突入・爆発や分裂の瞬間は自動で実時間〜数倍へ減速します（TimeController 2 段制御）。",
+    "betaDust": "ダスト輻射圧比 β",
+    "sunDistance": "太陽距離 r_sun（対数）",
+    "sunDistanceValue": "{value} AU",
+    "tailNote": "イオン尾（青）は β ≫ 1 で太陽の反対向きに真っすぐ伸び、ダスト尾（白〜黄）は重力 (1 − β)GM/r² で軌道後方へ湾曲します。",
+    "sl9Strength": "核の引張強度 σ_t（対数）",
+    "pascalValue": "{value} Pa",
+    "sl9StrengthNote": "1.35 R_J での潮汐応力は約 61 Pa です。σ_t < 61 Pa（ラブルパイル）なら分裂し、500 Pa 以上にすると分裂せず通り抜けます。",
+    "rocheGuide": "流体ロッシュ限界ガイド",
+    "entryAngle": "突入角（水平からの角度）",
+    "degreeValue": "{value}°",
+    "strength": "隕石の破砕強度 σ_t（対数）",
+    "megapascalValue": "{value} MPa",
+    "entryNote": "観測値は 18.3°・約 1.5 MPa。強度を上げるとより低い高度まで割れずに突入し、浅い角度にすると大気上層で減速・スキップします。",
+    "sl9Dates": {
+      "passage": "1992年7月（近木点通過）",
+      "impact": "1994年7月（木星衝突）"
+    },
+    "sl9Status": {
+      "survives": "分裂せず通過（強度 > 潮汐応力）",
+      "intact": "接近中（潮汐応力が増大）",
+      "broken": "潮汐分裂（21 個の砕片列に崩壊）"
+    },
+    "chStatus": {
+      "approach": "大気圏上空から接近中",
+      "entry": "大気圏突入（加熱・アブレーション）",
+      "fragmenting": "動圧破砕中（パンケーキ拡がり）",
+      "dispersed": "空中でエネルギー解放完了（消失）",
+      "ground": "一部破片が地上高度に到達",
+      "skipped": "大気上層を通過・スキップ"
+    }
+  },
   "capture": {
     "title":"撮影モード（MP4 書き出し）",
     "expand": "開く",
@@ -349,7 +415,18 @@
       "ggRocheLimit": "ロッシュ限界 = {value} R_p",
       "ggRingInnerPeriod": "環の内縁の周期 = {value} h",
       "bodyTemp": "T = {value} K",
-      "bodyDensity": "平均密度 = {value} kg/m³"
+      "bodyDensity": "平均密度 = {value} kg/m³",
+      "sl9Distance": "r = {value} R_J",
+      "sl9Ratio": "r / r_Roche = {value}",
+      "sl9Stress": "σ_tidal = {value} Pa",
+      "sl9Impacts": "衝突数 = {value} / 21",
+      "chAltitude": "高度 h = {value} km",
+      "chSpeed": "速度 v = {value} km/s",
+      "chPressure": "動圧 P_ram = {value} MPa",
+      "chEnergy": "解放 = {value} kt TNT",
+      "cometSunDistance": "r_sun = {value} AU",
+      "cometBeta": "β_dust = {value}",
+      "cometTimeScale": "時間倍率 ×{value}"
     }
   },
   "modes": {
@@ -487,7 +564,24 @@
     "ggRingTransfer": "環の透け方と影（一様な薄い層。粒子の密度は 600 kg/m³ を採用）",
     "ggAtmosphere": "雲の帯・渦（木星の大赤斑のような渦を演出として追加）・大気の色",
     "ggRingDetail": "環の微細構造と粒子の大きさ",
-    "ggPlayback": "再生速度（画面の 1 秒 = 1200 秒）"
+    "ggPlayback": "再生速度（画面の 1 秒 = 1200 秒）",
+    "cometDynamics": "彗星の尾の物理（イオン尾：反太陽方向、ダスト尾：実効重力 (1 − β)GM/r² によるシンダイン軌道）",
+    "cometBetaModel": "輻射圧比 β と活動度 ∝ r⁻² の簡易モデル（太陽風収差角や初期放出速度広がりの一部は省略）",
+    "cometAppearance": "コマ・尾の体積光芒・ダスト粒子・筋の模様",
+    "cometPlacement": "視認性のための地球近傍配置と尾の長さ圧縮",
+    "earthSurface": "地球の大陸・海・雲・レイリー大気リム",
+    "cityLights": "地球夜側の都市灯（手続き生成・実在の街並みではない）",
+    "nightLandscape": "夜空の地平線シルエット・薄明・高度 90 km 大気光",
+    "sl9Observed": "SL9 観測諸元（1992 年近木点・1994 年 7 月 21 砕片 A〜W の衝突期間と緯度 −44°）",
+    "sl9Tidal": "流体ロッシュ限界 r_Roche = 2.44 R_p (ρ_p/ρ_c)^(1/3) と潮汐応力 G M ρ R²/r³",
+    "sl9Model": "放物線通過軌道と圧縮した砕片展開・衝突軌道アプローチ",
+    "sl9Appearance": "木星の模様・衝突痕・衝突閃光・砕片のコマ",
+    "chObserved": "チェリャビンスク隕石の観測諸元（直径約 19.5 m、速度 19.16 km/s、突入角 18.3°、爆発高度 29.7 km・440〜500 kt）",
+    "chDynamics": "大気圏突入の空力減速・アブレーション・動圧 P_ram = ρ_atm v² と運動エネルギー収支",
+    "chModel": "指数大気（H = 7.6 km）と Chyba et al. (1993) 型パンケーキ破砕拡がり近似",
+    "chAppearance": "上空視点の冬季地形・雲・衝撃波発光リング・プラズマ軌跡と HDR 閃光",
+    "cometPlayback": "TimeController による自動時間スケール切替（接近圧縮・突入時実時間）",
+    "cometBands": "観測波長ごとの輝度傾向"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -616,7 +710,36 @@
     "ggRingInnerPeriodH": "環の内縁の公転周期 [h]",
     "ggRingOuterPeriodH": "環の外縁の公転周期 [h]",
     "ggParticleCount": "表示中の環の粒子数",
-    "ggTimeScale": "時間の倍率（画面 1 秒あたりの秒数）"
+    "ggTimeScale": "時間の倍率（画面 1 秒あたりの秒数）",
+    "cometSunDistanceAu": "太陽距離 r_sun [AU]",
+    "cometBeta": "ダスト輻射圧比 β",
+    "cometActivity": "相対活動度 (1 AU / r)²",
+    "cometDustLagDeg": "ダスト尾の遅れ角 [°]",
+    "cometTimeScale": "時間の倍率（自動時間スケール）",
+    "sl9RocheRj": "流体ロッシュ限界 [R_J]",
+    "sl9PerijoveOverRoche": "近木点距離比 q / r_Roche",
+    "sl9PerijoveStressPa": "近木点での潮汐応力 [Pa]",
+    "sl9StrengthPa": "設定した核の引張強度 [Pa]",
+    "sl9Date": "局面",
+    "sl9ImpactTimeH": "衝突経過時刻 [h]",
+    "sl9ImpactCount": "木星へ衝突した砕片数（/ 21）",
+    "sl9LastFragment": "直近に衝突した砕片",
+    "sl9PerijoveTimeH": "近木点基準時刻 [h]",
+    "sl9DistanceRj": "木星中心距離 r [R_J]",
+    "sl9DistanceOverRoche": "ロッシュ限界比 r / r_Roche",
+    "sl9TidalStressPa": "現在の潮汐応力 σ_tidal [Pa]",
+    "sl9Status": "核の状態",
+    "chStatus": "突入ステータス",
+    "chTimeS": "突入時刻 t（高度 100 km 基準）[s]",
+    "chAltitudeKm": "高度 h [km]",
+    "chSpeedKmS": "速度 v [km/s]",
+    "chDynamicPressureMPa": "動圧 P_ram = ρv² [MPa]",
+    "chStrengthMPa": "破砕強度 σ_t [MPa]",
+    "chRadiusFactor": "パンケーキ拡がり倍率 r/r₀",
+    "chEnergyReleasedKt": "累積解放エネルギー [kt TNT]",
+    "chEnergyTotalKt": "初期運動エネルギー [kt TNT]",
+    "chPeakAltitudeKm": "計算上の最大爆発高度 [km]",
+    "chObservedPeakKm": "チェリャビンスク観測爆発高度 [km]"
   },
   "experiments": {
     "phase0Spike": {
@@ -639,7 +762,12 @@
       "title": "Phase 2：コンパクト天体とガス惑星",
       "units": "物理量は km・K・Hz・SI ／ 描画の単位長は天体の半径（レイトレーサーは R_s = 1）"
     },
+    "cometShowcase": {
+      "title": "Phase 3：地球・彗星・潮汐分裂・大気突入（3A）",
+      "units": "彗星：AU/日 ／ SL9：R_J/秒（潮汐応力 Pa）／ 突入：SI（高度 km, 動圧 MPa, kt TNT）"
+    },
     "selector": {
+      "cometShowcase": "Phase 3：彗星・地球・衝突（3A）",
       "compactObjects": "Phase 2：コンパクト天体とガス惑星",
       "sunShowcase": "Phase 2：太陽（恒星）",
       "kerrBh": "Phase 2：カー・ブラックホール",

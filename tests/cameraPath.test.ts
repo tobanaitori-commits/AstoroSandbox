@@ -222,6 +222,15 @@ describe('evaluateCameraPath: view modes', () => {
     expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
   });
 
+  it('comet-showcase views: accepted, and never blended with each other', () => {
+    for (const v of ['earth_comet', 'surface_comet', 'sl9', 'chelyabinsk'] as const) expect(CAMERA_VIEWS).toContain(v);
+    const frames = [kf(0, { view: 'sl9', distance: 9 }), kf(2, { view: 'surface_comet', distance: 75 })];
+    const mid = evaluateCameraPath(frames, 1)!;
+    expect(mid.view).toBe('sl9');
+    expect(mid.distance).toBeCloseTo(9, 12);
+    expect(parseCameraPath(serializeCameraPath(frames))).toEqual(frames);
+  });
+
   it('JSON round-trips every view mode', () => {
     const frames: CameraKeyframe[] = CAMERA_VIEWS.map((view, i) => ({
       timeSec: i * 1.5,

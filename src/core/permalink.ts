@@ -3,7 +3,10 @@
  *
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
- * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'phase0-spike'）。
+ *           不正・欠落は 'bh-showcase'。
+ * - comet-showcase：preset / view（earth_comet | surface_comet | sl9 | chelyabinsk）/ beta / rau（太陽距離 [AU]）/
+ *           sl9s（SL9 の引張強度 [Pa]）/ angle（突入角 [deg]）/ mpa（突入体の強度 [MPa]）/ roche / auto / band / tm。
  * - compact-objects：preset / view（neutron_star | white_dwarf | brown_dwarf | gas_giant）/ ms（質量 [M☉]）/ rkm（半径 [km]）/
  *           hz（自転 [Hz]）/ mtilt（磁軸の傾き [deg]）/ grid / earth / ring / band / tm。数値は範囲へクランプする。
  *           パルス音の ON/OFF は共有しない（開いた直後は常に OFF）。
@@ -71,22 +74,45 @@ import {
   type CompactPresetId,
   type NumberRange,
 } from '../experiments/compact-objects/params';
+import {
+  CH_ANGLE_RANGE,
+  CH_STRENGTH_RANGE,
+  COMET_PRESET_IDS,
+  COMET_VIEWS,
+  DEFAULT_COMET_PRESET_ID,
+  DUST_BETA_RANGE,
+  SL9_STRENGTH_RANGE,
+  SUN_DISTANCE_RANGE,
+  cometPresetById,
+  cometPresetToConfig,
+  type CometPresetId,
+  type CometViewId,
+} from '../experiments/comet-showcase/params';
 import { clampSpin } from '../physics/kerr';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
 import type { ToneMappingMode } from '../render/post/postMath';
 
-export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'phase0-spike';
+export type PermalinkExperiment = 'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'phase0-spike';
 export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'bh-showcase',
   'kerr-bh',
   'sun-showcase',
   'compact-objects',
+  'comet-showcase',
   'phase0-spike',
 ];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId;
+  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId;
+  /** comet-showcase */
+  betaDust?: number;
+  sunDistanceAu?: number;
+  sl9StrengthPa?: number;
+  entryAngleDeg?: number;
+  strengthMPa?: number;
+  rocheGuide?: boolean;
+  autoTimeScale?: boolean;
   /** compact-objects の中性子星パラメータと表示切替 */
   nsMass?: number;
   nsRadiusKm?: number;
@@ -105,7 +131,7 @@ export interface PermalinkState {
   /** kerr-bh の順行軌道半径 [r_g] */
   r?: number;
   jet?: boolean;
-  view?: ViewMode | SunViewMode | CompactBodyId;
+  view?: ViewMode | SunViewMode | CompactBodyId | CometViewId;
   mass?: MassPreset;
   band?: ObservationBand;
   tm?: ToneMappingMode;
@@ -307,6 +333,67 @@ function compactConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── comet-showcase ─────────────────────────────
+
+const COMET_NUMBERS: readonly {
+  field: 'betaDust' | 'sunDistanceAu' | 'sl9StrengthPa' | 'entryAngleDeg' | 'strengthMPa';
+  query: string;
+  range: NumberRange;
+}[] = [
+  { field: 'betaDust', query: 'beta', range: DUST_BETA_RANGE },
+  { field: 'sunDistanceAu', query: 'rau', range: SUN_DISTANCE_RANGE },
+  { field: 'sl9StrengthPa', query: 'sl9s', range: SL9_STRENGTH_RANGE },
+  { field: 'entryAngleDeg', query: 'angle', range: CH_ANGLE_RANGE },
+  { field: 'strengthMPa', query: 'mpa', range: CH_STRENGTH_RANGE },
+];
+
+/** 値の集まり（クエリ or telemetry().state）から comet-showcase の状態を検証して取り出す */
+function cometState(get: (key: string) => unknown, fromQuery: boolean): PermalinkState {
+  const out: PermalinkState = { exp: 'comet-showcase' };
+  const preset = oneOf(COMET_PRESET_IDS, get('preset'));
+  const view = oneOf(COMET_VIEWS, get('view'));
+  const band = oneOf(BANDS, get('band'));
+  const tm = oneOf(TONE_MAPS, get(fromQuery ? 'tm' : 'toneMapping'));
+  if (preset) out.preset = preset;
+  if (view) out.view = view;
+  for (const { field, query, range } of COMET_NUMBERS) {
+    const raw = get(fromQuery ? query : field);
+    if (raw === null || raw === undefined || String(raw).trim() === '') continue;
+    const n = Number(raw);
+    if (Number.isFinite(n)) out[field] = roundRadius(clampTo(range, n));
+  }
+  const bool = (v: unknown) => (typeof v === 'boolean' ? v : typeof v === 'string' ? parseBool(v) : undefined);
+  const roche = bool(get(fromQuery ? 'roche' : 'rocheGuide'));
+  const auto = bool(get(fromQuery ? 'auto' : 'autoTimeScale'));
+  if (roche !== undefined) out.rocheGuide = roche;
+  if (auto !== undefined) out.autoTimeScale = auto;
+  if (band) out.band = band;
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function cometConfig(s: PermalinkState): PresetConfig {
+  const base = cometPresetById(s.preset ?? DEFAULT_COMET_PRESET_ID) ?? cometPresetById(DEFAULT_COMET_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...cometPresetToConfig(base) };
+  const view = oneOf(COMET_VIEWS, s.view);
+  if (view && view !== base.params.view) {
+    c.view = view;
+    // プリセットのカメラは元の視点専用
+    delete c.cameraDistance;
+    delete c.elevationDeg;
+    delete c.yawDeg;
+  }
+  for (const { field } of COMET_NUMBERS) {
+    const v = s[field];
+    if (v !== undefined) c[field] = v;
+  }
+  if (s.rocheGuide !== undefined) c.rocheGuide = s.rocheGuide;
+  if (s.autoTimeScale !== undefined) c.autoTimeScale = s.autoTimeScale;
+  if (s.band) c.band = s.band;
+  if (s.tm) c.toneMapping = s.tm;
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -351,6 +438,17 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.ring !== undefined) parts.push(['ring', s.ring ? '1' : '0']);
     if (s.band) parts.push(['band', s.band]);
     if (s.tm) parts.push(['tm', s.tm]);
+  } else if (s.exp === 'comet-showcase') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.view) parts.push(['view', s.view]);
+    for (const { field, query } of COMET_NUMBERS) {
+      const v = s[field];
+      if (v !== undefined && Number.isFinite(v)) parts.push([query, String(roundRadius(v))]);
+    }
+    if (s.rocheGuide !== undefined) parts.push(['roche', s.rocheGuide ? '1' : '0']);
+    if (s.autoTimeScale !== undefined) parts.push(['auto', s.autoTimeScale ? '1' : '0']);
+    if (s.band) parts.push(['band', s.band]);
+    if (s.tm) parts.push(['tm', s.tm]);
   }
   return `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
@@ -373,6 +471,7 @@ export function decodePermalink(search: string): PermalinkState {
   if (exp === 'kerr-bh') return decodeKerr(params);
   if (exp === 'sun-showcase') return decodeSun(params);
   if (exp === 'compact-objects') return compactState((k) => params.get(k), true);
+  if (exp === 'comet-showcase') return cometState((k) => params.get(k), true);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -409,6 +508,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
   if (s.exp === 'kerr-bh') return kerrConfig(s);
   if (s.exp === 'sun-showcase') return sunConfig(s);
   if (s.exp === 'compact-objects') return compactConfig(s);
+  if (s.exp === 'comet-showcase') return cometConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -434,6 +534,7 @@ export function permalinkFromState(exp: PermalinkExperiment, state: Record<strin
   if (exp === 'kerr-bh') return kerrFromState(state);
   if (exp === 'sun-showcase') return sunFromState(state);
   if (exp === 'compact-objects') return compactState((k) => state[k], false);
+  if (exp === 'comet-showcase') return cometState((k) => state[k], false);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

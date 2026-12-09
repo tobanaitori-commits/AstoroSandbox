@@ -12,6 +12,8 @@ import type { Float64Vec3 } from './floatingOrigin';
  *   - photosphere（sun-showcase）：yaw / pitch = 視線、distance = 視野角 [deg]
  *   - neutron_star / white_dwarf / brown_dwarf / gas_giant（compact-objects）：overview と同じ
  *     （距離の単位は各天体の半径。ガス惑星は赤道半径）
+ *   - earth_comet / sl9 / chelyabinsk（comet-showcase）：overview と同じ（距離の単位は地球半径 / 木星半径 / 10 km）
+ *   - surface_comet（comet-showcase）：yaw / pitch = 視線、distance = 視野角 [deg]
  *
  * 補間（evaluateCameraPath）：
  *   - 同じ視点モードが続く区間内は、非一様ノットの Catmull-Rom 接線（m_i = (p_{i+1} − p_{i−1}) / (t_{i+1} − t_{i−1})）による
@@ -40,6 +42,10 @@ export const CAMERA_VIEWS = [
   'white_dwarf',
   'brown_dwarf',
   'gas_giant',
+  'earth_comet',
+  'surface_comet',
+  'sl9',
+  'chelyabinsk',
 ] as const;
 export type CameraViewMode = (typeof CAMERA_VIEWS)[number];
 

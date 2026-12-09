@@ -3,6 +3,7 @@ import { CaptureController } from './core/captureController';
 import { CoreEngine, WebGL2UnavailableError } from './core/engine';
 import { decodePermalink, permalinkToPresetConfig } from './core/permalink';
 import type { ExperimentModule, PresetConfig } from './core/types';
+import { DEFAULT_COMET_PRESET_ID, cometPresetById, cometPresetToConfig } from './experiments/comet-showcase/params';
 import { DEFAULT_COMPACT_PRESET_ID, compactPresetById, compactPresetToConfig } from './experiments/compact-objects/params';
 import { DEFAULT_KERR_PRESET_ID, kerrPresetById, kerrPresetToConfig } from './experiments/kerr-bh/params';
 import { DEFAULT_SUN_PRESET_ID, sunPresetById, sunPresetToConfig } from './experiments/sun-showcase/params';
@@ -29,6 +30,10 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
   'compact-objects': {
     factory: () => import('./experiments/compact-objects').then((m) => m.default()),
     preset: compactPresetToConfig(compactPresetById(DEFAULT_COMPACT_PRESET_ID)!),
+  },
+  'comet-showcase': {
+    factory: () => import('./experiments/comet-showcase').then((m) => m.default()),
+    preset: cometPresetToConfig(cometPresetById(DEFAULT_COMET_PRESET_ID)!),
   },
   'phase0-spike': {
     factory: () => import('./experiments/phase0-spike').then((m) => m.default()),

@@ -265,6 +265,72 @@
     "ringParticles": "Ring particles",
     "ringNote": "8,000 ice particles on circular Keplerian orbits. Particle sizes are hugely exaggerated."
   },
+  "cometShowcase": {
+    "presets": {
+      "earthOrbitComet": "Earth from orbit and a twin-tailed comet",
+      "surfaceCometTail": "Looking up at a comet from a dark Earth horizon",
+      "sl9TidalBreakup": "Comet Shoemaker–Levy 9 (SL9) tidal breakup",
+      "chelyabinskAirburst": "Chelyabinsk meteor atmospheric entry & airburst"
+    },
+    "presetDesc": {
+      "earthOrbitComet": "Earth seen from orbit with Rayleigh atmosphere, clouds and night city lights, alongside a comet with a straight blue ion tail (anti-solar) and curved dust tail (syndyne).",
+      "surfaceCometTail": "First-person night-sky view above Earth's horizon, green airglow band and Milky Way with a bright twin-tailed comet arching overhead.",
+      "sl9TidalBreakup": "Historical 1992 close flyby (1.35 R_J, inside Jupiter's Roche limit) fragmenting into 21 pieces (A–W), followed by the July 1994 impact train ([OBSERVED]).",
+      "chelyabinskAirburst": "2013-02-15 meteoroid entry (diameter ~19.5 m, speed 19.16 km/s, angle 18.3°). Once ram pressure ρv² exceeds tensile strength, pancake spreading drives an airburst near 30 km altitude."
+    },
+    "views": {
+      "earth_comet": "Orbit: Earth & comet",
+      "surface_comet": "Look up from surface",
+      "sl9": "SL9 tidal breakup",
+      "chelyabinsk": "Chelyabinsk entry"
+    },
+    "viewDesc": {
+      "earth_comet": "Orbital view of Earth (oceans, continents, clouds, blue limb, night city lights) and a passing comet with ion and dust tails.",
+      "surface_comet": "First-person horizon view on Earth's surface. Drag to look around, wheel to adjust field of view.",
+      "sl9": "Act 1: 1992 perijove passage and tidal fragmentation inside the Roche limit → Act 2: 1994 sequence of 21 impacts and dark scars.",
+      "chelyabinsk": "Top-down orbital view over winter terrain and clouds. Time automatically slows from accelerated approach to near real-time (1×) during entry and airburst."
+    },
+    "observers": {
+      "earth_comet": "Orbital viewpoint near Earth",
+      "surface_comet": "Looking up from Earth's night surface",
+      "sl9": "Jovian orbital viewpoint",
+      "chelyabinsk": "Top-down orbital view above airburst"
+    },
+    "playback": "Playback & time control",
+    "replay": "Replay from start",
+    "autoTimeScale": "Auto timescale",
+    "autoTimeScaleNote": "When ON, high-altitude/distant approach accelerates while entry, breakup and airburst automatically slow down near 1× real time (2-stage TimeController).",
+    "betaDust": "Dust radiation ratio β",
+    "sunDistance": "Heliocentric distance r_sun (log)",
+    "sunDistanceValue": "{value} AU",
+    "tailNote": "Ion tail (blue, β ≫ 1) points strictly anti-solar; dust tail (pale gold) curves backward behind orbital motion under reduced gravity (1 − β)GM/r².",
+    "sl9Strength": "Nucleus tensile strength σ_t (log)",
+    "pascalValue": "{value} Pa",
+    "sl9StrengthNote": "Tidal stress at 1.35 R_J is ~61 Pa. A weak rubble pile (σ_t < 61 Pa) breaks into 21 fragments; raising σ_t to 500 Pa keeps the nucleus intact.",
+    "rocheGuide": "Fluid Roche limit guide",
+    "entryAngle": "Entry angle (from horizontal)",
+    "degreeValue": "{value}°",
+    "strength": "Meteoroid tensile strength σ_t (log)",
+    "megapascalValue": "{value} MPa",
+    "entryNote": "Observed Chelyabinsk values: 18.3° and ~1.5 MPa. Higher strength penetrates deeper; very shallow angles decelerate or skip high in the atmosphere.",
+    "sl9Dates": {
+      "passage": "July 1992 (perijove passage)",
+      "impact": "July 1994 (Jupiter impacts)"
+    },
+    "sl9Status": {
+      "survives": "Passes intact (strength > tidal stress)",
+      "intact": "Approaching (rising tidal stress)",
+      "broken": "Tidally disrupted (21-fragment chain)"
+    },
+    "chStatus": {
+      "approach": "Approaching upper atmosphere",
+      "entry": "Atmospheric entry (heating & ablation)",
+      "fragmenting": "Ram-pressure disruption (pancake spread)",
+      "dispersed": "Energy deposited in airburst (dispersed)",
+      "ground": "Remnant reaches ground altitude",
+      "skipped": "Skips / passes through upper layer"
+    }
+  },
   "capture": {
     "title":"Capture mode (MP4 export)",
     "expand": "Open",
@@ -349,7 +415,18 @@
       "ggRocheLimit": "Roche limit = {value} R_p",
       "ggRingInnerPeriod": "inner ring period = {value} h",
       "bodyTemp": "T = {value} K",
-      "bodyDensity": "mean density = {value} kg/m³"
+      "bodyDensity": "mean density = {value} kg/m³",
+      "sl9Distance": "r = {value} R_J",
+      "sl9Ratio": "r / r_Roche = {value}",
+      "sl9Stress": "σ_tidal = {value} Pa",
+      "sl9Impacts": "impacts = {value} / 21",
+      "chAltitude": "altitude h = {value} km",
+      "chSpeed": "speed v = {value} km/s",
+      "chPressure": "ram pressure = {value} MPa",
+      "chEnergy": "released = {value} kt TNT",
+      "cometSunDistance": "r_sun = {value} AU",
+      "cometBeta": "β_dust = {value}",
+      "cometTimeScale": "timescale ×{value}"
     }
   },
   "modes": {
@@ -487,7 +564,24 @@
     "ggRingTransfer": "Ring transparency and shadows (thin uniform layer; particle density chosen as 600 kg/m³)",
     "ggAtmosphere": "Cloud bands, vortices (a great spot like Jupiter's added for illustration) and atmosphere colour",
     "ggRingDetail": "Fine ring structure and particle sizes",
-    "ggPlayback": "Playback speed (1 s on screen = 1200 s)"
+    "ggPlayback": "Playback speed (1 s on screen = 1200 s)",
+    "cometDynamics": "Comet tail physics (anti-solar ion tail; dust syndyne trajectories under effective gravity (1 − β)GM/r²)",
+    "cometBetaModel": "Simplified β radiation-pressure model and r⁻² activity scaling (solar-wind aberration and velocity dispersion omitted)",
+    "cometAppearance": "Coma, tail volume glow, dust particles and ion rays",
+    "cometPlacement": "Close-by placement near Earth and compressed tail lengths for legibility",
+    "earthSurface": "Earth continents, oceans, clouds and Rayleigh atmospheric limb",
+    "cityLights": "Procedural night city lights on Earth's dark hemisphere (illustrative, not a real map)",
+    "nightLandscape": "Horizon silhouette, twilight glow and ~90 km airglow band",
+    "sl9Observed": "SL9 observed parameters (1992 perijove, 21 fragments A–W, July 1994 impact span and −44° latitude)",
+    "sl9Tidal": "Fluid Roche limit r_Roche = 2.44 R_p (ρ_p/ρ_c)^(1/3) and tidal tensile stress G M ρ R²/r³",
+    "sl9Model": "Parabolic flyby orbit with compressed fragment separation and impact approach",
+    "sl9Appearance": "Jovian cloud bands, dark impact scars, flashes and fragment comae",
+    "chObserved": "Observed Chelyabinsk meteoroid parameters (~19.5 m diameter, 19.16 km/s, 18.3° entry, 29.7 km burst altitude & 440–500 kt TNT)",
+    "chDynamics": "Atmospheric aerodynamic drag, thermal ablation, ram pressure P_ram = ρ_atm v² and kinetic energy conservation",
+    "chModel": "Exponential atmosphere (H = 7.6 km) with Chyba et al. (1993) pancake spreading approximation",
+    "chAppearance": "Top-down winter terrain, clouds, shock glow ring, plasma wake and HDR airburst flash",
+    "cometPlayback": "Two-stage TimeController automatic timescale switching (fast approach, real-time entry)",
+    "cometBands": "Relative brightness trends across observing bands"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -616,7 +710,36 @@
     "ggRingInnerPeriodH": "Inner ring edge period [h]",
     "ggRingOuterPeriodH": "Outer ring edge period [h]",
     "ggParticleCount": "Ring particles shown",
-    "ggTimeScale": "Time scale (seconds per second on screen)"
+    "ggTimeScale": "Time scale (seconds per second on screen)",
+    "cometSunDistanceAu": "Heliocentric distance r_sun [AU]",
+    "cometBeta": "Dust radiation pressure ratio β",
+    "cometActivity": "Relative activity (1 AU / r)²",
+    "cometDustLagDeg": "Dust tail lag angle [°]",
+    "cometTimeScale": "Time scale (auto timescale)",
+    "sl9RocheRj": "Fluid Roche limit [R_J]",
+    "sl9PerijoveOverRoche": "Perijove ratio q / r_Roche",
+    "sl9PerijoveStressPa": "Tidal stress at perijove [Pa]",
+    "sl9StrengthPa": "Nucleus tensile strength [Pa]",
+    "sl9Date": "Phase",
+    "sl9ImpactTimeH": "Elapsed impact time [h]",
+    "sl9ImpactCount": "Fragments impacted (/ 21)",
+    "sl9LastFragment": "Latest fragment impact",
+    "sl9PerijoveTimeH": "Time from perijove [h]",
+    "sl9DistanceRj": "Jovicentric distance r [R_J]",
+    "sl9DistanceOverRoche": "Roche ratio r / r_Roche",
+    "sl9TidalStressPa": "Current tidal stress σ_tidal [Pa]",
+    "sl9Status": "Nucleus state",
+    "chStatus": "Entry status",
+    "chTimeS": "Entry time t (from 100 km) [s]",
+    "chAltitudeKm": "Altitude h [km]",
+    "chSpeedKmS": "Speed v [km/s]",
+    "chDynamicPressureMPa": "Ram pressure P_ram = ρv² [MPa]",
+    "chStrengthMPa": "Tensile strength σ_t [MPa]",
+    "chRadiusFactor": "Pancake radius factor r/r₀",
+    "chEnergyReleasedKt": "Cumulative energy released [kt TNT]",
+    "chEnergyTotalKt": "Initial kinetic energy [kt TNT]",
+    "chPeakAltitudeKm": "Modelled peak burst altitude [km]",
+    "chObservedPeakKm": "Observed Chelyabinsk burst [km]"
   },
   "experiments": {
     "phase0Spike": {
@@ -639,7 +762,12 @@
       "title": "Phase 2: Compact objects and a gas giant",
       "units": "Physical quantities in km, K, Hz and SI / drawing unit = the object's radius (ray tracer: R_s = 1)"
     },
+    "cometShowcase": {
+      "title": "Phase 3: Earth, comet tails, SL9 & Chelyabinsk (3A)",
+      "units": "Comet: AU/day / SL9: R_J/s (stress Pa) / Entry: SI (km, MPa, kt TNT)"
+    },
     "selector": {
+      "cometShowcase": "Phase 3: Earth, comet & impacts (3A)",
       "compactObjects": "Phase 2: Compact objects & gas giant",
       "sunShowcase": "Phase 2: The Sun (a star)",
       "kerrBh": "Phase 2: Kerr black hole",

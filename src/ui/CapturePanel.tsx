@@ -115,6 +115,9 @@ export function CaptureOverlay({ controller, state, t }: { controller: CaptureCo
 
 /** キーフレームの視点名の i18n キー（'overview' は実験ごとに意味が違う） */
 function viewLabelKey(view: CameraKeyframe['view'], experimentId: string | null): string {
+  if (view === 'earth_comet' || view === 'surface_comet' || view === 'sl9' || view === 'chelyabinsk') {
+    return `cometShowcase.views.${view}`;
+  }
   if (view === 'zamo' || view === 'prograde') return `kerrBh.observers.${view}`;
   if (view === 'neutron_star' || view === 'white_dwarf' || view === 'brown_dwarf' || view === 'gas_giant') {
     return `compactObjects.bodies.${view}`;
