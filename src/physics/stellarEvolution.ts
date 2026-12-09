@@ -12,6 +12,8 @@
  *   - 質量放出による軌道の広がり：断熱（ゆっくりした等方的な質量放出）で a·M = 一定（Jeans 1924; Hadjidemetriou 1963）
  *   - 平衡温度：T_eq = T_eff √(R★ / 2a) (1 − A)^(1/4)（自転が速く熱が全球に行き渡る惑星）
  *   - 瞬間的な質量放出（超新星）：円軌道は残る質量が元の半分以下なら束縛を失う（Blaauw 1961, BAN 15, 265; Hills 1983）
+ *   - 光の曲がり（弱場）：表面すれすれ（衝突パラメータ b = R）で α = 2R_s/R、R_s = 2GM/c²（Einstein 1915; Dyson, Eddington & Davidson 1920）。
+ *     中性子星のように R_s/R が大きいと弱場の式は過小評価になる [APPROXIMATION]
  *   - 飲み込み：R★(t) ≥ a(t)。潮汐による軌道の縮み（Schröder & Smith 2008, MNRAS 386, 155）は計算しない [APPROXIMATION]
  */
 import tracksJson from '../data/stellarTracks.json';
@@ -106,6 +108,24 @@ export function radiusFromLuminosity(luminositySolar: number, teffK: number): nu
 export function luminosityFromRadius(radiusSolar: number, teffK: number): number {
   const t = teffK / SOLAR_TEFF_K;
   return radiusSolar * radiusSolar * t * t * t * t;
+}
+
+// ───────────────────────────── 重力による光の曲がり [ESTABLISHED（弱場）] ─────────────────────────────
+
+/** 2GM☉/c² [km]（IAU 2015 の GM☉ = 1.3271244×10²⁰ m³/s²） */
+export const SCHWARZSCHILD_KM_PER_SOLAR = (2 * 1.3271244e20) / (299792458 * 299792458) / 1000;
+/** 典型的な中性子星の半径 [km]（質量 1.4 M☉。状態方程式により 11〜13 km 程度で不確か） */
+export const NEUTRON_STAR_RADIUS_KM = 12;
+/** BH の質量（表示用の仮定 [M☉]）。実際の残骸の質量は不確か（src/physics/phaseTransitions.ts） */
+export const BLACK_HOLE_DISPLAY_MASS_SOLAR = 10;
+
+export function schwarzschildRadiusAU(massSolar: number): number {
+  return (SCHWARZSCHILD_KM_PER_SOLAR * massSolar * 1000) / AU_M;
+}
+
+/** 表面すれすれを通る光の曲がり角 α = 2R_s/R [rad]（弱場） */
+export function limbDeflectionRad(massSolar: number, radiusSolar: number): number {
+  return (2 * SCHWARZSCHILD_KM_PER_SOLAR * massSolar * 1000) / (radiusSolar * R_SUN_M);
 }
 
 // ───────────────────────────── トラック（JSON） ─────────────────────────────

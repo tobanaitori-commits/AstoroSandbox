@@ -16,6 +16,8 @@ import {
 import { remnantMassSolar, stellarFate } from '../../physics/phaseTransitions';
 import { photonTemperatureFromKeV, photonTemperatureK } from '../../physics/schwarzschild';
 import {
+  BLACK_HOLE_DISPLAY_MASS_SOLAR,
+  NEUTRON_STAR_RADIUS_KM,
   R_SUN_PER_AU,
   SOLAR_SYSTEM_PLANETS,
   TRACK_MARKERS,
@@ -23,7 +25,9 @@ import {
   adiabaticOrbitAU,
   boundAfterSuddenMassLoss,
   equilibriumTemperatureK,
+  limbDeflectionRad,
   planetEngulfmentAge,
+  schwarzschildRadiusAU,
   stellarStateAt,
   trackByMass,
   trackEndAge,
@@ -36,7 +40,7 @@ import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
 import { galacticRotationRowMajor } from '../../render/raytracer/skyfield';
-import { StellarScene, type StellarPlanetView } from '../../render/stellar/stellarScene';
+import { StellarScene, starDisplayRadiusAU, type StellarPlanetView, type StellarSceneState } from '../../render/stellar/stellarScene';
 import {
   DISTANCE_RANGE,
   MANUAL_SCALES,
@@ -61,7 +65,10 @@ import { StellarSim } from './scenario';
  * 時間：step の dt（画面の秒）だけで進む。撮影中は dt = 1/fps なので再現できる。
  *
  * UI コマンド（type 'experiment'）：preset, mass, play, replay, autoTimeScale, manualScale, stage, seekAge,
- *   scale, testPlanetAU, band, toneMapping
+ *   scale, testPlanetAU, band, toneMapping, approachStar
+ *
+ * 重力レンズ：星（崩壊後は残骸）の質量で天球を曲げる。誇張表示では大きさの倍率を R_s にも掛け、R_s/R を保つ。
+ * カメラの最短距離は天体の表示半径（BH は影の半径）の 1.3 倍。星がふくらむとカメラは押し出される。
  */
 
 const ORBIT_FOV_DEG = 40;
@@ -73,6 +80,15 @@ const ORBIT_DISPLAY_OMEGA = 0.35;
 const ESCAPE_DISPLAY_SPEED = 0.6;
 /** 試しの惑星のボンドアルベド */
 const TEST_PLANET_ALBEDO = 0.3;
+/** 若い中性子星の表面温度 [K]（表示用の代表値） */
+const NEUTRON_STAR_TEMP_K = 6e5;
+const R_SUN_KM = 695700;
+/** BH の影の臨界衝突パラメータ b_c / R_s */
+const SHADOW_OVER_RS = 1.5 * Math.sqrt(3);
+/** 「星に近づく」の距離（表示半径の倍数）。BH は影の半径の倍数 */
+const APPROACH_FACTOR = 8;
+const ARCSEC = Math.PI / 180 / 3600;
+
 /** 惑星の表示上の公転の初期位相 [rad] */
 const PLANET_PHASE: Record<string, number> = { mercury: 0.4, venus: 2.1, earth: 3.6, mars: 5.0, jupiter: 1.2, test: 4.3 };
 
@@ -97,6 +113,13 @@ function formatYears(years: number, prefix: 'age' | 'rate'): string {
   if (a < 1e6) return `@stellarEvolution.${prefix}.yr|value=${years.toFixed(a < 100 ? 1 : 0)}`;
   if (a < 1e9) return `@stellarEvolution.${prefix}.myr|value=${(years / 1e6).toFixed(3)}`;
   return `@stellarEvolution.${prefix}.gyr|value=${(years / 1e9).toFixed(4)}`;
+}
+
+/** 角度を読みやすい単位で（1° 未満は秒角） */
+function formatAngle(rad: number): string {
+  const arcsec = rad / ARCSEC;
+  if (arcsec < 3600) return `@stellarEvolution.angle.arcsec|value=${arcsec < 10 ? arcsec.toFixed(2) : arcsec.toFixed(0)}`;
+  return `@stellarEvolution.angle.deg|value=${((rad * 180) / Math.PI).toFixed(1)}`;
 }
 
 interface PlanetDef {
@@ -220,6 +243,7 @@ class StellarEvolutionExperiment implements ExperimentModule {
     rig.target = vec3(0, 0, 0);
     rig.setLimits(DISTANCE_RANGE.min, DISTANCE_RANGE.max);
     rig.distance = clampTo(DISTANCE_RANGE, d.distance);
+    this.updateCameraLimits(ctx);
     rig.yaw = THREE.MathUtils.degToRad(d.yawDeg);
     rig.pitch = THREE.MathUtils.degToRad(d.elevationDeg);
     this.resetMotion();
@@ -286,8 +310,17 @@ class StellarEvolutionExperiment implements ExperimentModule {
         }
         return;
       case 'scale':
-        if (typeof v === 'string' && (SCALE_MODES as readonly string[]).includes(v)) this.scale = v as ScaleMode;
+        if (typeof v === 'string' && (SCALE_MODES as readonly string[]).includes(v)) {
+          this.scale = v as ScaleMode;
+          this.updateCameraLimits(ctx);
+        }
         break;
+      case 'approachStar': {
+        this.updateCameraLimits(ctx);
+        ctx.cameraRig.distance = Math.max(ctx.cameraRig.minDistance, APPROACH_FACTOR * this.lensBody().outerAU);
+        this.resetMotion();
+        return;
+      }
       case 'testPlanetAU':
         if (typeof v === 'number') {
           this.testPlanetAU = clampTo(TEST_PLANET_RANGE, v);
@@ -311,6 +344,7 @@ class StellarEvolutionExperiment implements ExperimentModule {
       this.visualTime += dt;
       this.sim.advance(dt);
     }
+    this.updateCameraLimits(ctx);
     this.updateCamera(ctx, ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1));
     const pixelAngle = this.pixelAngle(ctx.drawingBufferHeight);
     if (this.hasPrev) {
@@ -335,6 +369,8 @@ class StellarEvolutionExperiment implements ExperimentModule {
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.min(1, aspect)));
     cam.up.set(0, 1, 0);
     cam.position.set(...ctx.cameraRig.position());
+    // BH・中性子星へ寄ると距離は 10⁻⁶ AU 以下になるので、近クリップ面も距離に合わせる（対数深度バッファ）
+    cam.near = THREE.MathUtils.clamp(ctx.cameraRig.distance * 1e-3, 1e-12, 1e-4);
     cam.lookAt(0, 0, 0);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
@@ -382,6 +418,65 @@ class StellarEvolutionExperiment implements ExperimentModule {
     return { ageYr: this.sim.ageYr - tip.ageYr, ionization: THREE.MathUtils.smoothstep(logTeff, 4.4, 4.7) };
   }
 
+  /**
+   * いまレンズになっている天体：質量 [M☉]、実際の半径 [R☉]（BH は R_s）、表示半径 [AU]（BH は影の半径）、
+   * 表示上の R_s [AU]、残骸の表面（中性子星）。誇張表示では R_s に大きさと同じ倍率を掛ける（R_s/R を保つ）。
+   */
+  private lensBody(): {
+    kind: 'star' | 'neutron_star' | 'black_hole';
+    massSolar: number;
+    radiusSolar: number;
+    outerAU: number;
+    lens: StellarSceneState['lens'];
+    remnantBody: StellarSceneState['remnantBody'];
+  } {
+    const { collapsed, remnant } = this.collapseInfo();
+    const scaleOf = (radiusSolar: number) => starDisplayRadiusAU(radiusSolar, this.scale) / (radiusSolar / R_SUN_PER_AU);
+    if (collapsed && remnant === 'black_hole') {
+      const rsSolar = schwarzschildRadiusAU(BLACK_HOLE_DISPLAY_MASS_SOLAR) * R_SUN_PER_AU;
+      const rs = starDisplayRadiusAU(rsSolar, this.scale);
+      return {
+        kind: 'black_hole',
+        massSolar: BLACK_HOLE_DISPLAY_MASS_SOLAR,
+        radiusSolar: rsSolar,
+        outerAU: SHADOW_OVER_RS * rs,
+        lens: { rsAU: rs, shadowAU: SHADOW_OVER_RS * rs },
+        remnantBody: null,
+      };
+    }
+    if (collapsed && remnant === 'neutron_star') {
+      const massSolar = remnantMassSolar(this.track.initialMassSolar).valueSolar ?? 1.4;
+      const radiusSolar = NEUTRON_STAR_RADIUS_KM / R_SUN_KM;
+      const k = scaleOf(radiusSolar);
+      const radiusAU = (radiusSolar / R_SUN_PER_AU) * k;
+      return {
+        kind: 'neutron_star',
+        massSolar,
+        radiusSolar,
+        outerAU: radiusAU,
+        lens: { rsAU: schwarzschildRadiusAU(massSolar) * k, shadowAU: 0 },
+        remnantBody: { radiusAU, tempK: NEUTRON_STAR_TEMP_K },
+      };
+    }
+    const st = stellarStateAt(this.track, this.sim.ageYr);
+    const k = scaleOf(st.radiusSolar);
+    return {
+      kind: 'star',
+      massSolar: st.massSolar,
+      radiusSolar: st.radiusSolar,
+      outerAU: starDisplayRadiusAU(st.radiusSolar, this.scale),
+      lens: { rsAU: schwarzschildRadiusAU(st.massSolar) * k, shadowAU: 0 },
+      remnantBody: null,
+    };
+  }
+
+  /** カメラが天体の中に入らないように最短距離を更新する（星がふくらむと押し出される） */
+  private updateCameraLimits(ctx: EngineContext): void {
+    const min = Math.max(1.3 * this.lensBody().outerAU, 1e-12);
+    const rig = ctx.cameraRig;
+    if (rig.minDistance !== min || rig.maxDistance !== DISTANCE_RANGE.max) rig.setLimits(min, Math.max(DISTANCE_RANGE.max, 2 * min));
+  }
+
   private configurePost(post: HdrPostPipeline): void {
     post.exposure = BAND_EXPOSURE[this.band];
     post.band = BAND_INDEX[this.band];
@@ -399,7 +494,10 @@ class StellarEvolutionExperiment implements ExperimentModule {
     const star = stellarStateAt(this.track, this.sim.ageYr);
     const nebula = this.nebulaState(star.logTeff);
     const { remnant } = this.collapseInfo();
+    const body = this.lensBody();
     scene.update({
+      lens: body.lens,
+      remnantBody: body.remnantBody,
       star,
       scale: this.scale,
       planets: this.planetViews(),
@@ -588,6 +686,27 @@ class StellarEvolutionExperiment implements ExperimentModule {
       stTestOrbitAU: test.aAU,
       stTestStatus: status(test),
       stEngulfedCount: `${planets.filter((p) => p.engulfed).length} / ${planets.length}`,
+      ...this.lensValues(),
+    };
+  }
+
+  /** 重力レンズの値：R_s、R_s/R、表面すれすれの曲がり角（弱場）、BH の質量の仮定 */
+  private lensValues(): Record<string, TelemetryValue> {
+    const b = this.lensBody();
+    const rsKm = schwarzschildRadiusAU(b.massSolar) * 1.495978707e8;
+    if (b.kind === 'black_hole') {
+      return {
+        stLensBody: '@stellarEvolution.fateStages.black_hole',
+        stRsKm: rsKm,
+        stShadowKm: SHADOW_OVER_RS * rsKm,
+        stBhMass: `@stellarEvolution.bhMassAssumed|value=${BLACK_HOLE_DISPLAY_MASS_SOLAR}`,
+      };
+    }
+    return {
+      stLensBody: b.kind === 'neutron_star' ? '@stellarEvolution.fateStages.neutron_star' : `@stellarEvolution.phases.${stellarStateAt(this.track, this.sim.ageYr).phase}`,
+      stRsKm: rsKm,
+      stCompactness: rsKm / (b.radiusSolar * R_SUN_KM),
+      stLimbDeflection: formatAngle(limbDeflectionRad(b.massSolar, b.radiusSolar)),
     };
   }
 
@@ -611,6 +730,7 @@ class StellarEvolutionExperiment implements ExperimentModule {
       logL: star.logL,
       logTeff: star.logTeff,
       collapsed,
+      lensKind: this.lensBody().kind,
     };
     for (const p of planets) state[`planet_${p.id}`] = p.engulfed ? 'engulfed' : 'orbiting';
     return {
@@ -630,12 +750,18 @@ class StellarEvolutionExperiment implements ExperimentModule {
     if (this.track.initialMassSolar === 1) add('OBSERVED', 'stPresentSun');
     add('ESTABLISHED', 'stStefanBoltzmann', 'stAdiabaticOrbit', 'stEquilibriumTemp');
     if (remnant !== 'white_dwarf') add('ESTABLISHED', 'stSuddenMassLoss');
-    add('APPROXIMATION', 'stTracks', 'stTransitions', 'stEngulfment');
+    add('APPROXIMATION', 'stTracks', 'stTransitions', 'stEngulfment', 'stLensing');
+    const lensKind = this.lensBody().kind;
+    if (lensKind === 'black_hole') {
+      add('ESTABLISHED', 'stBhShadow');
+      add('APPROXIMATION', 'stBhMassAssumed');
+    }
+    if (lensKind === 'neutron_star') add('APPROXIMATION', 'stNsRadius');
     if (remnant === 'white_dwarf') add('APPROXIMATION', 'stIfmr');
     add('ILLUSTRATIVE', 'stAppearance', 'stPlanetSizes', 'stTimeCompression');
     if (this.nebulaState(stellarStateAt(this.track, this.sim.ageYr).logTeff).ageYr >= 0) add('ILLUSTRATIVE', 'stNebula');
     if (collapsed) add('ILLUSTRATIVE', 'stSupernovaAppearance');
-    if (this.scale === 'exaggerated') add('ILLUSTRATIVE', 'stExaggeratedScale');
+    if (this.scale === 'exaggerated') add('ILLUSTRATIVE', 'stExaggeratedScale', 'stLensExaggerated');
     if (this.band !== 'visible') add('ILLUSTRATIVE', 'falseColor');
     if (this.toneMapping === 'scientific') add('APPROXIMATION', 'toneMapScientific');
     else add('ILLUSTRATIVE', 'toneMapCinematic');

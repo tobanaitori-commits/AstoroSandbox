@@ -9,9 +9,13 @@
  * 出典・区分：
  *   - 星の色：黒体の色度（有効温度）[APPROXIMATION]。周縁減光は太陽の一次近似の係数を流用 [APPROXIMATION]
  *   - 可視光以外の帯域の明るさ：その帯域の光子エネルギーでのプランク比 B_ν(T)/B_ν(T☉) を圧縮したもの [ILLUSTRATIVE]
+ *   - 重力レンズ（天球だけを曲げる）：弱場の曲がり角 2R_s/b を、有限距離の観測者から無限遠まで積分した (R_s/b)(1 + cos θ)
+ *     （nbody-lab の lensSkyFragment と同じ式）。強場（中性子星・BH の近く）では過小評価 [APPROXIMATION]。
+ *     BH の影は臨界衝突パラメータ b_c = (3√3/2) R_s [ESTABLISHED]。星・惑星・殻のメッシュは曲げない [APPROXIMATION]
  *   - 対流セルの大きさ（巨星ほど少数の巨大なセル, Schwarzschild 1975）、明るさの圧縮、惑星の昼夜：演出 [ILLUSTRATIVE]
  */
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
+import { GLSL_SKYFIELD } from '../raytracer/skyfield';
 
 const OUTPUT = /* glsl */ `
 uniform float uEncodeLdr;
@@ -41,6 +45,63 @@ precision highp sampler3D;
 ${GLSL_P1_COMMON}
 uniform float uTime;
 ${OUTPUT}
+`;
+
+/**
+ * 重力レンズで曲げた天球（カメラに追従、深度テストなし）。uLens = (位置, R_s)、R_s = 0 で曲げない。
+ * uShadowB > 0 のとき（BH）、b < uShadowB の光線は地平面に落ちるので暗くし、縁に光子リングの細い光を足す。
+ */
+export const lensSkyVertex = /* glsl */ `
+out vec3 vDir;
+void main() {
+  vDir = position;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0);
+}
+`;
+
+export const lensSkyFragment = /* glsl */ `
+precision highp float;
+precision highp int;
+precision highp sampler3D;
+${GLSL_P1_COMMON}
+${GLSL_SKYFIELD}
+uniform float uEncodeLdr;
+uniform int uBand;
+layout(location = 0) out highp vec4 fragColor;
+uniform float uPixelAngle;
+uniform float uSkyGain;
+uniform vec4 uLens;
+uniform float uShadowB;
+uniform float uRimGain;
+in vec3 vDir;
+void main() {
+  vec3 d = normalize(vDir);
+  vec3 dOut = d;
+  float visible = 1.0;
+  float rim = 0.0;
+  float rs = uLens.w;
+  if (rs > 0.0) {
+    vec3 rel = uLens.xyz - cameraPosition;
+    float dist = max(length(rel), 1e-12);
+    float along = dot(rel, d);
+    vec3 toLens = rel - d * along;
+    float b = max(length(toLens), 1e-14);
+    float alpha = min(rs / b * (1.0 + along / dist), 3.0);
+    dOut = normalize(d * cos(alpha) + (toLens / b) * sin(alpha));
+    if (uShadowB > 0.0 && along > 0.0) {
+      float edge = max(fwidth(b), 1e-14);
+      visible = smoothstep(uShadowB - edge, uShadowB + edge, b);
+      float x = (b - 1.04 * uShadowB) / max(0.05 * uShadowB, edge);
+      rim = exp(-x * x) + 0.18 * exp(-max(b - uShadowB, 0.0) / (0.35 * uShadowB));
+    }
+  }
+  float footprint = clamp(0.7 * length(fwidth(dOut)), uPixelAngle, 0.02);
+  vec3 c = max(p1Sky(dOut, footprint, uPixelAngle, 1.0, uBand, vec4(0.0)), vec3(0.0)) * uSkyGain;
+  vec3 rimColor = uBand == 0 ? vec3(1.0, 0.72, 0.42) : vec3(0.7);
+  c = (c + rimColor * rim * uRimGain) * visible;
+  if (uEncodeLdr > 0.5) c = c / (1.0 + c);
+  fragColor = vec4(c, 1.0);
+}
 `;
 
 /** 星の表面。uCellScale：対流セルの細かさ（巨星ほど小さい値 = 大きなセル）、uSpin：自転の位相 */
@@ -147,21 +208,3 @@ void main() {
 }
 `;
 
-/** BH の残骸：中心は暗く、光子リングの位置に細い光の輪（billboardVertex と組み合わせる）[ILLUSTRATIVE] */
-export const blackHoleFragment = /* glsl */ `
-precision highp float;
-precision highp int;
-uniform float uEncodeLdr;
-uniform float uIntensity;
-in vec2 vUv;
-layout(location = 0) out highp vec4 fragColor;
-void main() {
-  float r = length(vUv);
-  if (r >= 1.0) discard;
-  float x = (r - 0.35) / 0.035;
-  float halo = exp(-x * x) + 0.25 * exp(-max(r - 0.35, 0.0) * 9.0) * step(0.35, r);
-  vec3 c = vec3(1.0, 0.78, 0.55) * uIntensity * halo;
-  if (uEncodeLdr > 0.5) c = c / (1.0 + c);
-  fragColor = vec4(c, 1.0);
-}
-`;

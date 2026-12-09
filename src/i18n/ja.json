@@ -617,6 +617,16 @@
     "scaleNote": {
       "exaggerated": "誇張表示中：小さな星と惑星を拡大しています（輪の印は惑星の位置）。",
       "real": "実スケール表示中：主系列の太陽は 0.005 AU、地球は 0.00004 AU です。輪の印で位置を示します。"
+    },
+    "lensing": "重力レンズ",
+    "approachStar": "星に近づく",
+    "approachBlackHole": "ブラックホールに近づく",
+    "lensNote": "星も白色矮星も中性子星も、質量で背景の光を曲げます。表面すれすれの曲がり角は 2R_s/R（太陽 1.75″、白色矮星 約 80″、中性子星 約 40°）。誇張表示でも R_s/R は実際の値なので、目に見えて曲がるのは中性子星とブラックホールだけです。",
+    "lensNoteBh": "BH の影の半径は b_c = 2.6 R_s です。惑星系の縮尺（数 AU）からは 1 画素よりずっと小さいので、「ブラックホールに近づく」で寄ってください。背景の星が輪のように曲がり、影の縁に光子リングが見えます。",
+    "bhMassAssumed": "{value} M☉（仮定）",
+    "angle": {
+      "arcsec": "{value}″",
+      "deg": "{value}°（弱場の式。実際はもっと大きい）"
     }
   },
   "capture": {
@@ -946,7 +956,12 @@
     "stTimeCompression": "見かけの時間圧縮（段階ごとに再生速度が変わる）",
     "stNebula": "惑星状星雲の大きさ・色・消えるまでの時間",
     "stSupernovaAppearance": "超新星の閃光・殻・残骸の見た目、飛び去る惑星の動き",
-    "stExaggeratedScale": "誇張表示（小さな星と惑星を拡大）"
+    "stExaggeratedScale": "誇張表示（小さな星と惑星を拡大）",
+    "stLensing": "重力レンズ：弱場の曲がり角 2R_s/b で背景の星空だけを曲げる（強場では過小評価。星・惑星・殻は曲げない）",
+    "stBhShadow": "BH の影の半径 b_c = (3√3/2) R_s",
+    "stBhMassAssumed": "BH の質量は 10 M☉ と仮定（実際の残骸の質量は不確か）",
+    "stNsRadius": "中性子星の半径 12 km・質量 1.4 M☉（典型値、状態方程式により不確か）",
+    "stLensExaggerated": "誇張表示では R_s も大きさと同じ倍率で拡大（R_s/R は実際の値）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -1175,7 +1190,13 @@
     "stEarthStatus": "地球",
     "stTestOrbitAU": "試しの惑星の軌道 [AU]",
     "stTestStatus": "試しの惑星",
-    "stEngulfedCount": "飲み込まれた惑星"
+    "stEngulfedCount": "飲み込まれた惑星",
+    "stLensBody": "レンズになっている天体",
+    "stRsKm": "シュヴァルツシルト半径 R_s [km]",
+    "stShadowKm": "影の半径 b_c [km]",
+    "stBhMass": "BH の質量",
+    "stCompactness": "コンパクトさ R_s/R",
+    "stLimbDeflection": "表面すれすれの光の曲がり（弱場）"
   },
   "experiments": {
     "phase0Spike": {

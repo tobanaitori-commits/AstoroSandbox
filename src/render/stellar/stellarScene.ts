@@ -3,9 +3,10 @@ import type { ScaleMode } from '../../experiments/stellar-evolution/params';
 import type { RemnantKind } from '../../physics/phaseTransitions';
 import { R_SUN_PER_AU, type StellarState } from '../../physics/stellarEvolution';
 import { billboardVertex, glowFragment } from '../comet/cometShaders';
-import { shellFragment, skyFragment, skyVertex, surfaceVertex } from '../supernova/supernovaShaders';
+import { shellFragment, surfaceVertex } from '../supernova/supernovaShaders';
 import {
-  blackHoleFragment,
+  lensSkyFragment,
+  lensSkyVertex,
   markerFragment,
   orbitFragment,
   orbitVertex,
@@ -23,6 +24,8 @@ import {
  *   - 惑星の大きさは誇張（実スケールでは実際の半径。どちらでも位置は輪の印で示す）
  *   - 公転の速さは表示用（年齢の進み方とは無関係）
  *   - 惑星状星雲・超新星の殻の大きさは大幅に縮小
+ *   - 重力レンズ：誇張表示では天体の大きさを拡大しても R_s/R（コンパクトさ）を保つように R_s も同じ倍率で拡大する
+ *     （表面すれすれの曲がり角 2R_s/R は実際の値のまま）。値は実験側（StellarSceneState.lens）で決める
  */
 
 export interface StellarPlanetView {
@@ -54,6 +57,10 @@ export interface StellarSceneState {
   collapseAgeS: number;
   remnant: RemnantKind;
   flashGain: number;
+  /** 重力レンズ（星が原点）：表示上の R_s [AU] と、BH の影の臨界衝突パラメータ b_c [AU]（BH 以外は 0） */
+  lens: { rsAU: number; shadowAU: number };
+  /** 崩壊後に表面を描く残骸（中性子星）。表示上の半径 [AU] と表面温度 [K]。BH・崩壊前は null */
+  remnantBody: { radiusAU: number; tempK: number } | null;
 }
 
 interface PlanetStyle {
@@ -130,7 +137,8 @@ export class StellarScene {
   private readonly corona: Billboard;
   private readonly flash: Billboard;
   private readonly neutronStar: Billboard;
-  private readonly blackHole: Billboard;
+  /** 天球の重力レンズ */
+  private readonly lensU = { uLens: { value: new THREE.Vector4() }, uShadowB: { value: 0 }, uRimGain: { value: 0.9 } };
   private readonly nebulaOuter: { mesh: THREE.Mesh; u: { uColor: THREE.IUniform; uIntensity: THREE.IUniform } };
   private readonly nebulaInner: { mesh: THREE.Mesh; u: { uColor: THREE.IUniform; uIntensity: THREE.IUniform } };
   private readonly snShell: { mesh: THREE.Mesh; u: { uColor: THREE.IUniform; uIntensity: THREE.IUniform } };
@@ -151,9 +159,10 @@ export class StellarScene {
     this.mesh(
       new THREE.SphereGeometry(1000, 64, 48),
       this.material(
-        skyVertex,
-        skyFragment,
+        lensSkyVertex,
+        lensSkyFragment,
         {
+          ...this.lensU,
           uSkyCube: { value: skyCube },
           uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
           uPixelAngle: this.pixelAngle,
@@ -173,7 +182,6 @@ export class StellarScene {
     this.corona = this.billboard(glowFragment, 0xfff0dd, 0, 4);
     this.flash = this.billboard(glowFragment, 0xe6efff, 3, 6);
     this.neutronStar = this.billboard(glowFragment, 0xbcd4ff, 6, 5);
-    this.blackHole = this.billboard(blackHoleFragment, 0xffffff, 0, 5);
     this.nebulaOuter = this.shell(new THREE.Color(1.0, 0.3, 0.35));
     this.nebulaInner = this.shell(new THREE.Color(0.25, 0.95, 0.8));
     this.snShell = this.shell(new THREE.Color(0.6, 0.72, 1.0));
@@ -187,16 +195,23 @@ export class StellarScene {
     const collapsed = s.collapseAgeS >= 0;
     const rDisp = starDisplayRadiusAU(st.radiusSolar, s.scale);
 
-    // ── 星 ──
-    this.star.visible = !collapsed;
-    this.star.scale.setScalar(Math.max(rDisp, 1e-7));
-    this.starU.uTempK.value = st.teffK;
+    // ── 重力レンズ ──
+    (this.lensU.uLens.value as THREE.Vector4).set(0, 0, 0, s.lens.rsAU);
+    this.lensU.uShadowB.value = s.lens.shadowAU;
+
+    // ── 星（崩壊後は中性子星の表面）──
+    const body = collapsed ? s.remnantBody : null;
+    const bodyR = body ? body.radiusAU : rDisp;
+    const bodyT = body ? body.tempK : st.teffK;
+    this.star.visible = !collapsed || body !== null;
+    this.star.scale.setScalar(Math.max(bodyR, 1e-12));
+    this.starU.uTempK.value = bodyT;
     // 表面輝度 ∝ T⁴ の差は大きすぎるので圧縮（露出の演出）[ILLUSTRATIVE]
     // 低温の巨星は露出を抑えて色（橙〜赤）が飛ばないようにする
-    this.starU.uIntensity.value = 0.95 * THREE.MathUtils.clamp(Math.pow(st.teffK / 5772, 0.9), 0.4, 4);
+    this.starU.uIntensity.value = 0.95 * THREE.MathUtils.clamp(Math.pow(bodyT / 5772, 0.9), 0.4, 4);
     // 表面重力が小さい（半径が大きい）ほど少数の大きなセル
-    this.starU.uCellScale.value = THREE.MathUtils.clamp(9 - 2.2 * Math.log10(Math.max(st.radiusSolar, 0.01)), 1.8, 12);
-    this.starU.uContrast.value = st.teffK < 4500 ? 0.55 : st.teffK > 20000 ? 0.12 : 0.3;
+    this.starU.uCellScale.value = body ? 12 : THREE.MathUtils.clamp(9 - 2.2 * Math.log10(Math.max(st.radiusSolar, 0.01)), 1.8, 12);
+    this.starU.uContrast.value = bodyT < 4500 ? 0.55 : bodyT > 20000 ? 0.12 : 0.3;
     this.setBillboard(this.corona, collapsed ? 0 : 0.35, Math.max(rDisp * 3.2, 0.02));
     this.corona.u.uColor.value.copy(this.starColorFor(st.teffK));
 
@@ -219,8 +234,8 @@ export class StellarScene {
       this.snShell.mesh.scale.setScalar(0.3 + 1.4 * age);
       this.snShell.u.uIntensity.value = 1.3 * Math.exp(-age / 6);
     }
-    this.setBillboard(this.neutronStar, collapsed && s.remnant === 'neutron_star' ? 0.9 * smooth(0.5, 3, age) : 0, 0.12);
-    this.setBillboard(this.blackHole, collapsed && s.remnant === 'black_hole' ? 0.6 * smooth(0.5, 3, age) : 0, 0.18);
+    // 中性子星の周りの淡い光（表面は this.star で描く）
+    this.setBillboard(this.neutronStar, body ? 0.5 * smooth(0.5, 3, age) : 0, Math.max(6 * bodyR, 1e-9));
 
     // ── 惑星 ──
     const starColor = this.starColorFor(st.teffK);

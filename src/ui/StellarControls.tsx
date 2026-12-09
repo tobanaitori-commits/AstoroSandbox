@@ -225,6 +225,12 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       />
       {note('stellarEvolution.engulfNote')}
 
+      <SubHeading>{t('stellarEvolution.lensing')}</SubHeading>
+      <ToggleButton active={false} onClick={() => send('approachStar')}>
+        {t(s.lensKind === 'black_hole' ? 'stellarEvolution.approachBlackHole' : 'stellarEvolution.approachStar')}
+      </ToggleButton>
+      {note(s.lensKind === 'black_hole' ? 'stellarEvolution.lensNoteBh' : 'stellarEvolution.lensNote')}
+
       <SubHeading>{t('stellarEvolution.scaleMode')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {SCALE_MODES.map((m) => (

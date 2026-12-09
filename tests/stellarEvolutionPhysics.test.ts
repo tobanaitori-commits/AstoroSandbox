@@ -19,8 +19,11 @@ import {
   SOLAR_SYSTEM_PLANETS,
   STELLAR_TRACKS,
   TRACK_MASSES,
+  NEUTRON_STAR_RADIUS_KM,
   adiabaticOrbitAU,
   boundAfterSuddenMassLoss,
+  limbDeflectionRad,
+  schwarzschildRadiusAU,
   equilibriumTemperatureK,
   luminosityFromRadius,
   parseStellarTracks,
@@ -275,5 +278,25 @@ describe('planets: orbital expansion, equilibrium temperature and engulfment', (
     expect(s.radiusSolar / R_SUN_PER_AU).toBeGreaterThanOrEqual(a * (1 - 1e-6));
     const before = stellarStateAt(track, age - 1e5);
     expect(before.radiusSolar / R_SUN_PER_AU).toBeLessThan(adiabaticOrbitAU(0.387, 1, before.massSolar));
+  });
+});
+
+describe('gravitational light bending (weak field, α = 2R_s/b)', () => {
+  const ARCSEC = Math.PI / 180 / 3600;
+  it('R_s = 2GM/c²: 10 M☉ → 29.5 km (SPEC §10.3)', () => {
+    expect(schwarzschildRadiusAU(10) * 1.495978707e8).toBeCloseTo(29.53, 1);
+  });
+
+  it('grazing the Sun: 1.75″ (Eddington 1919)', () => {
+    expect(limbDeflectionRad(1, 1) / ARCSEC).toBeCloseTo(1.75, 2);
+  });
+
+  it('a white dwarf bends ~10² times more, a neutron star is a strong lens', () => {
+    const wd = limbDeflectionRad(0.57, 0.0125) / ARCSEC;
+    expect(wd).toBeGreaterThan(60);
+    expect(wd).toBeLessThan(100);
+    const ns = limbDeflectionRad(1.4, NEUTRON_STAR_RADIUS_KM / 695700);
+    expect(ns).toBeGreaterThan(0.5);
+    expect(ns).toBeLessThan(1);
   });
 });

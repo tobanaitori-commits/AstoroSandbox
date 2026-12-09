@@ -617,6 +617,16 @@
     "scaleNote": {
       "exaggerated": "Exaggerated: small stars and planets are enlarged (rings mark the planets).",
       "real": "Real scale: the main-sequence Sun is 0.005 AU and the Earth 0.00004 AU across in radius. Rings mark the positions."
+    },
+    "lensing": "Gravitational lensing",
+    "approachStar": "Approach the star",
+    "approachBlackHole": "Approach the black hole",
+    "lensNote": "Stars, white dwarfs and neutron stars all bend background light by their mass. Grazing the surface the angle is 2R_s/R (Sun 1.75″, white dwarf ~80″, neutron star ~40°). R_s/R keeps its real value even in the exaggerated view, so only neutron stars and black holes bend light visibly.",
+    "lensNoteBh": "The shadow radius of the black hole is b_c = 2.6 R_s. At the scale of the planetary system (a few AU) it is far smaller than a pixel, so use “Approach the black hole”. Background stars are bent into rings and a photon ring lines the shadow.",
+    "bhMassAssumed": "{value} M☉ (assumed)",
+    "angle": {
+      "arcsec": "{value}″",
+      "deg": "{value}° (weak-field formula; actually larger)"
     }
   },
   "capture": {
@@ -946,7 +956,12 @@
     "stTimeCompression": "Time compression (playback speed changes by stage)",
     "stNebula": "Size, colours and lifetime of the planetary nebula",
     "stSupernovaAppearance": "Supernova flash, shell and remnant appearance; motion of escaping planets",
-    "stExaggeratedScale": "Exaggerated display (small stars and planets enlarged)"
+    "stExaggeratedScale": "Exaggerated display (small stars and planets enlarged)",
+    "stLensing": "Gravitational lensing: weak-field angle 2R_s/b applied to the background sky only (underestimates strong fields; stars, planets and shells are not lensed)",
+    "stBhShadow": "Black-hole shadow radius b_c = (3√3/2) R_s",
+    "stBhMassAssumed": "Black-hole mass assumed to be 10 M☉ (the actual remnant mass is uncertain)",
+    "stNsRadius": "Neutron star radius 12 km, mass 1.4 M☉ (typical; uncertain with the equation of state)",
+    "stLensExaggerated": "In the exaggerated view R_s is scaled with the size (R_s/R keeps its real value)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1175,7 +1190,13 @@
     "stEarthStatus": "Earth",
     "stTestOrbitAU": "Test planet orbit [AU]",
     "stTestStatus": "Test planet",
-    "stEngulfedCount": "Planets swallowed"
+    "stEngulfedCount": "Planets swallowed",
+    "stLensBody": "Lensing body",
+    "stRsKm": "Schwarzschild radius R_s [km]",
+    "stShadowKm": "Shadow radius b_c [km]",
+    "stBhMass": "Black-hole mass",
+    "stCompactness": "Compactness R_s/R",
+    "stLimbDeflection": "Light bending grazing the surface (weak field)"
   },
   "experiments": {
     "phase0Spike": {
