@@ -87,3 +87,119 @@ describe('nbody-lab mercury-1pn-precession → sandbox bh-precession', () => {
     expect(Math.abs(sandboxShift / precessionPerOrbit(1, 1, 0.5, 9) - 1)).toBeLessThan(0.05);
   });
 });
+
+// ───────────── 6C-2：kerr-bh・compact-objects のプリセット（ADR 0021 §6） ─────────────
+// 比べるのは、元の実験がレイトレーサーへ渡す値（カメラの位置 [r_g・R_s]・観測者のテトラッド・スピン・円盤・ジェット・視野角）。
+// 元の実験のカメラは OrbitCameraRig（注視点 = BH、距離は r_g（kerr）・星の半径（compact））。
+
+import { OrbitCameraRig } from '../src/core/cameraRig';
+import type { Float64Vec3 } from '../src/core/floatingOrigin';
+import { MASS_SOLAR } from '../src/experiments/bh-showcase/params';
+import { compactPresetById } from '../src/experiments/compact-objects/params';
+import { SIM_SPEED, kerrPresetById } from '../src/experiments/kerr-bh/params';
+import { sceneCamera, type SandboxPresetId } from '../src/experiments/sandbox/params';
+import { compactness, displaySpinHz } from '../src/physics/neutronStar';
+import { kerrAxisymmetricTetrad, kerrZamoTetrad } from '../src/physics/kerr';
+import { staticTetrad } from '../src/physics/schwarzschild';
+import { cameraObserver, chooseExactBody, exactKindOf, kerrCameraObserver, toRaytracerUnits } from '../src/render/sandbox/exactRouting';
+import { C_SI, GM_SUN_SI, schwarzschildRadius } from '../src/world/units';
+
+const rigPos = (distance: number, yawDeg: number, elevationDeg: number, target: Float64Vec3 = [0, 0, 0]): Float64Vec3 => {
+  const rig = new OrbitCameraRig();
+  rig.target = target;
+  rig.distance = distance;
+  rig.yaw = (yawDeg * Math.PI) / 180;
+  rig.pitch = (elevationDeg * Math.PI) / 180;
+  return rig.position();
+};
+
+/** sandbox がプリセットを開いたときの、厳密に描く天体とカメラの位置 [その天体の r_s] */
+function sandboxExactSetup(id: SandboxPresetId) {
+  const doc = sandboxPresetScene(id);
+  const w = new World();
+  w.load(doc);
+  const cam = sceneCamera(doc.view);
+  const focus = doc.view!.focus!;
+  const target = w.position(focus);
+  const camPos = rigPos(cam.distance, cam.yawDeg, cam.elevationDeg, target);
+  const body = w.body(focus)!;
+  const rs = schwarzschildRadius(body.derived.mass);
+  const chosen = chooseExactBody([{ id: focus, pos: target, rs }], camPos, null);
+  const posRs = toRaytracerUnits({ camPos, bhPos: target, rs, c: C, time: 0 }).pos;
+  return { spec: body.spec as unknown as Record<string, number>, mass: body.derived.mass, cam, chosen, focus, posRs };
+}
+
+const maxAbsDiff = (a: readonly number[], b: readonly number[]) => Math.max(...a.map((x, i) => Math.abs(x - b[i])));
+
+describe('kerr-bh のプリセットを sandbox で（6C-2、ADR 0021 §6）', () => {
+  for (const [sbId, kerrId] of [
+    ['kerr-high-spin-shadow', 'high-spin-shadow'],
+    ['kerr-relativistic-jet', 'relativistic-jet'],
+  ] as const) {
+    it(`${sbId}：BH・円盤・ジェット・カメラの位置 [r_g]・ZAMO のテトラッド・視野角が kerr-bh の ${kerrId} と同じ`, () => {
+      const k = kerrPresetById(kerrId)!.params;
+      const s = sandboxExactSetup(sbId);
+      // 天体の属性
+      expect(s.mass).toBeCloseTo(MASS_SOLAR[k.mass], 6);
+      expect(s.spec.spin).toBe(k.spin);
+      expect(s.spec.disk).toBe(k.disk ? 1 : 0);
+      expect(s.spec.jet).toBe(k.jet ? 1 : 0);
+      expect(s.spec.diskTiltDeg).toBe(k.tiltDeg);
+      // 厳密に描く（カーのレイトレーサー）
+      expect(s.chosen).toBe(s.focus);
+      expect(exactKindOf('black_hole', s.spec.spin)).toBe('kerr');
+      // カメラ：sandbox は r_s 単位 → r_g = r_s/2 単位
+      const posRg = s.posRs.map((x) => 2 * x) as Float64Vec3;
+      const ref = rigPos(k.cameraDistance!, k.yawDeg!, k.elevationDeg!);
+      expect(maxAbsDiff(posRg, ref)).toBeLessThan(1e-6 * k.cameraDistance!);
+      expect(s.cam.fovDeg).toBe(k.fovDeg);
+      // 観測者のテトラッド（kerr-bh の buildObserver と同じ作り方）
+      const sb = kerrCameraObserver(posRg, k.spin, [0, 0, 0]);
+      const kt = kerrAxisymmetricTetrad(ref, k.spin, kerrZamoTetrad(ref, k.spin).u);
+      expect(sb.kind).toBe('zamo');
+      expect(maxAbsDiff(sb.tetrad!.u, kt.u)).toBeLessThan(1e-6);
+      for (let i = 0; i < 3; i++) expect(maxAbsDiff(sb.tetrad!.e[i], kt.e[i])).toBeLessThan(1e-6);
+    });
+  }
+});
+
+describe('compact-objects の pulsar-lensing を sandbox で（6C-2、ADR 0021 §6）', () => {
+  it('中性子星・自転・磁軸・カメラの位置 [R_s]・静止観測者のテトラッド・視野角が同じ', () => {
+    const c = compactPresetById('pulsar-lensing')!.params;
+    const s = sandboxExactSetup('pulsar-lensing');
+    expect(s.mass).toBe(c.nsMass);
+    expect(s.spec.radiusKm).toBe(c.nsRadiusKm);
+    expect(s.spec.spinHz).toBe(c.spinHz);
+    expect(s.spec.magneticTiltDeg).toBe(c.magneticTiltDeg);
+    expect(s.chosen).toBe(s.focus);
+    expect(exactKindOf('neutron_star', 0)).toBe('neutron_star');
+    // compact-objects：カメラの距離は星の半径単位 → レイトレーサーへは R_s 単位（× R/R_s = 1/u）
+    const starRadiusRs = 1 / compactness(c.nsMass, c.nsRadiusKm);
+    const ref = rigPos(c.cameraDistance! * starRadiusRs, c.yawDeg!, c.elevationDeg!);
+    // 太陽単位の r_s（units.ts）と km の r_s（schwarzschild.ts）は定数の桁の違いだけ
+    expect(maxAbsDiff(s.posRs, ref)).toBeLessThan(1e-5 * c.cameraDistance! * starRadiusRs);
+    expect(s.cam.fovDeg).toBe(40); // compact-objects の ORBIT_FOV_DEG
+    const sb = cameraObserver(s.posRs, [0, 0, 0]);
+    const ct = staticTetrad(ref);
+    expect(sb.kind).toBe('static');
+    expect(maxAbsDiff(sb.tetrad.u, ct.u)).toBeLessThan(1e-5);
+    for (let i = 0; i < 3; i++) expect(maxAbsDiff(sb.tetrad.e[i], ct.e[i])).toBeLessThan(1e-5);
+  });
+});
+
+describe('6C-2 のプリセットの時間の速さ（ADR 0021 §6）', () => {
+  it('kerr-bh の 2 種：1 実秒で座標時が kerr-bh の ZAMO と同じだけ進む（SIM_SPEED [r_g/c]）', () => {
+    for (const id of ['kerr-high-spin-shadow', 'kerr-relativistic-jet'] as const) {
+      const doc = sandboxPresetScene(id);
+      const secondsPerReal = 10 ** doc.time!.log10Rate;
+      const rgOverC = (doc.bodies[0].spec as { mass: number }).mass * (GM_SUN_SI / C_SI ** 3);
+      expect(secondsPerReal / rgOverC).toBeCloseTo(SIM_SPEED.zamo, 4);
+    }
+  });
+
+  it('pulsar-lensing：1 実秒で回る回数が compact-objects の表示の自転（displaySpinHz）と同じ', () => {
+    const doc = sandboxPresetScene('pulsar-lensing');
+    const spinHz = (doc.bodies[0].spec as { spinHz: number }).spinHz;
+    expect(spinHz * 10 ** doc.time!.log10Rate).toBeCloseTo(displaySpinHz(spinHz), 4);
+  });
+});

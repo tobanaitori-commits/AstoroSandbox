@@ -1622,6 +1622,18 @@
         "title": "Neutron star binary (Hulse–Taylor)",
         "desc": "Period 7.75 h, eccentricity 0.617. 1PN advances periastron by about 4.2° per year (gravitational-wave decay is not included in 6B)."
       },
+      "kerr-high-spin-shadow": {
+        "title": "D-shaped shadow of a spinning black hole (from kerr-bh, χ = 0.998)",
+        "desc": "A near-maximally spinning 10⁸ M☉ black hole seen from slightly above its equator (28 r_g). The shadow is lopsided, with a flat edge on the prograde side, and the disk reaches almost to the horizon."
+      },
+      "kerr-relativistic-jet": {
+        "title": "Relativistic jets and a precessing disk (from kerr-bh, χ = 0.95)",
+        "desc": "With the disk tilted 15° from the spin axis, the disk and jet axis slowly precess around it. The approaching jet is bright and blue-white; the receding one is faint and red."
+      },
+      "pulsar-lensing": {
+        "title": "Pulsar: seeing the far side (from compact-objects, 1.4 M☉, 12 km)",
+        "desc": "A neutron star bends light so strongly that parts of its far side are visible. It spins at 30 Hz and the beams from its magnetic axis sweep around (frame dragging and oblateness from the spin are ignored)."
+      },
       "empty": {
         "title": "Empty",
         "desc": "Empty space. Right-click to place any body."

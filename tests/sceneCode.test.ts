@@ -137,3 +137,59 @@ describe('6C（ADR 0021 §5）：BH の円盤・ジェット、中性子星の�
     expect(doc.bodies[0].spec).toMatchObject({ disk: 1, diskTiltDeg: 25, jet: 0 });
   });
 });
+
+describe('6C（ADR 0021 §6）：シーンの視点（方位角・仰角・視野角）', () => {
+  const withView = (view: Record<string, unknown>) =>
+    parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'black_hole', mass: 10, spin: 0, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+      view,
+    });
+
+  it('方位角・仰角・視野角を読み、範囲の外は収める（仰角 ±89°、視野角 20〜120°）', () => {
+    expect(withView({ focus: 1, distance: 5, yawDeg: 20, elevationDeg: 12, fovDeg: 48 }).view).toEqual({
+      focus: 1,
+      distance: 5,
+      yawDeg: 20,
+      elevationDeg: 12,
+      fovDeg: 48,
+    });
+    expect(withView({ focus: 1, distance: 5, elevationDeg: 120, fovDeg: 5 }).view).toMatchObject({ elevationDeg: 89, fovDeg: 20 });
+  });
+
+  it('書いていなければ持たない（6B までのシーンはそのまま）', () => {
+    expect(withView({ focus: 1, distance: 5 }).view).toEqual({ focus: 1, distance: 5 });
+    expect(withView({ focus: 1, distance: 5, yawDeg: 'x' }).view).toEqual({ focus: 1, distance: 5 });
+  });
+
+  it('符号で往復しても視点が変わらない', () => {
+    const doc = withView({ focus: 1, distance: 5, yawDeg: -30, elevationDeg: 8, fovDeg: 100 });
+    expect(decodeSceneCode(encodeSceneCode(doc))!.view).toEqual(doc.view);
+    expect(decodeSceneCode(encodeSceneCode(withView({ focus: 1, distance: 5 })))!.view).toEqual({ focus: 1, distance: 5 });
+  });
+});
+
+describe('6C（ADR 0021 §6）：シーンの時間の速さ（手動）', () => {
+  const withTime = (time: unknown) =>
+    parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'black_hole', mass: 10, spin: 0, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+      time,
+    });
+
+  it('log10Rate を読み、手動の速さの範囲に収める。書いていなければ持たない', () => {
+    expect(withTime({ log10Rate: -1.5 }).time).toEqual({ log10Rate: -1.5 });
+    expect(withTime({ log10Rate: 99 }).time).toEqual({ log10Rate: 9 });
+    expect(withTime({ log10Rate: 'x' }).time).toBeUndefined();
+    expect(withTime(undefined).time).toBeUndefined();
+  });
+
+  it('符号で往復しても変わらない', () => {
+    const doc = withTime({ log10Rate: 3.25 });
+    expect(decodeSceneCode(encodeSceneCode(doc))!.time).toEqual({ log10Rate: 3.25 });
+  });
+});

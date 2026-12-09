@@ -1,5 +1,5 @@
 import type { Float64Vec3 } from '../../core/floatingOrigin';
-import { horizonRadius, kerrSchildRadius, kerrZamoTetrad } from '../../physics/kerr';
+import { horizonRadius, kerrAxisymmetricTetrad, kerrSchildRadius, kerrZamoTetrad } from '../../physics/kerr';
 import { boostedTetrad, raindropTetrad, staticTetrad, type Tetrad } from '../../physics/schwarzschild';
 import type { BodyClass } from '../../world/bodies';
 
@@ -101,7 +101,8 @@ export function kerrCameraObserver(
 ): { kind: CameraObserverKind; tetrad: Tetrad | null } {
   const r = kerrSchildRadius(posRg, chi);
   if (!(r > KERR_UNCOMPUTED_BELOW * horizonRadius(chi))) return { kind: 'uncomputed', tetrad: null };
-  const base = kerrZamoTetrad(posRg, chi);
+  // kerr-bh と同じ軸対称な空間の向き（R̂・ŷ・φ̂ から作る）。像が方位で回らない（ADR 0021 §6）
+  const base = kerrAxisymmetricTetrad(posRg, chi, kerrZamoTetrad(posRg, chi).u);
   const b2 = betaBh[0] ** 2 + betaBh[1] ** 2 + betaBh[2] ** 2;
   if (!(b2 > 0)) return { kind: 'zamo', tetrad: base };
   const s = b2 < 0.98 ? 1 : Math.sqrt(0.98 / b2);

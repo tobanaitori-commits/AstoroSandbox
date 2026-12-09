@@ -69,6 +69,7 @@ import {
   JET_LENGTH,
   KERR_DISK_OUTER,
   PRECESSION_RADIUS,
+  SIM_SPEED,
 } from './params';
 
 /**
@@ -85,8 +86,6 @@ import {
  * UI コマンド（type 'experiment'）：view, preset, spin, tiltDeg, orbitRadius, jet, disk, mass, band, toneMapping
  */
 
-/** 再生速度 [r_g/c（座標時）/ 実時間 s]（演出値。HUD に倍率を表示） */
-const SIM_SPEED: Record<KerrObserverMode, number> = { zamo: 4, prograde: 1.5 };
 /** 撮影時の横帯の行数（カーは 1 画素が重いので Phase 1 より細かく分ける） */
 const OFFLINE_STRIP_ROWS = 120;
 

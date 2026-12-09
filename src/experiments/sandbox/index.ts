@@ -59,6 +59,8 @@ import {
   sandboxPresetScene,
   type PlacePlane,
   type SandboxPresetId,
+  DEFAULT_SCENE_CAMERA,
+  sceneCamera,
 } from './params';
 import { DragSession } from './drag';
 
@@ -85,7 +87,7 @@ import { DragSession } from './drag';
  * （1.05 r_s より内側は雨滴の観測者）。
  */
 
-const FOV_DEG = 45;
+const FOV_DEG = DEFAULT_SCENE_CAMERA.fovDeg;
 const NEAR = 1e-3;
 const FAR = 1e5;
 /** カメラの距離の範囲 [R☉]（中性子星の近く 〜 数千 au） */
@@ -147,7 +149,14 @@ class SandboxExperiment implements ExperimentModule {
   private focusId: number | null = null;
   /** 天体を追わないときの注視点 */
   private center: Float64Vec3 = [0, 0, 0];
-  private viewDistance = 400;
+  private viewDistance: number = DEFAULT_SCENE_CAMERA.distance;
+  /** 開いたときの視点の向き [deg] と縦の視野角（シーンの view、ADR 0021 §6） */
+  private viewYawDeg: number = DEFAULT_SCENE_CAMERA.yawDeg;
+  private viewElevationDeg: number = DEFAULT_SCENE_CAMERA.elevationDeg;
+  private fovDeg: number = FOV_DEG;
+  /** 今の視点の向き（シーンへ書き出す用。step で rig から写す） */
+  private camYaw = 0;
+  private camPitch = 0;
   private exaggerate = true;
   private plane: PlacePlane = 'xz';
   private clipboard: NewBodySpec | null = null;
@@ -217,8 +226,15 @@ class SandboxExperiment implements ExperimentModule {
     this.selectedId = null;
     this.focusId = doc.view?.focus ?? null;
     this.center = this.massCenter();
-    this.viewDistance = doc.view?.distance ?? 400;
-    this.time = { ...this.time, paused: false };
+    const cam = sceneCamera(doc.view);
+    this.viewDistance = cam.distance;
+    this.viewYawDeg = cam.yawDeg;
+    this.viewElevationDeg = cam.elevationDeg;
+    this.fovDeg = cam.fovDeg;
+    // シーンが速さを決めていれば手動、なければ自動（ADR 0021 §6）
+    this.time = doc.time
+      ? applyTimeAction({ ...this.time, paused: false }, { kind: 'rate', log10Rate: doc.time.log10Rate })
+      : { ...this.time, paused: false, mode: 'auto' };
     this.snapshots.clear();
     this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.world.snapshot());
     this.trails.clear();
@@ -244,8 +260,10 @@ class SandboxExperiment implements ExperimentModule {
     const rig = ctx.cameraRig;
     rig.setLimits(DISTANCE_LIMITS.min, DISTANCE_LIMITS.max);
     rig.distance = Math.min(DISTANCE_LIMITS.max, Math.max(DISTANCE_LIMITS.min, this.viewDistance));
-    rig.yaw = THREE.MathUtils.degToRad(20);
-    rig.pitch = THREE.MathUtils.degToRad(35);
+    rig.yaw = THREE.MathUtils.degToRad(this.viewYawDeg);
+    rig.pitch = THREE.MathUtils.degToRad(this.viewElevationDeg);
+    this.camYaw = rig.yaw;
+    this.camPitch = rig.pitch;
     rig.target = this.target();
     this.resetMotion();
   }
@@ -505,6 +523,8 @@ class SandboxExperiment implements ExperimentModule {
     // 追う天体に注視点を合わせる
     ctx.cameraRig.target = this.target();
     this.scale = ctx.cameraRig.distance;
+    this.camYaw = ctx.cameraRig.yaw;
+    this.camPitch = ctx.cameraRig.pitch;
     this.camPos = ctx.cameraRig.position();
     this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1));
     this.routeExact();
@@ -548,7 +568,7 @@ class SandboxExperiment implements ExperimentModule {
 
   private updateCamera(aspect: number): void {
     const cam = this.camera;
-    const half = Math.tan(THREE.MathUtils.degToRad(FOV_DEG) / 2);
+    const half = Math.tan(THREE.MathUtils.degToRad(this.fovDeg) / 2);
     cam.aspect = aspect;
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.min(1, aspect)));
     const t = this.target();
@@ -817,7 +837,7 @@ class SandboxExperiment implements ExperimentModule {
       yaw: rig.yaw,
       pitch: rig.pitch,
       target: this.target(),
-      fovDeg: FOV_DEG,
+      fovDeg: this.fovDeg,
     };
   }
 
@@ -997,7 +1017,14 @@ class SandboxExperiment implements ExperimentModule {
   /** 今の状態を時刻 0 のシーンにしたもの（共有・書き出し、ADR 0017 §2.5） */
   private currentScene(): SceneDoc {
     const doc = this.world.toScene();
-    doc.view = { focus: this.focusId, distance: this.scale };
+    doc.view = {
+      focus: this.focusId,
+      distance: this.scale,
+      yawDeg: THREE.MathUtils.radToDeg(this.camYaw),
+      elevationDeg: THREE.MathUtils.radToDeg(this.camPitch),
+    };
+    if (this.fovDeg !== FOV_DEG) doc.view.fovDeg = this.fovDeg;
+    if (this.time.mode === 'manual') doc.time = { log10Rate: this.time.log10Rate };
     return doc;
   }
 

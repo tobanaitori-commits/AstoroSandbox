@@ -2,6 +2,7 @@
  * シーン JSON（ADR 0016 §2.5）。単位系は太陽単位（units.ts）：位置 R☉、速度 R☉/t₀、質量 M☉。
  * 読み込み（parseScene）は形式を確かめ、範囲外の値は収め、知らない種類・壊れた要素は捨てる。
  */
+import { RATE_LOG10_RANGE } from '../core/timeControl';
 import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
 
 export type Vec3 = [number, number, number];
@@ -18,8 +19,27 @@ export interface SceneDoc {
   bodies: SceneBody[];
   gravity: { onePN: boolean };
   /** 開いたときのカメラ（任意） */
-  view?: { focus: number | null; distance: number };
+  view?: SceneView;
+  /** 開いたときの時間の速さ（任意。書けば手動：1 実秒あたり基準の時計が 10^log10Rate 秒、ADR 0021 §6） */
+  time?: { log10Rate: number };
 }
+
+/**
+ * 開いたときのカメラ。distance は R☉。yawDeg・elevationDeg は注視する天体から見たカメラの向き
+ * （OrbitCameraRig と同じ：オフセット = (cos e sin y, sin e, cos e cos y)）。fovDeg は縦の視野角（横長の画面で）。
+ * 方位角・仰角・視野角は 6C で足した（ADR 0021 §6）。書いていなければ sandbox の既定。
+ */
+export interface SceneView {
+  focus: number | null;
+  distance: number;
+  yawDeg?: number;
+  elevationDeg?: number;
+  fovDeg?: number;
+}
+
+/** 視点の範囲（仰角は真上・真下を避ける） */
+export const VIEW_ELEVATION_MAX_DEG = 89;
+export const VIEW_FOV_RANGE = { min: 20, max: 120, default: 45 } as const;
 
 export function emptyScene(): SceneDoc {
   return { format: 'astrosandbox-scene', version: 1, bodies: [], gravity: { onePN: true } };
@@ -86,7 +106,15 @@ export function parseScene(raw: unknown): SceneDoc {
   if (isRecord(raw.gravity) && typeof raw.gravity.onePN === 'boolean') doc.gravity.onePN = raw.gravity.onePN;
   if (isRecord(raw.view) && finite(raw.view.distance) && raw.view.distance > 0) {
     const f = raw.view.focus;
-    doc.view = { focus: finite(f) && seen.has(f) ? f : null, distance: raw.view.distance };
+    const view: SceneView = { focus: finite(f) && seen.has(f) ? f : null, distance: raw.view.distance };
+    const { yawDeg, elevationDeg, fovDeg } = raw.view;
+    if (finite(yawDeg)) view.yawDeg = yawDeg;
+    if (finite(elevationDeg)) view.elevationDeg = Math.max(-VIEW_ELEVATION_MAX_DEG, Math.min(VIEW_ELEVATION_MAX_DEG, elevationDeg));
+    if (finite(fovDeg)) view.fovDeg = Math.max(VIEW_FOV_RANGE.min, Math.min(VIEW_FOV_RANGE.max, fovDeg));
+    doc.view = view;
+  }
+  if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
+    doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
   return doc;
 }
@@ -99,5 +127,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     bodies: doc.bodies.map((b) => ({ ...b.spec, position: [...b.position], velocity: [...b.velocity] })),
     gravity: { ...doc.gravity },
     ...(doc.view ? { view: { ...doc.view } } : {}),
+    ...(doc.time ? { time: { ...doc.time } } : {}),
   };
 }

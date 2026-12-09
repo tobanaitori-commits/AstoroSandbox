@@ -14,6 +14,8 @@ import { BANDS, MASSES, TONE_MAPS, type MassPreset, type RadiusRange } from '../
 /** zamo：局所非回転観測者（カメラで位置を操作）／ prograde：赤道面の順行円軌道（半径スライダー） */
 export type KerrObserverMode = 'zamo' | 'prograde';
 export const KERR_OBSERVER_MODES: readonly KerrObserverMode[] = ['zamo', 'prograde'];
+/** 再生速度 [r_g/c（座標時）/ 実時間 s]（演出値。HUD に倍率を表示）。sandbox のプリセットの手動の速さもこれから決める */
+export const SIM_SPEED: Record<KerrObserverMode, number> = { zamo: 4, prograde: 1.5 };
 
 export type KerrPresetId = 'high-spin-shadow' | 'relativistic-jet' | 'extreme-time-dilation';
 export const KERR_PRESET_IDS: readonly KerrPresetId[] = ['high-spin-shadow', 'relativistic-jet', 'extreme-time-dilation'];

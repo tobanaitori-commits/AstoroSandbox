@@ -78,3 +78,17 @@ ADR 0020 で、bh-showcase・kerr-bh・compact-objects・sun-showcase の全プ�
   時刻 t は sandbox の座標時（太陽単位 → 秒）。
 - シーンの符号は **v2**（BH・中性子星のパラメータの並びを伸ばした）。v1 の符号も読み、足した値は既定（円盤・ジェットなし、自転 0）。
   JSON の `disk`・`jet` は 0/1 と true/false のどちらも読む。
+
+## 6. 6C-2 のプリセットとシーンの視点・時間（2026-12-10）
+
+- シーン JSON の `view` に `yawDeg`・`elevationDeg`・`fovDeg`（縦の視野角、20〜120°）を、新しく `time.log10Rate`（手動の速さ）を足した。
+  どれも任意で、書いていなければ今までどおり（方位 20°・仰角 35°・視野角 45°・速さは自動）。符号は v2 のまま短いキー `y`・`e`・`o`・`t` を足す。
+  シーンに速さがなければ、開いたときに速さを自動へ戻す（前のプリセットの手動の速さを持ち越さない）。
+- 載せ替えたプリセット：`kerr-high-spin-shadow`・`kerr-relativistic-jet`（kerr-bh の同名、10⁸ M☉）、`pulsar-lensing`（compact-objects の同名）。
+  同等性テスト（tests/presetEquivalence.test.ts）で、レイトレーサーへ渡すカメラの位置 [r_g・R_s]・観測者のテトラッド・スピン・円盤・ジェット・
+  視野角・時間の速さ（kerr-bh の 4 r_g/c 毎秒、compact の表示の自転 displaySpinHz）が元の実験と同じことを確かめる。
+- sandbox のカーの ZAMO のテトラッドは kerr-bh と同じ `kerrAxisymmetricTetrad`（空間の向きを R̂・ŷ・φ̂ から作る）に揃えた。
+- 残る違い（同等性テストの外）：
+  - kerr-bh の ZAMO のカメラは時空の引きずりで BH のまわりを回る（方位が進む）。sandbox のカメラは注視する天体に対して止まっている。
+  - compact-objects の中性子星の表面の格子（重力がなければ隠れる部分を橙で示す）は sandbox ではまだ出さない（表示の設定 `display` は 6C-3）。
+  - `extreme-time-dilation`（順行の円軌道の観測者）は 6C-3 の「周回の観測者」で載せ替える。

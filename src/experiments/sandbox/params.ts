@@ -3,10 +3,13 @@ import bhPrecession from '../../data/scenes/bh-precession.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
 import innerSolarSystem from '../../data/scenes/inner-solar-system.json';
+import kerrHighSpinShadow from '../../data/scenes/kerr-high-spin-shadow.json';
+import kerrRelativisticJet from '../../data/scenes/kerr-relativistic-jet.json';
 import pythagorean from '../../data/scenes/pythagorean.json';
+import pulsarLensing from '../../data/scenes/pulsar-lensing.json';
 import nsBinary from '../../data/scenes/neutron-star-binary.json';
 import sunEarth from '../../data/scenes/sun-earth.json';
-import { parseScene, type SceneDoc } from '../../world/scene';
+import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../../world/scene';
 
 /**
  * sandbox のシーンのプリセット（ADR 0016 §2.5、src/data/scenes/*.json）。
@@ -30,6 +33,9 @@ import { parseScene, type SceneDoc } from '../../world/scene';
  *       G(M+m)/(a c²) = 1/81（= (v/c)² の目安）、離心率 0.5 の軌道に置く（a ≈ 714 R☉ ≈ 3.32 au、周期 ≈ 26 時間）。
  *       初期値はニュートンのケプラー軌道の遠点（nbody-lab と同じ）。近点で GM/(rc²) ≈ 0.025 なので 1PN の範囲内。
  *       近点が 1 周あたり 6πGM/(a(1−e²)c²) ≈ 17.8° 進む（nbody-lab と同じ無次元の条件）。恒星の潮汐破壊半径（約 160 R☉）は近点（約 357 R☉）より内側。
+ *     - kerr-high-spin-shadow・kerr-relativistic-jet：kerr-bh の同名のプリセット（質量 10⁸ M☉、カメラは ZAMO）を、
+ *       BH 1 個とシーンの視点（距離 = kerr-bh の r_g 単位の距離 × GM/c²、方位角・仰角・視野角は同じ値）で作ったもの（ADR 0021 §6）。
+ *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
  */
 
 export const SANDBOX_PRESET_IDS = [
@@ -40,6 +46,9 @@ export const SANDBOX_PRESET_IDS = [
   'bh-precession',
   'bh-companion',
   'neutron-star-binary',
+  'kerr-high-spin-shadow',
+  'kerr-relativistic-jet',
+  'pulsar-lensing',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -53,6 +62,9 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'inner-solar-system': innerSolarSystem,
   'figure-eight': figureEight,
   pythagorean,
+  'kerr-high-spin-shadow': kerrHighSpinShadow,
+  'kerr-relativistic-jet': kerrRelativisticJet,
+  'pulsar-lensing': pulsarLensing,
   empty,
 };
 
@@ -72,3 +84,16 @@ export const PLANE_NORMAL: Record<Exclude<PlacePlane, 'view'>, [number, number, 
 
 /** 自動の速さ：いちばん短い力学的な時間が画面で何秒になるか（ADR 0016 §2.8） */
 export const AUTO_SECONDS_PER_DYNAMICAL_TIME = 20;
+
+/** シーンに視点が書いていないときの既定（距離 [R☉]・方位角・仰角 [deg]・縦の視野角 [deg]） */
+export const DEFAULT_SCENE_CAMERA = { distance: 400, yawDeg: 20, elevationDeg: 35, fovDeg: VIEW_FOV_RANGE.default } as const;
+
+/** シーンの view → 開いたときのカメラ（OrbitCameraRig の distance・yaw・pitch と視野角。ADR 0021 §6） */
+export function sceneCamera(view: SceneView | undefined): { distance: number; yawDeg: number; elevationDeg: number; fovDeg: number } {
+  return {
+    distance: view?.distance ?? DEFAULT_SCENE_CAMERA.distance,
+    yawDeg: view?.yawDeg ?? DEFAULT_SCENE_CAMERA.yawDeg,
+    elevationDeg: view?.elevationDeg ?? DEFAULT_SCENE_CAMERA.elevationDeg,
+    fovDeg: view?.fovDeg ?? DEFAULT_SCENE_CAMERA.fovDeg,
+  };
+}

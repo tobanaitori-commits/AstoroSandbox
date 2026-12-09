@@ -158,7 +158,10 @@
   - [x] 6C-2（前半）：スピンのある BH はカーのレイトレーサー（Kerr–Schild、r_g 単位、カメラは ZAMO、地平面の 1.03 倍より内側は「未計算」で黒）、中性子星は中性子星のレイトレーサー（PG、自転・扁平は無視 `[APPROXIMATION]`、星の内部は未計算）で描く。
     `src/render/sandbox/exactView.ts`（3 種のレイトレーサーを必要なときに作る）。テスト +4（ZAMO の正規直交・ブースト・未計算の境目、種類の振り分け）。ヘッドレス Chrome：χ = 0.95 の BH から 12.5 r_s、中性子星から 6 R_s を確認
   - [x] 6C-2（後半・属性）：BH に降着円盤・円盤の傾き（歳差）・ジェット、中性子星に自転とパルサーのビームを属性として足し、元の実験と同じ式・定数（各 params.ts へ移した）で描く。シーンの符号 v2（v1 も読める）。ADR 0021 §5
-  - [ ] 6C-2（後半・プリセット）：kerr-bh 3 種と compact `pulsar-lensing` を sandbox のプリセットに（同等性テスト付き。視点・表示の設定をシーン JSON に足す必要あり）
+  - [x] 6C-2（後半・プリセット）：`kerr-high-spin-shadow`・`kerr-relativistic-jet`・`pulsar-lensing` を sandbox のプリセットに（同等性テスト付き）。シーン JSON に視点の方位角・仰角・視野角と手動の速さを足した。ADR 0021 §6
+  - [ ] kerr-bh `extreme-time-dilation`（順行の円軌道の観測者）→ 6C-3 の周回の観測者で
+  - [ ] 中性子星の表面の格子（compact の `grid`）を sandbox でも出す → 6C-3 の `display` で
+  - [ ] 実機確認：kerr の 2 プリセット・パルサーの見た目と fps（kerr-bh・compact-objects と並べて比べる）
   - [ ] 6C-1 の実機確認：BH に寄ったときの fps（キューブマップ 6 面＋レイトレーサー）、境目（1000／1300 r_s）での切り替わり、地平面の内側の見え方（SwiftShader では中心を向くと全面黒。bh-showcase の内側も SwiftShader では黒になるので実機で）、厳密に描くあいだ ◆ と格子が出ないこと
   - [x] nbody `mercury-1pn-precession` → sandbox `bh-precession`（光速は変えず、いて座 A* の質量の BH と 1 M☉ の恒星で同じ無次元の条件 G(M+m)/(ac²) = 1/81・e = 0.5 を作った）。同等性テスト `tests/presetEquivalence.test.ts`：1 周あたりの近点移動が nbody-lab の実測と 1% 以内で一致
   - [ ] 載せ替え：`bh-showcase` 4 種（`planet-surface`・`infall-comparison`・`hover-vs-fall`・`time-clocks`）
