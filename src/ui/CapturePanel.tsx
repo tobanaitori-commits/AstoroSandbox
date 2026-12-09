@@ -121,6 +121,7 @@ function viewLabelKey(view: CameraKeyframe['view'], experimentId: string | null)
   if (view === 'binary_bh' || view === 'precession' || view === 'tde' || view === 'three_body') {
     return `nbodyLab.views.${view}`;
   }
+  if (view === 'stellar_system') return 'stellarEvolution.view';
   if (view === 'sn1987a' || view === 'type_ia' || view === 'light_echo') {
     return `supernovaLab.views.${view}`;
   }

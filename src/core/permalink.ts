@@ -4,7 +4,9 @@
  *   ?exp=bh-showcase&preset=hover-vs-fall&view=split&mass=supermassive&band=visible&tm=cinematic&r0=2.2&disk=1&grid=0
  *
  * - exp   ：実験 ID（'bh-showcase' | 'kerr-bh' | 'sun-showcase' | 'compact-objects' | 'comet-showcase' | 'nbody-lab' |
- *           'supernova-lab' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ *           'supernova-lab' | 'stellar-evolution' | 'phase0-spike'）。不正・欠落は 'bh-showcase'。
+ * - stellar-evolution：preset / m（初期質量 [M☉]：1 | 5 | 15 | 25）/ scale（exaggerated | real）/
+ *           tp（試しの惑星の最初の軌道 [AU]）/ auto / band / tm。
  * - supernova-lab：preset / view（sn1987a | type_ia | light_echo）/ sheet（ダスト層の距離 [ly]）/ auto / band / tm。
  * - nbody-lab：preset / view（binary_bh | precession | tde | three_body）/ integ（yoshida4 | dopri45）/
  *           sys（figure8 | pythagorean）/ cv（c/v）/ q（質量比）/ mbh（BH 質量 [M☉]）/ pen（貫通度 β）/ pn / jet / band / tm。
@@ -117,6 +119,18 @@ import {
   type SupernovaPresetId,
   type SupernovaViewId,
 } from '../experiments/supernova-lab/params';
+import {
+  DEFAULT_STELLAR_PRESET_ID,
+  SCALE_MODES,
+  STELLAR_PRESET_IDS,
+  TEST_PLANET_RANGE,
+  clampTo as clampStellar,
+  stellarPresetById,
+  stellarPresetToConfig,
+  type ScaleMode,
+  type StellarPresetId,
+} from '../experiments/stellar-evolution/params';
+import { TRACK_MASSES } from '../physics/stellarEvolution';
 import { clampSpin } from '../physics/kerr';
 import { INTEGRATOR_KINDS, type IntegratorKind } from '../physics/nbodyIntegrators';
 import type { ObservationBand } from '../render/post/hdrPostPipeline';
@@ -130,6 +144,7 @@ export type PermalinkExperiment =
   | 'comet-showcase'
   | 'nbody-lab'
   | 'supernova-lab'
+  | 'stellar-evolution'
   | 'phase0-spike';
 export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'bh-showcase',
@@ -139,12 +154,17 @@ export const PERMALINK_EXPERIMENTS: readonly PermalinkExperiment[] = [
   'comet-showcase',
   'nbody-lab',
   'supernova-lab',
+  'stellar-evolution',
   'phase0-spike',
 ];
 
 export interface PermalinkState {
   exp: PermalinkExperiment;
-  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId | SupernovaPresetId;
+  preset?: BhPresetId | KerrPresetId | SunPresetId | CompactPresetId | CometPresetId | NbodyPresetId | SupernovaPresetId | StellarPresetId;
+  /** stellar-evolution：初期質量 [M☉]・表示スケール・試しの惑星の軌道 [AU] */
+  initialMassSolar?: number;
+  scale?: ScaleMode;
+  testPlanetAU?: number;
   /** supernova-lab の最初のダスト層の距離 [ly]（autoTimeScale は comet-showcase と共用） */
   sheetDistanceLy?: number;
   /** nbody-lab（jet は kerr-bh と共用） */
@@ -552,6 +572,52 @@ function supernovaConfig(s: PermalinkState): PresetConfig {
   return c;
 }
 
+// ───────────────────────────── stellar-evolution ─────────────────────────────
+
+/** 値の集まり（クエリ or telemetry().state）から stellar-evolution の状態を検証して取り出す */
+function stellarState(get: (key: string) => unknown, fromQuery: boolean): PermalinkState {
+  const out: PermalinkState = { exp: 'stellar-evolution' };
+  const preset = oneOf(STELLAR_PRESET_IDS, get('preset'));
+  if (preset) out.preset = preset;
+  const rawMass = get(fromQuery ? 'm' : 'initialMassSolar');
+  const mass = rawMass === null || rawMass === undefined || String(rawMass).trim() === '' ? Number.NaN : Number(rawMass);
+  if (TRACK_MASSES.includes(mass)) out.initialMassSolar = mass;
+  const scale = oneOf(SCALE_MODES, get('scale'));
+  if (scale) out.scale = scale;
+  const rawTp = get(fromQuery ? 'tp' : 'testPlanetAU');
+  if (rawTp !== null && rawTp !== undefined && String(rawTp).trim() !== '') {
+    const n = Number(rawTp);
+    if (Number.isFinite(n)) out.testPlanetAU = roundRadius(clampStellar(TEST_PLANET_RANGE, n));
+  }
+  const rawAuto = get(fromQuery ? 'auto' : 'autoTimeScale');
+  const auto = typeof rawAuto === 'boolean' ? rawAuto : typeof rawAuto === 'string' ? parseBool(rawAuto) : undefined;
+  if (auto !== undefined) out.autoTimeScale = auto;
+  const band = oneOf(BANDS, get('band'));
+  const tm = oneOf(TONE_MAPS, get(fromQuery ? 'tm' : 'toneMapping'));
+  if (band) out.band = band;
+  if (tm) out.tm = tm;
+  return out;
+}
+
+function stellarConfig(s: PermalinkState): PresetConfig {
+  const base = stellarPresetById(s.preset ?? DEFAULT_STELLAR_PRESET_ID) ?? stellarPresetById(DEFAULT_STELLAR_PRESET_ID)!;
+  const c: Record<string, string | number | boolean> = { ...stellarPresetToConfig(base) };
+  if (s.initialMassSolar !== undefined && s.initialMassSolar !== base.params.initialMassSolar) {
+    c.initialMassSolar = s.initialMassSolar;
+    // プリセットのカメラと開始マーカーは元の質量専用
+    delete c.cameraDistance;
+    delete c.elevationDeg;
+    delete c.yawDeg;
+    delete c.startMarker;
+  }
+  if (s.scale) c.scale = s.scale;
+  if (s.testPlanetAU !== undefined) c.testPlanetAU = s.testPlanetAU;
+  if (s.autoTimeScale !== undefined) c.autoTimeScale = s.autoTimeScale;
+  if (s.band) c.band = s.band;
+  if (s.tm) c.toneMapping = s.tm;
+  return c;
+}
+
 /** 状態 → クエリ文字列（'?exp=…'）。キーの順序は固定。 */
 export function encodePermalink(s: PermalinkState): string {
   const parts: [string, string][] = [['exp', s.exp]];
@@ -620,6 +686,14 @@ export function encodePermalink(s: PermalinkState): string {
     if (s.jet !== undefined) parts.push(['jet', s.jet ? '1' : '0']);
     if (s.band) parts.push(['band', s.band]);
     if (s.tm) parts.push(['tm', s.tm]);
+  } else if (s.exp === 'stellar-evolution') {
+    if (s.preset) parts.push(['preset', s.preset]);
+    if (s.initialMassSolar !== undefined) parts.push(['m', String(s.initialMassSolar)]);
+    if (s.scale) parts.push(['scale', s.scale]);
+    if (s.testPlanetAU !== undefined && Number.isFinite(s.testPlanetAU)) parts.push(['tp', String(roundRadius(s.testPlanetAU))]);
+    if (s.autoTimeScale !== undefined) parts.push(['auto', s.autoTimeScale ? '1' : '0']);
+    if (s.band) parts.push(['band', s.band]);
+    if (s.tm) parts.push(['tm', s.tm]);
   } else if (s.exp === 'supernova-lab') {
     if (s.preset) parts.push(['preset', s.preset]);
     if (s.view) parts.push(['view', s.view]);
@@ -654,6 +728,7 @@ export function decodePermalink(search: string): PermalinkState {
   if (exp === 'comet-showcase') return cometState((k) => params.get(k), true);
   if (exp === 'nbody-lab') return nbodyState((k) => params.get(k), true);
   if (exp === 'supernova-lab') return supernovaState((k) => params.get(k), true);
+  if (exp === 'stellar-evolution') return stellarState((k) => params.get(k), true);
   if (exp !== 'bh-showcase') return out;
 
   const preset = oneOf(PRESET_IDS, params.get('preset'));
@@ -693,6 +768,7 @@ export function permalinkToPresetConfig(s: PermalinkState): PresetConfig | undef
   if (s.exp === 'comet-showcase') return cometConfig(s);
   if (s.exp === 'nbody-lab') return nbodyConfig(s);
   if (s.exp === 'supernova-lab') return supernovaConfig(s);
+  if (s.exp === 'stellar-evolution') return stellarConfig(s);
   if (s.exp !== 'bh-showcase') return undefined;
   const base = presetById(s.preset ?? DEFAULT_PRESET_ID) ?? presetById(DEFAULT_PRESET_ID);
   const c: Record<string, string | number | boolean> = base ? { ...presetToConfig(base) } : {};
@@ -721,6 +797,7 @@ export function permalinkFromState(exp: PermalinkExperiment, state: Record<strin
   if (exp === 'comet-showcase') return cometState((k) => state[k], false);
   if (exp === 'nbody-lab') return nbodyState((k) => state[k], false);
   if (exp === 'supernova-lab') return supernovaState((k) => state[k], false);
+  if (exp === 'stellar-evolution') return stellarState((k) => state[k], false);
   if (exp !== 'bh-showcase') return { exp };
   const out: PermalinkState = { exp };
   const preset = oneOf(PRESET_IDS, state.preset);

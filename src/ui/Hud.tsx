@@ -18,6 +18,7 @@ import { formatNumber, formatValue, translateTelemetryString } from './format';
 import { KerrControls } from './KerrControls';
 import { NbodyControls } from './NbodyControls';
 import { Panel, SubHeading, ToggleButton } from './primitives';
+import { StellarControls } from './StellarControls';
 import { SunControls } from './SunControls';
 import { SupernovaControls } from './SupernovaControls';
 import { useTelemetry } from './useTelemetry';
@@ -30,6 +31,7 @@ export type ExperimentId =
   | 'comet-showcase'
   | 'nbody-lab'
   | 'supernova-lab'
+  | 'stellar-evolution'
   | 'phase0-spike';
 export const EXPERIMENT_IDS: readonly ExperimentId[] = [
   'bh-showcase',
@@ -39,6 +41,7 @@ export const EXPERIMENT_IDS: readonly ExperimentId[] = [
   'comet-showcase',
   'nbody-lab',
   'supernova-lab',
+  'stellar-evolution',
   'phase0-spike',
 ];
 const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
@@ -49,6 +52,7 @@ const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
   'comet-showcase': 'experiments.selector.cometShowcase',
   'nbody-lab': 'experiments.selector.nbodyLab',
   'supernova-lab': 'experiments.selector.supernovaLab',
+  'stellar-evolution': 'experiments.selector.stellarEvolution',
   'phase0-spike': 'experiments.selector.phase0',
 };
 
@@ -135,6 +139,10 @@ const EMPHASIZED_KEYS = new Set([
   'snLuminosityW',
   'iaWdMassSolar',
   'echoSpeedC',
+  'stAge',
+  'stLuminositySolar',
+  'stRadiusSolar',
+  'stEarthStatus',
 ]);
 
 function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
@@ -573,6 +581,8 @@ export function Hud({
             <NbodyControls tel={tel} t={t} send={send} />
           ) : activeId === 'supernova-lab' ? (
             <SupernovaControls tel={tel} t={t} send={send} />
+          ) : activeId === 'stellar-evolution' ? (
+            <StellarControls tel={tel} t={t} send={send} />
           ) : (
             <BhShowcaseControls tel={tel} t={t} send={send} />
           )}

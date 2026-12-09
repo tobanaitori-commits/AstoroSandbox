@@ -1,0 +1,75 @@
+{
+  "source": "MIST v1.2 ([Fe/H] = 0, v/v_crit = 0.4) の EEP トラックを参考に丸めた代表値（Choi et al. 2016, ApJ 823, 102; Dotter 2016, ApJS 222, 8）。白色矮星の冷却は半径一定（L ∝ R²T⁴）で外挿。原典ファイルとの照合は docs/TODO.md §4 を参照。",
+  "units": { "ageYr": "yr (ZAMS = 0)", "logL": "log10(L / L_sun)", "logTeff": "log10(T_eff / K)", "massSolar": "M_sun" },
+  "tracks": [
+    {
+      "initialMassSolar": 1,
+      "points": [
+        { "ageYr": 0, "logL": -0.16, "logTeff": 3.751, "massSolar": 1, "phase": "ms", "marker": "zams" },
+        { "ageYr": 4.57e9, "logL": 0.0, "logTeff": 3.7613, "massSolar": 1, "phase": "ms", "marker": "present" },
+        { "ageYr": 8.0e9, "logL": 0.18, "logTeff": 3.765, "massSolar": 1, "phase": "ms" },
+        { "ageYr": 9.6e9, "logL": 0.27, "logTeff": 3.758, "massSolar": 1, "phase": "subgiant", "marker": "tams" },
+        { "ageYr": 10.6e9, "logL": 0.4, "logTeff": 3.69, "massSolar": 0.999, "phase": "rgb", "marker": "rgbBase" },
+        { "ageYr": 11.6e9, "logL": 1.0, "logTeff": 3.665, "massSolar": 0.995, "phase": "rgb" },
+        { "ageYr": 12.1e9, "logL": 2.0, "logTeff": 3.62, "massSolar": 0.97, "phase": "rgb" },
+        { "ageYr": 12.25e9, "logL": 3.0, "logTeff": 3.54, "massSolar": 0.8, "phase": "rgb" },
+        { "ageYr": 12.28e9, "logL": 3.4, "logTeff": 3.48, "massSolar": 0.75, "phase": "rgb", "marker": "rgbTip" },
+        { "ageYr": 12.281e9, "logL": 1.65, "logTeff": 3.68, "massSolar": 0.75, "phase": "core_he", "marker": "heIgnition" },
+        { "ageYr": 12.38e9, "logL": 1.75, "logTeff": 3.67, "massSolar": 0.745, "phase": "agb" },
+        { "ageYr": 12.4e9, "logL": 2.6, "logTeff": 3.58, "massSolar": 0.73, "phase": "agb" },
+        { "ageYr": 12.415e9, "logL": 3.3, "logTeff": 3.5, "massSolar": 0.7, "phase": "agb" },
+        { "ageYr": 12.4185e9, "logL": 3.75, "logTeff": 3.44, "massSolar": 0.57, "phase": "post_agb", "marker": "agbTip" },
+        { "ageYr": 12.41851e9, "logL": 3.7, "logTeff": 3.9, "massSolar": 0.57, "phase": "post_agb" },
+        { "ageYr": 12.41853e9, "logL": 3.6, "logTeff": 5.0, "massSolar": 0.57, "phase": "post_agb", "marker": "planetaryNebula" },
+        { "ageYr": 12.4188e9, "logL": 1.36, "logTeff": 5.0, "massSolar": 0.57, "phase": "white_dwarf", "marker": "whiteDwarf" },
+        { "ageYr": 12.4288e9, "logL": -0.44, "logTeff": 4.602, "massSolar": 0.57, "phase": "white_dwarf" },
+        { "ageYr": 13.42e9, "logL": -2.85, "logTeff": 4.0, "massSolar": 0.57, "phase": "white_dwarf" },
+        { "ageYr": 20.42e9, "logL": -4.06, "logTeff": 3.699, "massSolar": 0.57, "phase": "white_dwarf" }
+      ]
+    },
+    {
+      "initialMassSolar": 5,
+      "points": [
+        { "ageYr": 0, "logL": 2.74, "logTeff": 4.23, "massSolar": 5, "phase": "ms", "marker": "zams" },
+        { "ageYr": 6.0e7, "logL": 2.87, "logTeff": 4.2, "massSolar": 5, "phase": "ms" },
+        { "ageYr": 9.5e7, "logL": 3.0, "logTeff": 4.15, "massSolar": 4.99, "phase": "hertzsprung_gap", "marker": "tams" },
+        { "ageYr": 9.75e7, "logL": 2.85, "logTeff": 3.66, "massSolar": 4.99, "phase": "rgb", "marker": "rgbBase" },
+        { "ageYr": 9.85e7, "logL": 3.1, "logTeff": 3.62, "massSolar": 4.98, "phase": "core_he", "marker": "heIgnition" },
+        { "ageYr": 9.9e7, "logL": 2.95, "logTeff": 3.7, "massSolar": 4.98, "phase": "core_he" },
+        { "ageYr": 1.04e8, "logL": 3.05, "logTeff": 4.0, "massSolar": 4.97, "phase": "core_he", "marker": "blueLoop" },
+        { "ageYr": 1.12e8, "logL": 3.15, "logTeff": 3.65, "massSolar": 4.95, "phase": "agb" },
+        { "ageYr": 1.13e8, "logL": 3.6, "logTeff": 3.58, "massSolar": 4.9, "phase": "agb" },
+        { "ageYr": 1.138e8, "logL": 4.2, "logTeff": 3.52, "massSolar": 1.0, "phase": "post_agb", "marker": "agbTip" },
+        { "ageYr": 1.13801e8, "logL": 4.15, "logTeff": 4.5, "massSolar": 1.0, "phase": "post_agb" },
+        { "ageYr": 1.13805e8, "logL": 4.1, "logTeff": 5.2, "massSolar": 1.0, "phase": "post_agb", "marker": "planetaryNebula" },
+        { "ageYr": 1.139e8, "logL": 0.91, "logTeff": 5.1, "massSolar": 1.0, "phase": "white_dwarf", "marker": "whiteDwarf" },
+        { "ageYr": 1.1139e9, "logL": -2.78, "logTeff": 4.176, "massSolar": 1.0, "phase": "white_dwarf" },
+        { "ageYr": 5.1139e9, "logL": -4.11, "logTeff": 3.845, "massSolar": 1.0, "phase": "white_dwarf" }
+      ]
+    },
+    {
+      "initialMassSolar": 15,
+      "points": [
+        { "ageYr": 0, "logL": 4.32, "logTeff": 4.49, "massSolar": 15, "phase": "ms", "marker": "zams" },
+        { "ageYr": 8.0e6, "logL": 4.47, "logTeff": 4.46, "massSolar": 14.9, "phase": "ms" },
+        { "ageYr": 1.1e7, "logL": 4.62, "logTeff": 4.4, "massSolar": 14.7, "phase": "hertzsprung_gap", "marker": "tams" },
+        { "ageYr": 1.11e7, "logL": 4.7, "logTeff": 4.1, "massSolar": 14.7, "phase": "hertzsprung_gap" },
+        { "ageYr": 1.12e7, "logL": 4.75, "logTeff": 3.62, "massSolar": 14.6, "phase": "rsg", "marker": "rsg" },
+        { "ageYr": 1.23e7, "logL": 4.85, "logTeff": 3.56, "massSolar": 13.5, "phase": "rsg" },
+        { "ageYr": 1.29e7, "logL": 5.0, "logTeff": 3.55, "massSolar": 12.6, "phase": "rsg", "marker": "collapse" }
+      ]
+    },
+    {
+      "initialMassSolar": 25,
+      "points": [
+        { "ageYr": 0, "logL": 4.9, "logTeff": 4.58, "massSolar": 25, "phase": "ms", "marker": "zams" },
+        { "ageYr": 5.5e6, "logL": 5.05, "logTeff": 4.54, "massSolar": 24.5, "phase": "ms" },
+        { "ageYr": 6.9e6, "logL": 5.18, "logTeff": 4.45, "massSolar": 23.8, "phase": "hertzsprung_gap", "marker": "tams" },
+        { "ageYr": 7.0e6, "logL": 5.22, "logTeff": 4.0, "massSolar": 23.5, "phase": "hertzsprung_gap" },
+        { "ageYr": 7.05e6, "logL": 5.25, "logTeff": 3.6, "massSolar": 23.0, "phase": "rsg", "marker": "rsg" },
+        { "ageYr": 7.6e6, "logL": 5.32, "logTeff": 3.56, "massSolar": 16, "phase": "rsg" },
+        { "ageYr": 7.75e6, "logL": 5.35, "logTeff": 3.57, "massSolar": 14, "phase": "rsg", "marker": "collapse" }
+      ]
+    }
+  ]
+}

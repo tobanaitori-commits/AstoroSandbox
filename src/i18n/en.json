@@ -496,8 +496,131 @@
     "earthView": "View from Earth",
     "earthViewNote": "The order of lighting is what an observer at Earth records. Other viewpoints show it mapped into 3D."
   },
+  "stellarEvolution": {
+    "presets": {
+      "sunFuture": "The Sun’s future: Mercury and Venus are swallowed",
+      "intermediateBlueLoop": "5 M☉: a blue loop, then a white dwarf",
+      "massiveNeutronStar": "15 M☉: red supergiant to neutron star",
+      "veryMassiveBlackHole": "25 M☉: to a black hole (uncertain)"
+    },
+    "presetDesc": {
+      "sunFuture": "Starts from today’s Sun (4.6 billion years old). In about 5 billion years it becomes a red giant and swallows Mercury, then Venus on the asymptotic giant branch. In this model the Earth barely survives (studies that include tides find it is swallowed).",
+      "intermediateBlueLoop": "A star of 5 solar masses leaves the main sequence after about 100 million years. While burning helium it makes a “blue loop” to the left on the HR diagram, and ends as a white dwarf of about one solar mass.",
+      "massiveNeutronStar": "A star of 15 solar masses lives about 13 million years. The red supergiant swells beyond the orbit of Mars, explodes as a core-collapse supernova and leaves a neutron star.",
+      "veryMassiveBlackHole": "A star of 25 solar masses. Whether it explodes or collapses directly without a supernova is still not well understood. It is expected to leave a black hole."
+    },
+    "view": "Star and planetary system",
+    "observer": "Viewing the star and planets from outside",
+    "initialMass": "Initial mass",
+    "massValue": "{value} M☉",
+    "hrDiagram": "Hertzsprung–Russell diagram",
+    "hrCaption": "Horizontal: surface temperature [K] (hotter to the left). Vertical: luminosity [L☉]. Yellow circles are stages (click to jump); the white dot is the star now. Click near the line to go to that age. Dashed lines are the other masses.",
+    "playback": "Playback",
+    "replay": "Restart",
+    "autoTimeScale": "Automatic time scale",
+    "jump": "Jump to stage",
+    "manualScale": "Manual speed (per screen second)",
+    "timeNote": "In automatic mode each step of the table plays for a few seconds, so both billions of years on the main sequence and tens of thousands of years of a planetary nebula are visible (time compression).",
+    "scales": {
+      "kyr": "1,000 yr/s",
+      "hundredKyr": "100,000 yr/s",
+      "tenMyr": "10 Myr/s",
+      "gyr": "1 Gyr/s"
+    },
+    "phases": {
+      "ms": "Main sequence (hydrogen burns in the core)",
+      "subgiant": "Subgiant (core hydrogen exhausted)",
+      "hertzsprung_gap": "Hertzsprung gap (rapid expansion)",
+      "rgb": "Red-giant branch (hydrogen burns in a shell)",
+      "core_he": "Core helium burning",
+      "agb": "Asymptotic giant branch (AGB)",
+      "post_agb": "Post-AGB (envelope ejected)",
+      "white_dwarf": "White dwarf (cooling)",
+      "rsg": "Red supergiant"
+    },
+    "markers": {
+      "zams": "Start of main sequence",
+      "present": "Today’s Sun",
+      "tams": "End of main sequence",
+      "rgbBase": "To the red-giant branch",
+      "rgbTip": "Red-giant tip",
+      "heIgnition": "Helium ignition",
+      "blueLoop": "Blue loop",
+      "agbTip": "AGB tip",
+      "planetaryNebula": "Planetary nebula",
+      "whiteDwarf": "White dwarf",
+      "rsg": "Red supergiant",
+      "collapse": "Core collapse"
+    },
+    "fateStages": {
+      "red_giant": "Red giant",
+      "planetary_nebula": "Planetary nebula",
+      "white_dwarf": "White dwarf",
+      "red_supergiant": "Red supergiant",
+      "core_collapse_sn": "Core-collapse supernova",
+      "neutron_star": "Neutron star",
+      "sn_or_direct_collapse": "Supernova or direct collapse",
+      "black_hole": "Black hole",
+      "type_ia_sn": "Type Ia supernova",
+      "tidal_disruption": "Tidal disruption",
+      "fragmentation": "Fragmentation / airburst",
+      "none": "Nothing left"
+    },
+    "fates": {
+      "lowMassEnd": "Fate: red giant → planetary nebula → white dwarf",
+      "coreCollapseNs": "Fate: red supergiant → core-collapse supernova → neutron star",
+      "collapseBh": "Fate: red supergiant → supernova or direct collapse → black hole",
+      "typeIa": "A white dwarf nears the Chandrasekhar mass → Type Ia supernova (nothing left)",
+      "nsToBh": "A neutron star exceeds the maximum mass → black hole",
+      "tidalDisruption": "Inside the tidal radius → tidal disruption",
+      "strengthBreakup": "Tidal stress or ram pressure exceeds the strength → breakup"
+    },
+    "certainty": {
+      "typical": "(typical outcome)",
+      "uncertain": "(near a boundary, uncertain)"
+    },
+    "unknownMass": "uncertain",
+    "age": {
+      "yr": "{value} yr",
+      "myr": "{value} Myr",
+      "gyr": "{value} Gyr"
+    },
+    "rate": {
+      "yr": "{value} yr/s",
+      "myr": "{value} Myr/s",
+      "gyr": "{value} Gyr/s"
+    },
+    "planetStatus": {
+      "orbiting": "orbiting",
+      "engulfed": "swallowed",
+      "unbound": "unbound, flying away",
+      "uncertain": "survival uncertain"
+    },
+    "planetNames": {
+      "mercury": "Mercury",
+      "venus": "Venus",
+      "earth": "Earth",
+      "mars": "Mars",
+      "jupiter": "Jupiter",
+      "test": "Test planet"
+    },
+    "planetLine": "{name}: {status}",
+    "planets": "Planets",
+    "testPlanet": "Initial orbit of the test planet",
+    "auValue": "{value} AU",
+    "engulfNote": "As the star loses mass, planetary orbits widen with a·M = constant. A planet is swallowed when the stellar radius reaches its orbit (orbital decay by tides is not included).",
+    "scaleMode": "Size display",
+    "scaleModes": {
+      "exaggerated": "Exaggerated",
+      "real": "Real scale"
+    },
+    "scaleNote": {
+      "exaggerated": "Exaggerated: small stars and planets are enlarged (rings mark the planets).",
+      "real": "Real scale: the main-sequence Sun is 0.005 AU and the Earth 0.00004 AU across in radius. Rings mark the positions."
+    }
+  },
   "capture": {
-    "title":"Capture mode (MP4 export)",
+    "title": "Capture mode (MP4 export)",
     "expand": "Open",
     "collapse": "Close",
     "summary": "Exports a deterministic offline-rendered 1080p MP4 (16:9 or Shorts 9:16).",
@@ -605,7 +728,12 @@
       "snLuminosity": "L = {value} W",
       "iaMass": "M_WD = {value} M☉",
       "echoRadius": "ρ = {value} ly",
-      "echoSpeed": "apparent speed = {value} c"
+      "echoSpeed": "apparent speed = {value} c",
+      "stAge": "Age = {value}",
+      "stMass": "Initial mass = {value} M☉",
+      "stLuminosity": "L = {value} L☉",
+      "stRadius": "R = {value} R☉",
+      "stTeff": "T_eff = {value} K"
     }
   },
   "modes": {
@@ -802,7 +930,23 @@
     "echoDust": "Thin dust sheets with single scattering",
     "echoAppearance": "Dust texture, brightness and width of the flash",
     "echoBodies": "Bodies orbiting the star (shown at retarded times; sizes and orbits are for display)",
-    "snTimeCompression": "Apparent time compression (playback speed changes with the stage)"
+    "snTimeCompression": "Apparent time compression (playback speed changes with the stage)",
+    "stTracks": "Evolution tracks: rounded MIST-like points for four masses, linearly interpolated",
+    "stStefanBoltzmann": "Radius R = √L / T² (Stefan–Boltzmann law, solar units)",
+    "stTransitions": "Boundary masses of the transition rule table (§8.3; ~8 M☉, ~22 M☉ etc. are uncertain)",
+    "stAppearance": "Surface pattern, convection cell size, brightness compression and colours of the star",
+    "stPlanetOrbits": "Semi-major axes of the solar-system planets",
+    "stPresentSun": "Today’s Sun (4.6 Gyr, 1 L☉, 5772 K)",
+    "stAdiabaticOrbit": "Orbital widening by slow mass loss, a·M = constant",
+    "stEquilibriumTemp": "Planetary equilibrium temperature T = T★ √(R★/2a) (1 − A)^¼",
+    "stSuddenMassLoss": "Sudden supernova mass loss: a circular orbit is unbound if half or less of the mass remains",
+    "stEngulfment": "Engulfment when R★ ≥ a (tidal orbital decay not computed)",
+    "stIfmr": "White-dwarf mass from the initial–final mass relation (Cummings et al. 2018)",
+    "stPlanetSizes": "Planet sizes and orbital speeds (for display)",
+    "stTimeCompression": "Time compression (playback speed changes by stage)",
+    "stNebula": "Size, colours and lifetime of the planetary nebula",
+    "stSupernovaAppearance": "Supernova flash, shell and remnant appearance; motion of escaping planets",
+    "stExaggeratedScale": "Exaggerated display (small stars and planets enlarged)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1013,7 +1157,25 @@
     "echoRadiusLy": "Echo radius ρ [ly]",
     "echoSpeedC": "Apparent expansion speed [c]",
     "echoYears": "Time since the flash arrived [yr]",
-    "echoBodiesLit": "Bodies seen lit"
+    "echoBodiesLit": "Bodies seen lit",
+    "stMassInitial": "Initial mass [M☉]",
+    "stAge": "Age",
+    "stPhase": "Stage",
+    "stTimeScale": "Time scale (per screen second)",
+    "stLuminositySolar": "Luminosity [L☉]",
+    "stTeffK": "Surface temperature [K]",
+    "stRadiusSolar": "Radius [R☉]",
+    "stRadiusAU": "Radius [AU]",
+    "stMassSolar": "Current mass [M☉]",
+    "stFate": "Transition rule (§8.3)",
+    "stFateCertainty": "Boundary certainty",
+    "stRemnantMass": "Remnant mass [M☉]",
+    "stEarthOrbitAU": "Earth’s orbit [AU]",
+    "stEarthTeqK": "Earth’s equilibrium temperature [K]",
+    "stEarthStatus": "Earth",
+    "stTestOrbitAU": "Test planet orbit [AU]",
+    "stTestStatus": "Test planet",
+    "stEngulfedCount": "Planets swallowed"
   },
   "experiments": {
     "phase0Spike": {
@@ -1056,7 +1218,12 @@
       "sunShowcase": "Phase 2: The Sun (a star)",
       "kerrBh": "Phase 2: Kerr black hole",
       "bhShowcase": "Phase 1: Black hole",
-      "phase0": "Phase 0: Technical spike"
+      "phase0": "Phase 0: Technical spike",
+      "stellarEvolution": "Phase 4: Stellar evolution & HR diagram (4B)"
+    },
+    "stellarEvolution": {
+      "title": "Phase 4: Stellar evolution, HR diagram, planet engulfment (4B)",
+      "units": "Age yr / length AU / mass M☉ / luminosity L☉ / radius R☉ (1 AU = 215 R☉)"
     }
   }
 }

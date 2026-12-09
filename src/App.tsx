@@ -8,6 +8,7 @@ import { DEFAULT_COMPACT_PRESET_ID, compactPresetById, compactPresetToConfig } f
 import { DEFAULT_KERR_PRESET_ID, kerrPresetById, kerrPresetToConfig } from './experiments/kerr-bh/params';
 import { DEFAULT_NBODY_PRESET_ID, nbodyPresetById, nbodyPresetToConfig } from './experiments/nbody-lab/params';
 import { DEFAULT_SUN_PRESET_ID, sunPresetById, sunPresetToConfig } from './experiments/sun-showcase/params';
+import { DEFAULT_STELLAR_PRESET_ID, stellarPresetById, stellarPresetToConfig } from './experiments/stellar-evolution/params';
 import { DEFAULT_SUPERNOVA_PRESET_ID, supernovaPresetById, supernovaPresetToConfig } from './experiments/supernova-lab/params';
 import { I18nProvider, useI18n } from './i18n';
 import { Hud, type ExperimentId } from './ui/Hud';
@@ -44,6 +45,10 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
   'supernova-lab': {
     factory: () => import('./experiments/supernova-lab').then((m) => m.default()),
     preset: supernovaPresetToConfig(supernovaPresetById(DEFAULT_SUPERNOVA_PRESET_ID)!),
+  },
+  'stellar-evolution': {
+    factory: () => import('./experiments/stellar-evolution').then((m) => m.default()),
+    preset: stellarPresetToConfig(stellarPresetById(DEFAULT_STELLAR_PRESET_ID)!),
   },
   'phase0-spike': {
     factory: () => import('./experiments/phase0-spike').then((m) => m.default()),

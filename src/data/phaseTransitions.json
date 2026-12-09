@@ -1,0 +1,73 @@
+{
+  "source": "SPEC.md §8.3（相転移規則表）。境界値はすべて [APPROXIMATION]。rangeSolar は不確かさの幅で、この幅の中では結果を「不確か」と表示する。",
+  "boundaries": {
+    "massiveStar": { "valueSolar": 8, "rangeSolar": [7, 10] },
+    "blackHoleProgenitor": { "valueSolar": 22, "rangeSolar": [18, 30] },
+    "chandrasekhar": { "valueSolar": 1.4, "rangeSolar": [1.38, 1.44] },
+    "neutronStarMax": { "valueSolar": 2.35, "rangeSolar": [2.2, 2.5] }
+  },
+  "rules": [
+    {
+      "id": "lowMassEnd",
+      "from": "main_sequence",
+      "trigger": "track_end",
+      "quantity": "initialMass",
+      "max": "massiveStar",
+      "path": ["red_giant", "planetary_nebula", "white_dwarf"],
+      "remnant": "white_dwarf"
+    },
+    {
+      "id": "coreCollapseNs",
+      "from": "main_sequence",
+      "trigger": "track_end",
+      "quantity": "initialMass",
+      "min": "massiveStar",
+      "max": "blackHoleProgenitor",
+      "path": ["red_supergiant", "core_collapse_sn", "neutron_star"],
+      "remnant": "neutron_star"
+    },
+    {
+      "id": "collapseBh",
+      "from": "main_sequence",
+      "trigger": "track_end",
+      "quantity": "initialMass",
+      "min": "blackHoleProgenitor",
+      "path": ["red_supergiant", "sn_or_direct_collapse", "black_hole"],
+      "remnant": "black_hole"
+    },
+    {
+      "id": "typeIa",
+      "from": "white_dwarf",
+      "trigger": "mass_threshold",
+      "quantity": "mass",
+      "min": "chandrasekhar",
+      "path": ["type_ia_sn"],
+      "remnant": "none"
+    },
+    {
+      "id": "nsToBh",
+      "from": "neutron_star",
+      "trigger": "mass_threshold",
+      "quantity": "mass",
+      "min": "neutronStarMax",
+      "path": ["black_hole"],
+      "remnant": "black_hole"
+    },
+    {
+      "id": "tidalDisruption",
+      "from": "self_gravitating",
+      "trigger": "tidal_radius",
+      "path": ["tidal_disruption"],
+      "remnant": "none",
+      "implementedIn": "src/physics/tde.ts"
+    },
+    {
+      "id": "strengthBreakup",
+      "from": "small_body",
+      "trigger": "tensile_strength",
+      "path": ["fragmentation"],
+      "remnant": "none",
+      "implementedIn": "src/physics/cometImpact.ts"
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "experiment": "stellar-evolution",
+  "defaultPreset": "sun-future",
+  "presets": [
+    {
+      "id": "sun-future",
+      "titleKey": "stellarEvolution.presets.sunFuture",
+      "descKey": "stellarEvolution.presetDesc.sunFuture",
+      "params": {
+        "initialMassSolar": 1,
+        "scale": "exaggerated",
+        "testPlanetAU": 1.2,
+        "autoTimeScale": true,
+        "startMarker": "present",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "cameraDistance": 3.2,
+        "elevationDeg": 28,
+        "yawDeg": 20
+      }
+    },
+    {
+      "id": "intermediate-blue-loop",
+      "titleKey": "stellarEvolution.presets.intermediateBlueLoop",
+      "descKey": "stellarEvolution.presetDesc.intermediateBlueLoop",
+      "params": {
+        "initialMassSolar": 5,
+        "scale": "exaggerated",
+        "testPlanetAU": 2.5,
+        "autoTimeScale": true,
+        "startMarker": "zams",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "cameraDistance": 5,
+        "elevationDeg": 25,
+        "yawDeg": 10
+      }
+    },
+    {
+      "id": "massive-neutron-star",
+      "titleKey": "stellarEvolution.presets.massiveNeutronStar",
+      "descKey": "stellarEvolution.presetDesc.massiveNeutronStar",
+      "params": {
+        "initialMassSolar": 15,
+        "scale": "exaggerated",
+        "testPlanetAU": 4,
+        "autoTimeScale": true,
+        "startMarker": "zams",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "cameraDistance": 11,
+        "elevationDeg": 24,
+        "yawDeg": -15
+      }
+    },
+    {
+      "id": "very-massive-black-hole",
+      "titleKey": "stellarEvolution.presets.veryMassiveBlackHole",
+      "descKey": "stellarEvolution.presetDesc.veryMassiveBlackHole",
+      "params": {
+        "initialMassSolar": 25,
+        "scale": "exaggerated",
+        "testPlanetAU": 6,
+        "autoTimeScale": true,
+        "startMarker": "zams",
+        "band": "visible",
+        "toneMapping": "cinematic",
+        "cameraDistance": 15,
+        "elevationDeg": 22,
+        "yawDeg": 30
+      }
+    }
+  ]
+}

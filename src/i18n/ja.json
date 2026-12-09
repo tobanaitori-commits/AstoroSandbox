@@ -496,8 +496,131 @@
     "earthView": "地球から見る",
     "earthViewNote": "光る順番は地球の観測者が記録するものです。他の方向からは、それを立体に置いた様子を見ています。"
   },
+  "stellarEvolution": {
+    "presets": {
+      "sunFuture": "太陽の未来：水星と金星が飲み込まれる",
+      "intermediateBlueLoop": "5 M☉：青いループを描いて白色矮星へ",
+      "massiveNeutronStar": "15 M☉：赤色超巨星から中性子星へ",
+      "veryMassiveBlackHole": "25 M☉：ブラックホールへ（不確か）"
+    },
+    "presetDesc": {
+      "sunFuture": "いまの太陽（46 億歳）から始めます。約 50 億年後に赤色巨星になって水星を、漸近巨星枝で金星を飲み込みます。地球はこのモデルではぎりぎり残ります（潮汐を入れると飲み込まれるという研究もあります）。",
+      "intermediateBlueLoop": "太陽の 5 倍の星は約 1 億年で主系列を終えます。ヘリウムを燃やす間、HR 図の上で左へ「青いループ」を描き、最後は太陽ほどの質量の白色矮星になります。",
+      "massiveNeutronStar": "太陽の 15 倍の星は約 1,300 万年で一生を終えます。赤色超巨星は火星の軌道より大きくふくらみ、重力崩壊型の超新星のあとに中性子星を残します。",
+      "veryMassiveBlackHole": "太陽の 25 倍の星。超新星になるか、爆発せずにそのまま崩壊するかは、まだよく分かっていません。残るのはブラックホールと考えられます。"
+    },
+    "view": "恒星と惑星系",
+    "observer": "恒星と惑星系を外から見る",
+    "initialMass": "初期質量",
+    "massValue": "{value} M☉",
+    "hrDiagram": "HR 図（ヘルツシュプルング・ラッセル図）",
+    "hrCaption": "横：表面温度 [K]（左ほど高温）、縦：光度 [L☉]。黄色の丸は段階（クリックで移動）、白い点がいまの星。線の近くをクリックすると、その年齢へ移動します。点線は他の質量の星。",
+    "playback": "再生",
+    "replay": "最初から",
+    "autoTimeScale": "時間倍率の自動切替",
+    "jump": "段階へ移動",
+    "manualScale": "手動の速さ（画面 1 秒あたり）",
+    "timeNote": "自動では、表の点と点の間を数秒ずつで再生します。主系列の数十億年も、惑星状星雲の数万年も見える長さになります（見かけの時間圧縮）。",
+    "scales": {
+      "kyr": "1,000 年/秒",
+      "hundredKyr": "10 万年/秒",
+      "tenMyr": "1,000 万年/秒",
+      "gyr": "10 億年/秒"
+    },
+    "phases": {
+      "ms": "主系列（中心で水素が燃える）",
+      "subgiant": "準巨星（中心の水素が尽きた）",
+      "hertzsprung_gap": "ヘルツシュプルングの間隙（急速に膨張）",
+      "rgb": "赤色巨星枝（殻で水素が燃える）",
+      "core_he": "中心でヘリウムが燃える",
+      "agb": "漸近巨星枝（AGB）",
+      "post_agb": "AGB 後（外層を放出）",
+      "white_dwarf": "白色矮星（冷えていく）",
+      "rsg": "赤色超巨星"
+    },
+    "markers": {
+      "zams": "主系列の始まり",
+      "present": "いまの太陽",
+      "tams": "主系列の終わり",
+      "rgbBase": "赤色巨星枝へ",
+      "rgbTip": "赤色巨星の頂点",
+      "heIgnition": "ヘリウムの点火",
+      "blueLoop": "青いループ",
+      "agbTip": "AGB の頂点",
+      "planetaryNebula": "惑星状星雲",
+      "whiteDwarf": "白色矮星",
+      "rsg": "赤色超巨星",
+      "collapse": "重力崩壊"
+    },
+    "fateStages": {
+      "red_giant": "赤色巨星",
+      "planetary_nebula": "惑星状星雲",
+      "white_dwarf": "白色矮星",
+      "red_supergiant": "赤色超巨星",
+      "core_collapse_sn": "重力崩壊型超新星",
+      "neutron_star": "中性子星",
+      "sn_or_direct_collapse": "超新星または直接崩壊",
+      "black_hole": "ブラックホール",
+      "type_ia_sn": "Ia 型超新星",
+      "tidal_disruption": "潮汐破壊",
+      "fragmentation": "分裂・空中爆発",
+      "none": "何も残らない"
+    },
+    "fates": {
+      "lowMassEnd": "最期：赤色巨星 → 惑星状星雲 → 白色矮星",
+      "coreCollapseNs": "最期：赤色超巨星 → 重力崩壊型超新星 → 中性子星",
+      "collapseBh": "最期：赤色超巨星 → 超新星または直接崩壊 → ブラックホール",
+      "typeIa": "白色矮星がチャンドラセカール質量に近づく → Ia 型超新星（何も残らない）",
+      "nsToBh": "中性子星が最大質量を超える → ブラックホール",
+      "tidalDisruption": "潮汐半径の内側へ → 潮汐破壊",
+      "strengthBreakup": "潮汐応力・動圧が強度を超える → 分裂"
+    },
+    "certainty": {
+      "typical": "（典型的な結果）",
+      "uncertain": "（境界に近く不確か）"
+    },
+    "unknownMass": "不確か",
+    "age": {
+      "yr": "{value} 年",
+      "myr": "{value} × 10⁶ 年",
+      "gyr": "{value} × 10⁹ 年"
+    },
+    "rate": {
+      "yr": "{value} 年/秒",
+      "myr": "{value} × 10⁶ 年/秒",
+      "gyr": "{value} × 10⁹ 年/秒"
+    },
+    "planetStatus": {
+      "orbiting": "公転中",
+      "engulfed": "飲み込まれた",
+      "unbound": "束縛を失って飛び去る",
+      "uncertain": "残るかは不確か"
+    },
+    "planetNames": {
+      "mercury": "水星",
+      "venus": "金星",
+      "earth": "地球",
+      "mars": "火星",
+      "jupiter": "木星",
+      "test": "試しの惑星"
+    },
+    "planetLine": "{name}：{status}",
+    "planets": "惑星",
+    "testPlanet": "試しの惑星の最初の軌道",
+    "auValue": "{value} AU",
+    "engulfNote": "星が質量を失うと、惑星の軌道は a·M = 一定 で広がります。星の半径が軌道に届くと飲み込まれます（潮汐で軌道が縮む効果は入れていません）。",
+    "scaleMode": "大きさの表示",
+    "scaleModes": {
+      "exaggerated": "誇張表示",
+      "real": "実スケール"
+    },
+    "scaleNote": {
+      "exaggerated": "誇張表示中：小さな星と惑星を拡大しています（輪の印は惑星の位置）。",
+      "real": "実スケール表示中：主系列の太陽は 0.005 AU、地球は 0.00004 AU です。輪の印で位置を示します。"
+    }
+  },
   "capture": {
-    "title":"撮影モード（MP4 書き出し）",
+    "title": "撮影モード（MP4 書き出し）",
     "expand": "開く",
     "collapse": "閉じる",
     "summary": "1080p（16:9 / Shorts 9:16）の決定的オフライン描画で MP4 を書き出します。",
@@ -605,7 +728,12 @@
       "snLuminosity": "L = {value} W",
       "iaMass": "M_WD = {value} M☉",
       "echoRadius": "ρ = {value} 光年",
-      "echoSpeed": "見かけの速さ = {value} c"
+      "echoSpeed": "見かけの速さ = {value} c",
+      "stAge": "年齢 = {value}",
+      "stMass": "初期質量 = {value} M☉",
+      "stLuminosity": "L = {value} L☉",
+      "stRadius": "R = {value} R☉",
+      "stTeff": "T_eff = {value} K"
     }
   },
   "modes": {
@@ -802,7 +930,23 @@
     "echoDust": "薄いダスト層の単散乱",
     "echoAppearance": "ダストの模様、明るさ、閃光の幅",
     "echoBodies": "周回する小天体（遅延時刻の位置に表示。大きさと軌道は表示用）",
-    "snTimeCompression": "見かけの時間圧縮（段階ごとに再生速度が変わる）"
+    "snTimeCompression": "見かけの時間圧縮（段階ごとに再生速度が変わる）",
+    "stTracks": "進化トラック：MIST を参考に丸めた 4 質量の代表点と、その間の線形補間",
+    "stStefanBoltzmann": "半径 R = √L / T²（シュテファン＝ボルツマンの法則、太陽単位）",
+    "stTransitions": "相転移の規則表（§8.3）の境界質量（約 8 M☉・約 22 M☉ などは不確か）",
+    "stAppearance": "星の表面の模様・対流セルの大きさ・明るさの圧縮・色",
+    "stPlanetOrbits": "太陽系の惑星の軌道長半径",
+    "stPresentSun": "いまの太陽（46 億歳、1 L☉、5772 K）",
+    "stAdiabaticOrbit": "ゆっくりした質量放出による軌道の広がり a·M = 一定",
+    "stEquilibriumTemp": "惑星の平衡温度 T = T★ √(R★/2a) (1 − A)^¼",
+    "stSuddenMassLoss": "超新星の瞬間的な質量放出：残りが半分以下なら円軌道は束縛を失う",
+    "stEngulfment": "飲み込みの判定は R★ ≥ a（潮汐による軌道の縮みは計算しない）",
+    "stIfmr": "白色矮星の質量：初期–最終質量関係（Cummings et al. 2018）",
+    "stPlanetSizes": "惑星の大きさと公転の速さ（表示用）",
+    "stTimeCompression": "見かけの時間圧縮（段階ごとに再生速度が変わる）",
+    "stNebula": "惑星状星雲の大きさ・色・消えるまでの時間",
+    "stSupernovaAppearance": "超新星の閃光・殻・残骸の見た目、飛び去る惑星の動き",
+    "stExaggeratedScale": "誇張表示（小さな星と惑星を拡大）"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -1013,7 +1157,25 @@
     "echoRadiusLy": "光エコーの半径 ρ [光年]",
     "echoSpeedC": "見かけの膨張速度 [c]",
     "echoYears": "閃光の到達からの時間 [年]",
-    "echoBodiesLit": "光って見える小天体"
+    "echoBodiesLit": "光って見える小天体",
+    "stMassInitial": "初期質量 [M☉]",
+    "stAge": "年齢",
+    "stPhase": "段階",
+    "stTimeScale": "時間の倍率（画面 1 秒あたり）",
+    "stLuminositySolar": "光度 [L☉]",
+    "stTeffK": "表面温度 [K]",
+    "stRadiusSolar": "半径 [R☉]",
+    "stRadiusAU": "半径 [AU]",
+    "stMassSolar": "いまの質量 [M☉]",
+    "stFate": "相転移の規則（§8.3）",
+    "stFateCertainty": "境界の確かさ",
+    "stRemnantMass": "残骸の質量 [M☉]",
+    "stEarthOrbitAU": "地球の軌道 [AU]",
+    "stEarthTeqK": "地球の平衡温度 [K]",
+    "stEarthStatus": "地球",
+    "stTestOrbitAU": "試しの惑星の軌道 [AU]",
+    "stTestStatus": "試しの惑星",
+    "stEngulfedCount": "飲み込まれた惑星"
   },
   "experiments": {
     "phase0Spike": {
@@ -1056,7 +1218,12 @@
       "sunShowcase": "Phase 2：太陽（恒星）",
       "kerrBh": "Phase 2：カー・ブラックホール",
       "bhShowcase": "Phase 1：ブラックホール",
-      "phase0": "Phase 0：技術スパイク"
+      "phase0": "Phase 0：技術スパイク",
+      "stellarEvolution": "Phase 4：恒星進化・HR 図（4B）"
+    },
+    "stellarEvolution": {
+      "title": "Phase 4：恒星進化・HR 図・惑星の飲み込み（4B）",
+      "units": "年齢 年 ／ 長さ AU ／ 質量 M☉ ／ 光度 L☉ ／ 半径 R☉（1 AU = 215 R☉）"
     }
   }
 }
