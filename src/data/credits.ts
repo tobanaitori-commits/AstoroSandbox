@@ -72,7 +72,7 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     license: 'Public Domain (U.S. Government work)',
     licenseUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
     url: 'https://astrogeology.usgs.gov/search/map/moon_clementine_uvvis_750nm_global_mosaic_118m_v2',
-    files: ['moon-clementine-750.jpg', 'moon-lola-slope.png'],
+    files: ['moon-clementine-750.jpg', 'moon-lola-height.png'],
   },
   {
     id: 'astronomyEngine',

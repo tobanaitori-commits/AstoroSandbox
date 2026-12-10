@@ -170,8 +170,11 @@ function surface(regime: PlanetRegime): string {
   float base = mix(0.15, 0.07, mare) * (0.85 + 0.3 * p1FbmRot(q * 3.0 + uSeed, 3));
   vec3 albedo = vec3(base) * vec3(1.03, 1.0, 0.95) + vec3(0.12) * min(fresh, 1.0);
   // 月（ADR 0041）：USGS の反射率（Clementine 750 nm）と地形（LOLA の傾き）。細かいクレーターは模様のまま重ねる（地図の 1 画素 約 2.7〜4.7 km より小さい所）
+  // 月の地形の影（ADR 0043）：明暗の境の近くで縁の長い影、夜の側でも高い峰だけ照らされる。-1 なら球の明暗の境
+  float moonVis = -1.0;
   if (uMoon * uMoonOn > 0.5) {
     vec4 ms = moonSample(q, -1.0);
+    moonVis = moonShadow(q, rotY(uSunDir, -uSpin), moonLodQ(q), max(uSunRadius, 1e-4));
     float h2 = 0.0;
     vec3 g2 = vec3(0.0);
     float f2 = 0.0;
@@ -188,7 +191,7 @@ function surface(regime: PlanetRegime): string {
   // ロンメル–ゼーリガー（周縁減光がほとんどない）と衝効果
   float alpha = acos(clamp(dot(uSunDir, V), -1.0, 1.0));
   float B = 1.0 / (1.0 + tan(0.5 * alpha) / 0.06);
-  vec3 col = albedo * SUN_E * starColor() * 2.0 * mu0b / max(mu0b + muv, 1e-3) * (1.0 + B) / 1.1 * clamp(0.5 + 0.5 * asin(clamp(mu0, -1.0, 1.0)) / max(uSunRadius, 1e-4), 0.0, 1.0);
+  vec3 col = albedo * SUN_E * starColor() * 2.0 * mu0b / max(mu0b + muv, 1e-3) * (1.0 + B) / 1.1 * (moonVis >= 0.0 ? moonVis : clamp(0.5 + 0.5 * asin(clamp(mu0, -1.0, 1.0)) / max(uSunRadius, 1e-4), 0.0, 1.0));
   float T = localTemp(mu0b);
   vec4 gains = vec4(0.4, 0.55, 0.0, 1.0);
 `;
@@ -798,7 +801,8 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
         a = vec3(ms.x) * vec3(1.03, 1.0, 0.95);
         // 体固定の法線 → 立っている天体の座標系（uSkyBM は直交行列なので転置が逆）
         vec3 nb = normalize(transpose(uSkyBM[i]) * ms.yzw);
-        m0 = max(dot(nb, uSunDir), 0.0) * smoothstep(-0.02, 0.02, mu0);
+        // 地形の影（ADR 0043）：太陽の向きを体固定に
+        m0 = max(dot(nb, uSunDir), 0.0) * moonShadow(tq, normalize(uSkyBM[i] * uSunDir), lod, 0.00465);
         mu = max(dot(nb, -rd), 1e-3);
       }
       float ph = acos(clamp(dot(uSunDir, -c), -1.0, 1.0));
