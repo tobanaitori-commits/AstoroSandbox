@@ -1635,6 +1635,7 @@ class SandboxExperiment implements ExperimentModule {
       badges.push({ elementKey: 'badges.sbRockySurface', badge: 'ILLUSTRATIVE' });
     } else if (this.closeId !== null) {
       badges.push({ elementKey: 'badges.sbCloseView', badge: 'ESTABLISHED' });
+      if (this.closeKind() === 'gas_giant') badges.push({ elementKey: 'badges.ggRingTransfer', badge: 'APPROXIMATION' });
       badges.push({ elementKey: 'badges.sbCloseSurface', badge: 'ILLUSTRATIVE' });
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });

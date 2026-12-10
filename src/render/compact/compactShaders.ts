@@ -13,6 +13,7 @@
  *   - ガス惑星の帯・渦・大気の縁の色：演出 [ILLUSTRATIVE]
  *   - 環の区分と光学的厚さ：src/physics/compactCatalog.ts RING_SEGMENTS [OBSERVED の代表値]。微細構造は演出
  *   - 環の透過と影：一様な薄い層の exp(−τ/|cos|)（多重散乱を無視）[APPROXIMATION]
+ *   - 環の明るさ：薄い層の単散乱の I/F（反射・拡散透過）、氷の粒の後方散乱と塵の前方散乱（src/physics/ringScattering.ts）[APPROXIMATION]
  *   - 環の粒子：円ケプラー軌道 φ(t) = φ₀ + Ω₁ a^(−3/2) t [ESTABLISHED]。大きさは誇張 [ILLUSTRATIVE]
  */
 import { RING_SEGMENTS } from '../../physics/compactCatalog';
@@ -255,6 +256,8 @@ export const ringFragment = /* glsl */ `
 ${HEADER}
 ${RING_TAU}
 ${PLANET_SHADOW}
+// ヘニー・グリーンスタインの位相関数（全立体角の平均が 1）
+float ringHg(float c, float g) { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5); }
 uniform float uOblate;
 uniform vec3 uSunDir;
 in vec3 vObj;
@@ -267,8 +270,19 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   float alpha = clamp(1.0 - exp(-tau / max(abs(V.y), 0.08)), 0.0, 0.97);
   bool litSide = V.y * uSunDir.y > 0.0;
-  float scatter = litSide ? 0.25 + 0.75 * (1.0 - exp(-1.6 * tau)) : 0.05 + 0.9 * tau * exp(-1.7 * tau);
-  float light = scatter * planetShadow(vWorld, uSunDir, uOblate) + 0.012;
+  // 薄い層の単散乱の I/F（src/physics/ringScattering.ts と同じ式、ADR 0027 V4）：照らされた面は反射、裏面は拡散透過。
+  // 粒子は氷の大きな粒（後方散乱）と細かい塵（前方散乱、光学的に薄い所に多い）の 2 種 [APPROXIMATION]
+  float mu = max(abs(V.y), 0.02);
+  float mu0 = max(abs(uSunDir.y), 0.02);
+  float cosTh = -dot(V, uSunDir);
+  float fd = tau < 0.2 ? 0.35 : 0.03;
+  float wP = (1.0 - fd) * 0.55 * ringHg(cosTh, -0.3) + fd * 0.6 * ringHg(cosTh, 0.7);
+  float IF;
+  if (litSide) IF = wP * mu0 / (4.0 * (mu + mu0)) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
+  else if (abs(mu - mu0) < 1e-4) IF = wP * mu0 * tau / (4.0 * mu * mu) * exp(-tau / mu);
+  else IF = wP * mu0 / (4.0 * (mu - mu0)) * (exp(-tau / mu) - exp(-tau / mu0));
+  // 表示の明るさの係数（順光の B 環が以前と同じ明るさになる値）[ILLUSTRATIVE]
+  float light = 11.0 * IF * planetShadow(vWorld, uSunDir, uOblate) + 0.012;
 
   vec3 col = vec3(0.0);
   if (uBand == 0) {
