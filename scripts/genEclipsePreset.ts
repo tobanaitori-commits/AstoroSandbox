@@ -134,6 +134,8 @@ const { vis } = miss(raw);
 const total = vis.filter((v) => v === 0).length * 2;
 const first = vis.findIndex((v) => v === 0) * 2;
 console.log(`sunR ${sunR}, vis(0) ${vis[0].toFixed(4)}, totality starts ${first} s, lasts ${total} s, az ${view.yawDeg} el ${(el * 180) / Math.PI}`);
-const { _sunMass, ...out } = raw;
+const { _sunMass, ...rest } = raw;
 void _sunMass;
+// 晴れた空（日食を見る日の想定）。既定の雲の量 0.5 では太陽が雲に隠れやすい
+const out = { ...rest, display: { cloudAmount: 0 } };
 writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');

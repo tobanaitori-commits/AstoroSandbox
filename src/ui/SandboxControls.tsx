@@ -559,6 +559,18 @@ function DatePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>
           {t('sandbox.date.now')}
         </ToggleButton>
       </div>
+      {has && (
+        <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label={t('sandbox.date.groups')}>
+          {(['satellites', 'small', 'comets', 'probes', 'artificial'] as const).map((k) => {
+            const on = String(s.solarGroups ?? '').split(',').includes(k);
+            return (
+              <ToggleButton key={k} active={on} onClick={() => send('solarGroup', `${k}:${on ? 0 : 1}`)}>
+                {t(`sandbox.date.group.${k}`)}
+              </ToggleButton>
+            );
+          })}
+        </div>
+      )}
       {smallNote(t, 'sandbox.date.note')}
     </>
   );

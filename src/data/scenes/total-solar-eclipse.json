@@ -75,5 +75,8 @@
   "time": {
     "log10Rate": 1
   },
-  "standOn": 2
+    "standOn": 2,
+  "display": {
+    "cloudAmount": 0
+  }
 }

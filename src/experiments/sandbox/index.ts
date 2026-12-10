@@ -63,7 +63,7 @@ import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
 import { AU_KM } from '../../physics/cometImpact';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
 import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, parseEpoch, parseScene, serializeScene, type SceneDisplay, type SceneImpact, type SceneDoc, type Vec3 } from '../../world/scene';
-import { solarSystemScene } from '../../world/solarSystem';
+import { SOLAR_GROUP_KEYS, solarSystemScene, type SolarGroups } from '../../world/solarSystem';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import {
   advanceObserver,
@@ -83,7 +83,8 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, siteFromDirection, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
+import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, siteFromDirection, spinAxisOf, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
+import { aberrationCameraForward, lightTimePosition } from '../../core/retardedTime';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { eclipseOccluders } from '../../physics/eclipse';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
@@ -265,6 +266,8 @@ class SandboxExperiment implements ExperimentModule {
   private impact: SceneImpact | null = null;
   /** シーンの時刻 0 の日時 [ms、UTC]（日時を指定した太陽系、ADR 0040）。なければ null */
   private epochMs: number | null = null;
+  /** 日時を指定した太陽系に入れる天体の組（ADR 0042、既定はすべて） */
+  private solarGroups: SolarGroups = {};
   private fireball: { key: string; fb: Fireball } | null = null;
   /** 時間を過去へ進める（ADR 0033、World.advance の dt < 0） */
   private reverse = false;
@@ -526,6 +529,35 @@ class SandboxExperiment implements ExperimentModule {
     this.camPitch = rig.pitch;
     rig.target = this.target();
     this.resetMotion();
+  }
+
+  /**
+   * 見える位置（光時間、ADR 0042）：カメラに今届いている光が出た時の位置 x − v τ。立っている天体はそのまま
+   */
+  private seenPos(id: number): Float64Vec3 {
+    const p = this.world.position(id);
+    if (id === this.standOn) return [...p] as Float64Vec3;
+    return lightTimePosition(p, this.world.velocity(id), this.camPos, C);
+  }
+
+  /**
+   * 観測者の速度（光行差、ADR 0042）：天体に立っていればその天体の速度 + 自転で地面が動く速さ ω × r、
+   * 天体を追っていればその天体の速度、どちらでもなければ 0（自由なカメラは静止した観測者とみなす）
+   */
+  private observerVelocity(): Vec3 {
+    const st = this.standBody();
+    if (st) {
+      const v = this.world.velocity(st.id);
+      const b = this.world.body(st.id)!;
+      if (b.spec.class !== 'planet') return [...v] as Vec3;
+      const axis = spinAxisOf(b.spec.obliquityDeg, b.spec.poleLonDeg);
+      const w = ((2 * Math.PI) / (b.spec.rotationHours * 3600)) * T0_SECONDS;
+      const bp = this.world.position(st.id);
+      const r = [this.camPos[0] - bp[0], this.camPos[1] - bp[1], this.camPos[2] - bp[2]];
+      return [v[0] + w * (axis[1] * r[2] - axis[2] * r[1]), v[1] + w * (axis[2] * r[0] - axis[0] * r[2]), v[2] + w * (axis[0] * r[1] - axis[1] * r[0])];
+    }
+    if (this.focusId !== null && this.world.indexOf(this.focusId) >= 0) return [...this.world.velocity(this.focusId)] as Vec3;
+    return [0, 0, 0];
   }
 
   private target(): Float64Vec3 {
@@ -851,7 +883,16 @@ class SandboxExperiment implements ExperimentModule {
           ? { view: keep.view, standOn: keep.standOn, site: keep.site, display: keep.display, time: keep.time } as Parameters<typeof solarSystemScene>[1]
           : SOLAR_SYSTEM_PRESET_EXTRA;
         const id = this.preset === 'solar-system' ? 'solar-system' : null;
-        this.loadDoc(ctx, parseScene(solarSystemScene(new Date(iso), extra)), id);
+        this.loadDoc(ctx, parseScene(solarSystemScene(new Date(iso), { ...extra, groups: this.solarGroups })), id);
+        return;
+      }
+      case 'solarGroup': {
+        // 天体の組の入り切り（"comets:0" の形）。日時のあるシーンなら今の日時で作り直す（視点・立つ地点・表示は引き継ぐ）
+        const m = typeof v === 'string' ? /^([a-z]+):([01])$/.exec(v) : null;
+        if (!m || !(SOLAR_GROUP_KEYS as readonly string[]).includes(m[1])) return;
+        this.solarGroups = { ...this.solarGroups, [m[1]]: m[2] === '1' };
+        const ms = this.currentDateMs();
+        if (ms !== null) this.handleCommand(ctx, { type: 'experiment', name: 'solarDate', value: new Date(ms).toISOString() });
         return;
       }
       case 'loadScene': {
@@ -1197,7 +1238,8 @@ class SandboxExperiment implements ExperimentModule {
     cam.aspect = aspect;
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.min(1, aspect)));
     const t = this.target();
-    const fwd = look ? look.fwd : [t[0] - this.camPos[0], t[1] - this.camPos[1], t[2] - this.camPos[2]];
+    // 光行差（ADR 0042）：観測者の速度でカメラを向点と反対へ β⊥ だけ傾ける（星も天体も一緒に向点へ寄って見える）
+    const fwd = aberrationCameraForward(look ? look.fwd : [t[0] - this.camPos[0], t[1] - this.camPos[1], t[2] - this.camPos[2]], this.observerVelocity(), C);
     cam.position.set(0, 0, 0);
     if (look) cam.up.set(look.up[0], look.up[1], look.up[2]);
     else cam.up.set(0, 1, 0);
@@ -1252,10 +1294,11 @@ class SandboxExperiment implements ExperimentModule {
 
   private renderBodies(): SandboxRenderBody[] {
     // 軌跡の表の範囲の外（打ち上げ前・データの後の探査機、ADR 0042）は描かない
+    // 位置は光時間の分だけ前（見える位置、ADR 0042）
     return this.world.bodies.filter((b) => this.world.inRailRange(b.spec.id)).map((b) => ({
       id: b.spec.id,
       cls: b.spec.class,
-      pos: [...this.world.position(b.spec.id)] as Float64Vec3,
+      pos: this.seenPos(b.spec.id),
       radius: b.derived.radius,
       teffK: b.derived.teffK,
       trail: this.trails.get(b.spec.id) ?? [],
@@ -1329,7 +1372,7 @@ class SandboxExperiment implements ExperimentModule {
           .slice()
           .sort((a, b) => b.derived.mass - a.derived.mass)
           .map((b) => {
-            const p = this.world.position(b.spec.id);
+            const p = this.seenPos(b.spec.id);
             return {
               dir: [p[0] - this.camPos[0], p[1] - this.camPos[1], p[2] - this.camPos[2]],
               name: b.spec.name ? b.spec.name : `${translate(lang, `sandbox.classes.${b.spec.class}`)} ${b.spec.id}`,
@@ -2283,6 +2326,7 @@ class SandboxExperiment implements ExperimentModule {
       meteorInfo: this.standBody() ? this.meteorInfo : '',
       meteorBoost: this.meteorBoost,
       dateMs: this.currentDateMs() ?? -1,
+      solarGroups: SOLAR_GROUP_KEYS.filter((k) => this.solarGroups[k] !== false).join(','),
       ovCompass: this.overlayOpts.compass,
       ovGridAltAz: this.overlayOpts.gridAltAz,
       ovGridEq: this.overlayOpts.gridEq,

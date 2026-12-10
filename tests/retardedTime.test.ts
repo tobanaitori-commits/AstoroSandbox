@@ -4,7 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Float64Vec3 } from '../src/core/floatingOrigin';
 import {
+  aberrate,
+  aberrationCameraForward,
   lightEchoRingDelay,
+  lightTimePosition,
   planarLightEchoRadius,
   planarLightEchoSpeed,
   retardedTimeStatic,
@@ -99,5 +102,32 @@ describe('light echo geometry', () => {
       expect(planarLightEchoSpeed(t, d, c) / numeric).toBeCloseTo(1, 6);
     }
     expect(planarLightEchoSpeed(0, d, c)).toBeNaN();
+  });
+});
+
+describe('光時間と光行差（ADR 0042）', () => {
+  const c = 299792.458;
+  it('光時間：1 au 先を 30 km/s で横切る天体は v τ = 14,960 km 手前（運動の逆向き）に見える', () => {
+    const AU = 1.495978707e8;
+    const p = lightTimePosition([AU, 0, 0], [0, 30, 0], [0, 0, 0], c);
+    const tau = AU / c;
+    expect(p[1]).toBeCloseTo(-30 * tau, 0);
+    expect(-p[1]).toBeGreaterThan(14900);
+    expect(-p[1]).toBeLessThan(15020);
+  });
+  it('光行差：地球の公転 29.78 km/s で向点から 90° の星は 20.49″ 向点へ寄る', () => {
+    const u = aberrate([1, 0, 0], [0, 29.78, 0], c);
+    const arcsec = (Math.atan2(u[1], u[0]) * 180 * 3600) / Math.PI;
+    expect(arcsec).toBeCloseTo(20.49, 1);
+    // 向点の方向は動かない
+    const a = aberrate([0, 1, 0], [0, 29.78, 0], c);
+    expect(a[1]).toBeCloseTo(1, 12);
+  });
+  it('カメラを傾けると、視線の先の天体が画面の中で光行差と同じだけ向点の側へずれる', () => {
+    const v = [0, 29.78, 0];
+    const fwd = aberrationCameraForward([1, 0, 0], v, c);
+    // カメラが向点と反対へ傾く = 正面にあった天体は画面の中で向点の側に見える
+    const tilt = (Math.atan2(-fwd[1], fwd[0]) * 180 * 3600) / Math.PI;
+    expect(tilt).toBeCloseTo(20.49, 1);
   });
 });

@@ -106,3 +106,46 @@ export function planarLightEchoSpeed(tSinceFlash: number, sheetDistance: number,
   const rho = planarLightEchoRadius(tSinceFlash, sheetDistance, c);
   return rho > 0 ? (c * (sheetDistance + c * tSinceFlash)) / rho : Number.NaN;
 }
+
+/**
+ * 光の到達時間の補正（光時間、ADR 0042）：観測者 obs に今届いている光が出た時の位置。等速の 1 次近似 x − v τ、
+ * τ = |x − v τ − obs| / c を 2 回の代入で解く（v/c ≲ 10⁻⁴ なら誤差は τ (v/c)² 程度）[ESTABLISHED：1 次の光時間の補正]
+ */
+export function lightTimePosition(x: readonly number[], v: readonly number[], obs: readonly number[], c: number): Float64Vec3 {
+  let tau = Math.hypot(x[0] - obs[0], x[1] - obs[1], x[2] - obs[2]) / c;
+  for (let k = 0; k < 2; k++) {
+    const px = x[0] - v[0] * tau - obs[0];
+    const py = x[1] - v[1] * tau - obs[1];
+    const pz = x[2] - v[2] * tau - obs[2];
+    tau = Math.hypot(px, py, pz) / c;
+  }
+  return [x[0] - v[0] * tau, x[1] - v[1] * tau, x[2] - v[2] * tau];
+}
+
+/**
+ * 観測者の速度 v による光行差（1 次、Bradley）：見かけの向き u' = u + β − (u·β) u（正規化）、β = v / c。
+ * 向きは進む向き（向点）へ β sin θ だけ寄る（地球の公転で最大 20.5″）[ESTABLISHED]
+ */
+export function aberrate(u: readonly number[], v: readonly number[], c: number): Float64Vec3 {
+  const l = Math.hypot(u[0], u[1], u[2]);
+  const n = [u[0] / l, u[1] / l, u[2] / l];
+  const b = [v[0] / c, v[1] / c, v[2] / c];
+  const ub = n[0] * b[0] + n[1] * b[1] + n[2] * b[2];
+  const w = [n[0] + b[0] - ub * n[0], n[1] + b[1] - ub * n[1], n[2] + b[2] - ub * n[2]];
+  const wl = Math.hypot(w[0], w[1], w[2]);
+  return [w[0] / wl, w[1] / wl, w[2] / wl];
+}
+
+/**
+ * 光行差をカメラの向きの回転で表す：視線 fwd を向点と反対へ β⊥ だけ傾ける（fwd − (β − (fwd·β) fwd)）。中央の天体が
+ * 向点の側へ β sin θ ずれて見える。視野の中の差（β (sin θ₁ − sin θ₂)）は画素より十分小さい [APPROXIMATION]
+ */
+export function aberrationCameraForward(fwd: readonly number[], v: readonly number[], c: number): Float64Vec3 {
+  const l = Math.hypot(fwd[0], fwd[1], fwd[2]);
+  const n = [fwd[0] / l, fwd[1] / l, fwd[2] / l];
+  const b = [v[0] / c, v[1] / c, v[2] / c];
+  const nb = n[0] * b[0] + n[1] * b[1] + n[2] * b[2];
+  const w = [n[0] - (b[0] - nb * n[0]), n[1] - (b[1] - nb * n[1]), n[2] - (b[2] - nb * n[2])];
+  const wl = Math.hypot(w[0], w[1], w[2]);
+  return [(w[0] / wl) * l, (w[1] / wl) * l, (w[2] / wl) * l];
+}

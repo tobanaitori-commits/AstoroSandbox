@@ -1898,7 +1898,15 @@
       "input": "Date and time (this device's time)",
       "apply": "Solar System at this time",
       "now": "Now",
-      "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 1000–3000."
+      "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Other moons, spacecraft and artificial satellites follow orbit data (JPL Horizons) and exert no gravity; dwarf planets, asteroids and comets start from Horizons states and move by N-body gravity. Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 1000–3000 (moon and small-body data cover about 1600–2400; artificial satellites only near the date the data was made).",
+      "groups": "Bodies to include",
+      "group": {
+        "satellites": "Other moons",
+        "small": "Dwarf planets & asteroids",
+        "comets": "Comets",
+        "probes": "Spacecraft",
+        "artificial": "Satellites"
+      }
     },
     "meteor": {
       "title": "Meteors (Earth-like planet, Sun-like star)",
