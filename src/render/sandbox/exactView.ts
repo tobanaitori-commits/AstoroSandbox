@@ -300,7 +300,16 @@ export class ExactView {
   }
 
   /** 観測波長・時刻・品質（毎フレーム）。時刻はレイトレーサーの時間の単位（R_s/c、カーは r_g/c） */
-  setCommon(o: { quality: QualityPreset; capture: boolean; time: number; realTime: number; band: number; bandTheta: number }): void {
+  setCommon(o: {
+    quality: QualityPreset;
+    capture: boolean;
+    time: number;
+    realTime: number;
+    band: number;
+    bandTheta: number;
+    /** 格子（BH：PG の座標格子、中性子星：表面の経緯線。シーンの display.grid） */
+    grid?: boolean;
+  }): void {
     const u = this.u;
     const q = QUALITY[this.body.kind][o.capture ? 'offline' : o.quality];
     u.uMaxSteps.value = q.maxSteps;
@@ -317,6 +326,7 @@ export class ExactView {
     if (u.uTime) u.uTime.value = o.time;
     if (u.uRealTime) u.uRealTime.value = o.realTime;
     u.uBand.value = o.band;
+    if (u.uShowGrid) u.uShowGrid.value = o.grid ? 1 : 0;
     u.uBandTheta.value = o.bandTheta;
   }
 

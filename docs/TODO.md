@@ -163,9 +163,9 @@
   - [x] 6C-3：画面の分割（`observer.split`、プリセット `bh-hover-vs-fall`、同等性テスト）
   - [ ] 画面の分割の左右の見出し（観測者・半径・固有時間）と境目の線（bh-showcase にはある）
   - [x] 6C-3：公転する惑星の地表（周回の観測者の `surface`、プリセット `bh-planet-surface`、同等性テスト）
-  - [ ] 6C-3（残り）：BH のまわりの時計（`time-clocks`、時計を基準の天体に対する厳密な運動で）・表示の設定 `display`（格子）
+  - [x] シーンの表示 `display`（波長・トーンマップ・格子、ADR 0021 §7）。`pulsar-lensing` に格子
+  - [ ] 6C-3（残り）：BH のまわりの時計（`time-clocks`）。bh-showcase の時計（配置・ビーコンの描画・落下の LUT・時計の表と時空図）は bh-showcase/index.ts の中にあるので、共有のモジュールへ切り出してから sandbox へ（事前 ADR）
   - [ ] 観測者モードの実機確認：ドラッグで視線・ホイールで視野角が変わること、地平面を越える落下の見え方、kerr の順行の観測者の見た目を kerr-bh と並べて（SwiftShader では両方とも黒い）
-  - [ ] 中性子星の表面の格子（compact の `grid`）を sandbox でも出す → 6C-3 の `display` で
   - [ ] 実機確認：kerr の 2 プリセット・パルサーの見た目と fps（kerr-bh・compact-objects と並べて比べる）
   - [ ] 6C-1 の実機確認：BH に寄ったときの fps（キューブマップ 6 面＋レイトレーサー）、境目（1000／1300 r_s）での切り替わり、地平面の内側の見え方（SwiftShader では中心を向くと全面黒。bh-showcase の内側も SwiftShader では黒になるので実機で）、厳密に描くあいだ ◆ と格子が出ないこと
   - [x] nbody `mercury-1pn-precession` → sandbox `bh-precession`（光速は変えず、いて座 A* の質量の BH と 1 M☉ の恒星で同じ無次元の条件 G(M+m)/(ac²) = 1/81・e = 0.5 を作った）。同等性テスト `tests/presetEquivalence.test.ts`：1 周あたりの近点移動が nbody-lab の実測と 1% 以内で一致

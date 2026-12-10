@@ -214,3 +214,21 @@ describe('ADR 0022：シーンの観測者', () => {
     expect(withObs({ mode: 'fall', body: 7, radiusRs: 5 }).observer).toBeUndefined();
   });
 });
+
+describe('6C（ADR 0021 §7）：シーンの表示（波長・トーンマップ・格子）', () => {
+  const withDisplay = (display: unknown) =>
+    parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'black_hole', mass: 10, spin: 0, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+      display,
+    });
+  it('知っている値だけを読み、符号で往復しても変わらない', () => {
+    const doc = withDisplay({ band: 'ir', toneMapping: 'scientific', grid: true });
+    expect(doc.display).toEqual({ band: 'ir', toneMapping: 'scientific', grid: true });
+    expect(decodeSceneCode(encodeSceneCode(doc))!.display).toEqual(doc.display);
+    expect(withDisplay({ band: 'gamma', toneMapping: 'x', grid: 'yes' }).display).toBeUndefined();
+    expect(withDisplay({ grid: false }).display).toEqual({ grid: false });
+  });
+});

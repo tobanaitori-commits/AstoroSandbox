@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { EngineTelemetry, TelemetryValue } from '../core/types';
+import { BANDS, TONE_MAPS } from '../experiments/bh-showcase/params';
 import { PLACE_PLANES, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params';
 import type { TranslateFn } from '../i18n';
 import { BODY_RANGES, STAR_INITIAL_MASSES, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
@@ -450,6 +451,27 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         {onOff(t('sandbox.exaggerate'), s.exaggerate === true)}
       </ToggleButton>
       {note('sandbox.exaggerateNote')}
+      {/* 波長・トーンマップ・格子（シーンの display、ADR 0021 §7） */}
+      <ToggleButton active={s.grid === true} onClick={() => send('grid', s.grid !== true)}>
+        {onOff(t('sandbox.gridExact'), s.grid === true)}
+      </ToggleButton>
+      {note('sandbox.gridExactNote')}
+      <SubHeading>{t('hud.band')}</SubHeading>
+      <div className="flex flex-wrap gap-1">
+        {BANDS.map((b) => (
+          <ToggleButton key={b} active={(s.band ?? 'visible') === b} onClick={() => send('band', b)}>
+            {t(`bhShowcase.bands.${b}`)}
+          </ToggleButton>
+        ))}
+      </div>
+      <SubHeading>{t('hud.toneMapping')}</SubHeading>
+      <div className="flex flex-wrap gap-1">
+        {TONE_MAPS.map((m) => (
+          <ToggleButton key={m} active={(s.toneMapping ?? 'cinematic') === m} onClick={() => send('toneMapping', m)}>
+            {t(`bhShowcase.toneMaps.${m}`)}
+          </ToggleButton>
+        ))}
+      </div>
     </Panel>
   );
 }

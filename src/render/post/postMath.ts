@@ -94,3 +94,8 @@ export function khronosPbrNeutral(c: Rgb): Rgb {
 export function toneMap(mode: ToneMappingMode, c: Rgb): Rgb {
   return mode === 'scientific' ? khronosPbrNeutral(c) : acesFitted(c);
 }
+
+/** 観測波長（hdrPostPipeline から再エクスポート） */
+export type ObservationBand = 'visible' | 'h-alpha' | 'uv' | 'xray' | 'ir';
+export const OBSERVATION_BANDS: readonly ObservationBand[] = ['visible', 'h-alpha', 'uv', 'xray', 'ir'];
+export const BAND_INDEX: Record<ObservationBand, number> = { visible: 0, 'h-alpha': 1, uv: 2, xray: 3, ir: 4 };

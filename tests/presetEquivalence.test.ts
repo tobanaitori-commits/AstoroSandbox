@@ -153,6 +153,9 @@ describe('kerr-bh のプリセットを sandbox で（6C-2、ADR 0021 §6）', (
       const ref = rigPos(k.cameraDistance!, k.yawDeg!, k.elevationDeg!);
       expect(maxAbsDiff(posRg, ref)).toBeLessThan(1e-6 * k.cameraDistance!);
       expect(s.cam.fovDeg).toBe(k.fovDeg);
+      const display = sandboxPresetScene(sbId).display ?? {};
+      expect(display.band ?? 'visible').toBe(k.band);
+      expect(display.toneMapping ?? 'cinematic').toBe(k.toneMapping);
       // 観測者のテトラッド（kerr-bh の buildObserver と同じ作り方）
       const sb = kerrCameraObserver(posRg, k.spin, [0, 0, 0]);
       const kt = kerrAxisymmetricTetrad(ref, k.spin, kerrZamoTetrad(ref, k.spin).u);
@@ -171,6 +174,11 @@ describe('compact-objects の pulsar-lensing を sandbox で（6C-2、ADR 0021 �
     expect(s.spec.radiusKm).toBe(c.nsRadiusKm);
     expect(s.spec.spinHz).toBe(c.spinHz);
     expect(s.spec.magneticTiltDeg).toBe(c.magneticTiltDeg);
+    // 表示：格子（橙の部分 = 重力がなければ見えない領域）・波長・トーンマップ（ADR 0021 §7）
+    const display = sandboxPresetScene('pulsar-lensing').display ?? {};
+    expect(display.grid ?? false).toBe(c.grid);
+    expect(display.band ?? 'visible').toBe(c.band);
+    expect(display.toneMapping ?? 'cinematic').toBe(c.toneMapping);
     expect(s.chosen).toBe(s.focus);
     expect(exactKindOf('neutron_star', 0)).toBe('neutron_star');
     // compact-objects：カメラの距離は星の半径単位 → レイトレーサーへは R_s 単位（× R/R_s = 1/u）

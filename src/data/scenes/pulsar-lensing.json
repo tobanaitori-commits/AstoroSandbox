@@ -34,5 +34,8 @@
   },
   "time": {
     "log10Rate": -1.640748
+  },
+  "display": {
+    "grid": true
   }
 }

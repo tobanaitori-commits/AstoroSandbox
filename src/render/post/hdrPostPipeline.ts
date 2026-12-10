@@ -23,9 +23,8 @@ import { TONE_MAPPING_INDEX, haltonJitterSequence, type ToneMappingMode } from '
  * EXT_color_buffer_float が無い環境：RGBA8 の 1 パス合成にフォールバック（シーンは c/(1+c) で符号化）。TAA・ブルームは無効。
  */
 
-export type ObservationBand = 'visible' | 'h-alpha' | 'uv' | 'xray' | 'ir';
-export const OBSERVATION_BANDS: readonly ObservationBand[] = ['visible', 'h-alpha', 'uv', 'xray', 'ir'];
-export const BAND_INDEX: Record<ObservationBand, number> = { visible: 0, 'h-alpha': 1, uv: 2, xray: 3, ir: 4 };
+// 観測波長の一覧は three.js に依らない postMath に置く（シーン JSON の読み込みからも使う）
+export { BAND_INDEX, OBSERVATION_BANDS, type ObservationBand } from './postMath';
 
 interface PostQuality {
   taa: boolean;

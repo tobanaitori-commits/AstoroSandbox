@@ -24,8 +24,9 @@ import {
   type TelemetryValue,
   type TimeTelemetry,
 } from '../../core/types';
-import { photonTemperatureK } from '../../physics/schwarzschild';
-import { HdrPostPipeline } from '../../render/post/hdrPostPipeline';
+import { photonTemperatureFromKeV, photonTemperatureK } from '../../physics/schwarzschild';
+import { BAND_INDEX, HdrPostPipeline, OBSERVATION_BANDS, type ObservationBand } from '../../render/post/hdrPostPipeline';
+import { TONE_MAPPING_MODES, type ToneMappingMode } from '../../render/post/postMath';
 import { offlineFrameSeed, offlineSampleJitter, stripTiles } from '../../render/post/offlineAccumulation';
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
@@ -180,6 +181,10 @@ class SandboxExperiment implements ExperimentModule {
   private camYaw = 0;
   private camPitch = 0;
   private exaggerate = true;
+  /** 表示（シーンの display、ADR 0021 §7） */
+  private band: ObservationBand = 'visible';
+  private toneMapping: ToneMappingMode = 'cinematic';
+  private grid = false;
   private plane: PlacePlane = 'xz';
   private clipboard: NewBodySpec | null = null;
   /** ドラッグ中（ADR 0017 §2.2） */
@@ -264,6 +269,9 @@ class SandboxExperiment implements ExperimentModule {
     this.viewYawDeg = cam.yawDeg;
     this.viewElevationDeg = cam.elevationDeg;
     this.fovDeg = cam.fovDeg;
+    this.band = doc.display?.band ?? 'visible';
+    this.toneMapping = doc.display?.toneMapping ?? 'cinematic';
+    this.grid = doc.display?.grid ?? false;
     // シーンが速さを決めていれば手動、なければ自動（ADR 0021 §6）
     this.time = doc.time
       ? applyTimeAction({ ...this.time, paused: false }, { kind: 'rate', log10Rate: doc.time.log10Rate })
@@ -542,6 +550,17 @@ class SandboxExperiment implements ExperimentModule {
       case 'exaggerate':
         if (typeof v === 'boolean') this.exaggerate = v;
         return;
+      case 'band':
+        if (typeof v === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(v)) this.band = v as ObservationBand;
+        this.post?.resetHistory();
+        return;
+      case 'toneMapping':
+        if (typeof v === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(v)) this.toneMapping = v as ToneMappingMode;
+        return;
+      case 'grid':
+        if (typeof v === 'boolean') this.grid = v;
+        this.post?.resetHistory();
+        return;
       case 'plane':
         if (typeof v === 'string' && (PLACE_PLANES as readonly string[]).includes(v)) this.plane = v as PlacePlane;
         return;
@@ -768,7 +787,7 @@ class SandboxExperiment implements ExperimentModule {
     const w = Math.max(1, ctx.drawingBufferWidth);
     const h = Math.max(1, ctx.drawingBufferHeight);
     this.heightPx = h;
-    this.skyCube?.ensureBaked(ctx.renderer, 0, VISIBLE_BAND_THETA);
+    this.skyCube?.ensureBaked(ctx.renderer, BAND_INDEX[this.band], BAND_THETA[this.band]);
     post.setQuality(ctx.quality);
     post.setSize(w, h);
     const j = post.beginFrame();
@@ -872,8 +891,8 @@ class SandboxExperiment implements ExperimentModule {
       exaggerate: this.exaggerate,
       selectedId: null,
       grid: null,
-      band: 0,
-      bandTheta: VISIBLE_BAND_THETA,
+      band: BAND_INDEX[this.band],
+      bandTheta: BAND_THETA[this.band],
     });
     this.exact!.renderSkyCube(renderer, raster.scene, size);
   }
@@ -923,7 +942,7 @@ class SandboxExperiment implements ExperimentModule {
     // 惑星の地表に立つ観測者（ADR 0022 §2.4）
     const sp = !poseOverride && kind === 'schwarzschild' && this.obsRt && this.observer?.body === id ? surfacePose(this.obsRt, this.observer) : null;
     exact.setSurface(sp ? { ...sp, disk: b.spec.class === 'black_hole' && b.spec.disk === 1 } : null);
-    exact.setCommon({ quality: ctx.quality, capture, time: u.time, realTime: ctx.elapsedSeconds, band: 0, bandTheta: VISIBLE_BAND_THETA });
+    exact.setCommon({ quality: ctx.quality, capture, time: u.time, realTime: ctx.elapsedSeconds, band: BAND_INDEX[this.band], bandTheta: BAND_THETA[this.band], grid: this.grid });
     exact.setObserver({ pos: u.pos, tetrad: obs.tetrad, fwd, right, up, fovDeg: this.camera.fov, aspect, heightPx });
     return true;
   }
@@ -969,8 +988,8 @@ class SandboxExperiment implements ExperimentModule {
 
   private configurePost(post: HdrPostPipeline): void {
     post.exposure = 1;
-    post.band = 0;
-    post.toneMapping = 'cinematic';
+    post.band = BAND_INDEX[this.band];
+    post.toneMapping = this.toneMapping;
     post.bloomStrength = 0.45;
     post.bloomThreshold = 1.0;
     post.bloomKnee = 0.6;
@@ -987,8 +1006,8 @@ class SandboxExperiment implements ExperimentModule {
       exaggerate: this.exaggerate,
       selectedId: capture ? null : this.selectedId,
       grid: capture ? null : { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
-      band: 0,
-      bandTheta: VISIBLE_BAND_THETA,
+      band: BAND_INDEX[this.band],
+      bandTheta: BAND_THETA[this.band],
     });
   }
 
@@ -1077,7 +1096,7 @@ class SandboxExperiment implements ExperimentModule {
     const renderer = ctx.renderer;
     const { width: W, height: H } = o;
     this.heightPx = H;
-    this.skyCube?.ensureBaked(renderer, 0, VISIBLE_BAND_THETA);
+    this.skyCube?.ensureBaked(renderer, BAND_INDEX[this.band], BAND_THETA[this.band]);
     post.setQuality('ultra');
     post.setSize(W, H);
     this.configurePost(post);
@@ -1247,6 +1266,9 @@ class SandboxExperiment implements ExperimentModule {
     if (this.fovDeg !== FOV_DEG) doc.view.fovDeg = this.fovDeg;
     if (this.time.mode === 'manual') doc.time = { log10Rate: this.time.log10Rate };
     if (this.observer) doc.observer = { ...this.observer };
+    if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid) {
+      doc.display = { band: this.band, toneMapping: this.toneMapping, grid: this.grid };
+    }
     return doc;
   }
 
@@ -1306,6 +1328,9 @@ class SandboxExperiment implements ExperimentModule {
       observerRadiusRs: this.observer?.radiusRs ?? 0,
       observerSplit: this.observer?.split === true,
       observerSurface: this.observer?.surface === true,
+      band: this.band,
+      toneMapping: this.toneMapping,
+      grid: this.grid,
     };
     const focus = this.focusId;
     bodies.forEach((b, i) => {
@@ -1408,6 +1433,14 @@ class SandboxExperiment implements ExperimentModule {
 
 /** 可視光の帯域の代表の光子の温度（背景の星の色。nbody-lab と同じ） */
 const VISIBLE_BAND_THETA = photonTemperatureK(550e-9);
+/** 観測波長の代表の光子温度（compact-objects と同じ） */
+const BAND_THETA: Record<ObservationBand, number> = {
+  visible: VISIBLE_BAND_THETA,
+  'h-alpha': photonTemperatureK(656.28e-9),
+  uv: photonTemperatureK(200e-9),
+  xray: photonTemperatureFromKeV(1),
+  ir: photonTemperatureK(1.6e-6),
+};
 
 export default function createSandbox(): ExperimentModule {
   return new SandboxExperiment();

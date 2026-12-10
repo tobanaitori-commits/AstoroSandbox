@@ -92,3 +92,11 @@ ADR 0020 で、bh-showcase・kerr-bh・compact-objects・sun-showcase の全プ�
   - kerr-bh の ZAMO のカメラは時空の引きずりで BH のまわりを回る（方位が進む）。sandbox のカメラは注視する天体に対して止まっている。
   - compact-objects の中性子星の表面の格子（重力がなければ隠れる部分を橙で示す）は sandbox ではまだ出さない（表示の設定 `display` は 6C-3）。
   - `extreme-time-dilation`（順行の円軌道の観測者）は 6C-3 の「周回の観測者」で載せ替える。
+
+## 7. シーンの表示 `display`（2026-12-10）
+
+- シーン JSON に `display: { band, toneMapping, grid }`（任意）を足した。書かなければ可視光・映画的・格子なし（今までどおり）。符号のキー `ds`。
+- 波長はラスタ（他の天体・空のキューブマップ）とレイトレーサーの両方に効く（代表の光子温度は compact-objects と同じ表）。
+- `grid` は厳密に描く天体の格子（BH：PG の座標格子、中性子星：表面の経緯線。橙 = 重力がなければ見えない領域）。置く面の格子とは別。
+- 右のパネルの「表示」で切り替えられる。`pulsar-lensing` は compact と同じく格子あり（同等性テストで波長・トーンマップ・格子を比べる）。
+- 観測波長の一覧（`ObservationBand`・`OBSERVATION_BANDS`・`BAND_INDEX`）は three.js に依らない `postMath.ts` へ移した（シーンの読み込みから使うため。`hdrPostPipeline.ts` からも再エクスポート）。

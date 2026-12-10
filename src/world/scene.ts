@@ -3,6 +3,7 @@
  * 読み込み（parseScene）は形式を確かめ、範囲外の値は収め、知らない種類・壊れた要素は捨てる。
  */
 import { RATE_LOG10_RANGE } from '../core/timeControl';
+import { OBSERVATION_BANDS, TONE_MAPPING_MODES, type ObservationBand, type ToneMappingMode } from '../render/post/postMath';
 import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
 import { parseObserver, type SceneObserver } from './observer';
 
@@ -25,6 +26,15 @@ export interface SceneDoc {
   time?: { log10Rate: number };
   /** 観測者（任意。書かなければ自由なカメラ、ADR 0022） */
   observer?: SceneObserver;
+  /** 表示（任意。書かなければ可視光・映画的・格子なし、ADR 0021 §7） */
+  display?: SceneDisplay;
+}
+
+export interface SceneDisplay {
+  band?: ObservationBand;
+  toneMapping?: ToneMappingMode;
+  /** 厳密に描く天体の格子（BH：PG の座標格子、中性子星：表面の経緯線） */
+  grid?: boolean;
 }
 
 /**
@@ -116,6 +126,14 @@ export function parseScene(raw: unknown): SceneDoc {
     if (finite(fovDeg)) view.fovDeg = Math.max(VIEW_FOV_RANGE.min, Math.min(VIEW_FOV_RANGE.max, fovDeg));
     doc.view = view;
   }
+  if (isRecord(raw.display)) {
+    const d: SceneDisplay = {};
+    const { band, toneMapping, grid } = raw.display;
+    if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
+    if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
+    if (typeof grid === 'boolean') d.grid = grid;
+    if (Object.keys(d).length > 0) doc.display = d;
+  }
   const observer = parseObserver(raw.observer, seen);
   if (observer) doc.observer = observer;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
@@ -134,5 +152,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.view ? { view: { ...doc.view } } : {}),
     ...(doc.time ? { time: { ...doc.time } } : {}),
     ...(doc.observer ? { observer: { ...doc.observer } } : {}),
+    ...(doc.display ? { display: { ...doc.display } } : {}),
   };
 }
