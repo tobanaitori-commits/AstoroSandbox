@@ -135,3 +135,26 @@ export function eclipseOccluders(
   out.sort((a, b) => b.beta - a.beta);
   return out.slice(0, ECLIPSE_MAX_OCCLUDERS).map(({ beta: _b, ...o }) => o);
 }
+
+// ── 立っている惑星の影が空の天体に落ちる（月食、ADR 0038）──────────────────
+
+/** 大気による地球の影の拡大（本影・半影の半径を 2% 大きく。Chauvenet の 1/50、Explanatory Supplement 1961）[APPROXIMATION] */
+export const SHADOW_ENLARGEMENT = 1.02;
+/** 本影の中心の明るさ（大気で屈折した光、満月に対する比）。Danjon L ≈ 2〜3 の皆既月食で中心が 1×10⁻⁴、縁で約 4×10⁻³ [APPROXIMATION] */
+export const UMBRA_CENTER_LIGHT = 1e-4;
+export const UMBRA_EDGE_GAIN = 3.6;
+
+/**
+ * 惑星（半径 1、原点）の影の中の点 P（原点からの距離 r、半径の単位）が受ける光の割合。
+ * sep：P から見た恒星の中心と惑星の中心の離角 [rad]（P から恒星と反対向きに惑星があれば 0）、sunRadius：恒星の見かけの半径 [rad]。
+ * white：恒星の円盤の見えている面積の割合（discOverlapFraction、周縁減光は無視）、red：大気で屈折した赤い光（大気のある惑星だけ、満月に対する比）。
+ */
+export function planetShadowLight(r: number, sep: number, sunRadius: number, atmosphere: boolean): { white: number; red: number } {
+  const beta = Math.asin(Math.min(1, 1 / Math.max(r, 1))) * (atmosphere ? SHADOW_ENLARGEMENT : 1);
+  const white = 1 - discOverlapFraction(sunRadius, beta, sep);
+  // 屈折の光：本影（恒星を完全に隠す所）の中心から縁へ指数で明るく、影の外では white に埋もれる
+  const umbra = Math.max(beta - sunRadius, 1e-9);
+  const u = Math.min(sep / umbra, 1.2);
+  const red = atmosphere ? UMBRA_CENTER_LIGHT * Math.exp(UMBRA_EDGE_GAIN * u) * (1 - white) : 0;
+  return { white, red };
+}

@@ -1710,6 +1710,10 @@
         "title": "Total solar eclipse (from the ground)",
         "desc": "Stand on the ground at latitude 35° and look up as the Moon near perigee covers the Sun. It starts as a thin partial crescent; after about 8 minutes comes roughly 3 minutes of totality (corona, prominences, a darkened sky and a sunset-like ring on the horizon). The Moon's shadow moves by the N-body simulation itself. The corona streamers and prominence patterns are illustrative."
       },
+      "total-lunar-eclipse": {
+        "title": "Total lunar eclipse (from the ground)",
+        "desc": "Stand on the night side and look up at the Moon inside Earth's shadow. It starts as a deep partial eclipse; totality begins about 20 minutes later and lasts about 90 minutes. During totality the Moon is lit only by sunlight refracted through Earth's atmosphere and turns coppery red (about 1/10,000 of the full Moon at the centre, brighter and more orange toward the umbra's edge). The darkened Moon is drawn with its brightness compressed as if by the eye's adaptation (illustrative). Time runs at 10×."
+      },
       "comet-hyakutake-1996": {
         "title": "Comet Hyakutake (March 1996, from the ground)",
         "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky."

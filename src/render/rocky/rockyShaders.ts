@@ -25,6 +25,7 @@ import type { PlanetRegime } from '../../physics/planetClimate';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
 import { GLSL_ECLIPSE, MAX_OCCLUDERS, atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
 import { GLSL_SKYFIELD } from '../raytracer/skyfield';
+import { SHADOW_ENLARGEMENT, UMBRA_CENTER_LIGHT, UMBRA_EDGE_GAIN } from '../../physics/eclipse';
 
 /** 区分ごとの大気（airless は大気なし） */
 export const REGIME_ATMOSPHERE: Record<PlanetRegime, AtmosphereParams | null> = {
@@ -722,6 +723,30 @@ uniform mat3 uSkyBM[${SKY_BODY_MAX}];
 // rgb = アルベド、w = 見え方（0 ランベルト・1 月と同じ Lommel–Seeliger・2 地球の画像）
 uniform vec4 uSkyBAlb[${SKY_BODY_MAX}];
 uniform int uSkyBN;
+// 立っている惑星（半径 1、原点）の影（月食、ADR 0038。src/physics/eclipse.ts の planetShadowLight と同じ式）：
+// rgb = 恒星の円盤の見えている割合（白）＋ 大気で屈折した赤い光（満月に対する比）
+const float SF_ATMO = ${atmo ? '1.0' : '0.0'};
+float sf_discOverlap(float a, float b, float d) {
+  if (d >= a + b) return 0.0;
+  if (d <= b - a) return 1.0;
+  if (d <= a - b) return (b * b) / (a * a);
+  float ca = clamp((d * d + a * a - b * b) / (2.0 * d * a), -1.0, 1.0);
+  float cb = clamp((d * d + b * b - a * a) / (2.0 * d * b), -1.0, 1.0);
+  float k = sqrt(max(0.0, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b)));
+  return clamp((a * a * acos(ca) + b * b * acos(cb) - 0.5 * k) / (3.14159265 * a * a), 0.0, 1.0);
+}
+vec3 sf_planetShadow(vec3 P) {
+  float r = max(length(P), 1.0);
+  float sep = acos(clamp(dot(uSunDir, -P / r), -1.0, 1.0));
+  float beta = asin(min(1.0, 1.0 / r)) * mix(1.0, ${SHADOW_ENLARGEMENT.toFixed(4)}, SF_ATMO);
+  if (sep >= beta + uSunRadius) return vec3(1.0);
+  float white = 1.0 - sf_discOverlap(uSunRadius, beta, sep);
+  float u = min(sep / max(beta - uSunRadius, 1e-9), 1.2);
+  float red = SF_ATMO * ${UMBRA_CENTER_LIGHT.toExponential(3)} * exp(${UMBRA_EDGE_GAIN.toFixed(3)} * u) * (1.0 - white);
+  // 色：中心ほど深い赤、縁は橙（地球の縁をかすめる光の大気の透過。中心へ届く光ほど低い所を通る）[APPROXIMATION]
+  vec3 rc = mix(vec3(1.0, 0.2, 0.05), vec3(1.0, 0.5, 0.22), clamp(u, 0.0, 1.0));
+  return vec3(white) + red * rc / dot(rc, vec3(0.2126, 0.7152, 0.0722));
+}
 float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
   L = vec3(0.0);
   float cover = 0.0;
@@ -765,6 +790,10 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
     } else {
       Li = a * max(mu0, 0.0) * SUN_E * starColor();
     }
+    // 立っている惑星の影（月食）。暗くなった円盤は目の順応で明るさを圧縮して見せる（輝度の 0.25 乗）[ILLUSTRATIVE]
+    vec3 sh = sf_planetShadow(uSkyB[i].xyz + nm * uSkyB[i].w);
+    float shl = dot(sh, vec3(0.2126, 0.7152, 0.0722));
+    if (shl < 0.9999) Li *= sh * pow(max(shl, 1e-6), -0.75);
     L = mix(L, Li, k);
     cover = max(cover, k);
   }
@@ -781,7 +810,7 @@ vec3 sf_skyBodyLight(vec3 ro, vec3 n) {
     float sb = min(1.0, uSkyB[i].w / lm);
     float al = acos(clamp(dot(uSunDir, -c), -1.0, 1.0));
     float phi = (sin(al) + (3.14159265 - al) * cos(al)) / 3.14159265;
-    E += (2.0 / 3.0) * uSkyBAlb[i].rgb * max(phi, 0.0) * sb * sb * max(dot(n, c), 0.0);
+    E += (2.0 / 3.0) * uSkyBAlb[i].rgb * max(phi, 0.0) * sb * sb * max(dot(n, c), 0.0) * sf_planetShadow(uSkyB[i].xyz);
   }
   return E;
 }
