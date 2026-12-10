@@ -67,7 +67,8 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { chooseCloseBody, closeKindOf, closeViewParams, isSunLike, sunCloseBand, sunCloseMode } from '../../render/sandbox/closeRouting';
+import { chooseCloseBody, closeKindOf, closeViewParams, isSunLike, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
+import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
 import {
   BAND_EXPOSURE as SUN_BAND_EXPOSURE,
@@ -78,7 +79,7 @@ import {
   WALK_STEPS_PER_SEC,
 } from '../sun-showcase/params';
 import { SUN_DIR } from '../../render/compact/compactScene';
-import { C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
+import { AU, C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
   AUTO_SECONDS_PER_DYNAMICAL_TIME,
@@ -1095,6 +1096,31 @@ class SandboxExperiment implements ExperimentModule {
     return [best.d[0] / n, best.d[1] / n, best.d[2] / n];
   }
 
+  /** 近接描画の岩石惑星の気候（テレメトリ） */
+  private rockyState(): Record<string, TelemetryValue> {
+    const b = this.closeId !== null && this.closeKind() === 'rocky' ? this.world.body(this.closeId) : undefined;
+    if (!b) return { rockyRegime: '' };
+    const c = closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky!.climate;
+    return { rockyRegime: c.regime, rockyInsolation: c.insolation, rockyTeqK: c.equilibriumK, rockySubstellarK: c.substellarK, rockyEscapeKms: c.escapeKms, rockyLava: c.lava };
+  }
+
+  /** 岩石惑星を照らす光（ADR 0027 V4）：恒星ごとの L / d² の和（地球 = 1）と、いちばん強く照らす恒星の有効温度 */
+  private planetLight(id: number): PlanetLight {
+    const p = this.world.position(id);
+    let s = 0;
+    let best = { flux: 0, teff: 5772 };
+    for (const b of this.world.bodies) {
+      if (b.spec.class !== 'star' || b.derived.luminosity === null || b.derived.teffK === null) continue;
+      const q = this.world.position(b.spec.id);
+      const dAu = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) / AU;
+      if (!(dAu > 0)) continue;
+      const flux = b.derived.luminosity / (dAu * dAu);
+      s += flux;
+      if (flux > best.flux) best = { flux, teff: b.derived.teffK };
+    }
+    return { insolation: s, starTeffK: best.teff };
+  }
+
   /**
    * 近接描画（ADR 0024）：天体の赤道半径を単位にしたカメラで CompactScene を描く。背景は renderExactSky のキューブマップ。
    * strip を与えると撮影の横帯（その行だけ）。
@@ -1111,7 +1137,7 @@ class SandboxExperiment implements ExperimentModule {
     const b = this.world.body(id)!;
     const bp = this.world.position(id);
     const R = b.derived.radius;
-    const params = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS);
+    const params = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(id));
     const isSun = params.view === 'sun';
     const mode = sunCloseMode(this.standBody()?.id === id, this.starInterior);
     const band = this.closeBand();
@@ -1143,6 +1169,7 @@ class SandboxExperiment implements ExperimentModule {
       earthCompare: this.earthCompare,
       jitter,
       strip,
+      rocky: { seed: id, atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality] },
     });
   }
 
@@ -1599,6 +1626,11 @@ class SandboxExperiment implements ExperimentModule {
       badges.push({ elementKey: 'badges.sbSunModel', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbSunAnyAge', badge: 'APPROXIMATION' });
       badges.push({ elementKey: 'badges.solarGranulation', badge: 'ILLUSTRATIVE' });
+    } else if (this.closeId !== null && this.closeKind() === 'rocky') {
+      // 岩石惑星の近接描画（ADR 0027 V4）
+      badges.push({ elementKey: 'badges.sbRockyClimate', badge: 'APPROXIMATION' });
+      badges.push({ elementKey: 'badges.sbRockyAtmosphere', badge: 'APPROXIMATION' });
+      badges.push({ elementKey: 'badges.sbRockySurface', badge: 'ILLUSTRATIVE' });
     } else if (this.closeId !== null) {
       badges.push({ elementKey: 'badges.sbCloseView', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbCloseSurface', badge: 'ILLUSTRATIVE' });
@@ -1647,6 +1679,7 @@ class SandboxExperiment implements ExperimentModule {
       standOn: this.standBody()?.id ?? -1,
       closeId: this.closeId ?? -1,
       closeKind: this.closeKind() ?? '',
+      ...this.rockyState(),
       ...this.clocksState(),
     };
     const focus = this.focusId;

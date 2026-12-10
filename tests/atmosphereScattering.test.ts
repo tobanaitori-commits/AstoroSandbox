@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   EARTH_ATMOSPHERE,
+  MARS_ATMOSPHERE,
+  VENUS_CLOUD_TOP_ATMOSPHERE,
   chapmanGrazingFactor,
   miePhaseCornetteShanks,
   opticalDepthAlongRay,
@@ -50,5 +52,34 @@ describe('指数大気の光学的厚さ（地球、波長 550 nm 付近）', ()
     const hor = opticalDepthAlongRay([0, R, 0], [1, 0, 0], EARTH_ATMOSPHERE, 40000).rayleigh[1];
     expect(hor / zen).toBeCloseTo(chapmanGrazingFactor(R, H), 0);
     expect(hor / zen).toBeGreaterThan(30);
+  });
+});
+
+describe('火星の大気（塵が主、Lemmon et al. 2015・Wolff et al. 2009）', () => {
+  const t = zenithTransmittance(MARS_ATMOSPHERE);
+  it('天頂の光学的厚さは可視で約 0.5（ふつうの塵の量）', () => {
+    expect(-Math.log(t[1])).toBeGreaterThan(0.4);
+    expect(-Math.log(t[1])).toBeLessThan(0.6);
+  });
+  it('塵が青を吸うので、透過光は赤い（青 < 緑 < 赤）', () => {
+    expect(t[2]).toBeLessThan(t[1]);
+    expect(t[1]).toBeLessThan(t[0]);
+  });
+  it('レイリー散乱は地球の約 2 %（CO₂ 0.6 kPa）', () => {
+    const r = MARS_ATMOSPHERE.rayleighScatteringPerM[2] / EARTH_ATMOSPHERE.rayleighScatteringPerM[2];
+    expect(r).toBeGreaterThan(0.015);
+    expect(r).toBeLessThan(0.03);
+  });
+});
+
+describe('金星の雲頂より上の大気', () => {
+  it('惑星の半径は雲頂（高度 70 km）', () => {
+    expect(VENUS_CLOUD_TOP_ATMOSPHERE.planetRadiusM).toBeCloseTo(6_122_000, -3);
+  });
+  it('天頂の透過率は 0.5〜0.95（薄いもや）', () => {
+    for (const x of zenithTransmittance(VENUS_CLOUD_TOP_ATMOSPHERE)) {
+      expect(x).toBeGreaterThan(0.5);
+      expect(x).toBeLessThan(0.95);
+    }
   });
 });

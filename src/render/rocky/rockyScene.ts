@@ -1,0 +1,122 @@
+import * as THREE from 'three';
+import type { PlanetRegime } from '../../physics/planetClimate';
+import { skyFragment, skyVertex } from '../sun/sunShaders';
+import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockyVertex } from './rockyShaders';
+
+/**
+ * sandbox の岩石惑星の近接描画（ADR 0027 V4）。座標系・単位系は rockyShaders.ts のとおり（惑星の半径 = 1）。
+ * 区分ごとのマテリアルは最初に使うときに作る（シェーダーの組み立ては区分ごとに違う）。
+ */
+export interface RockyBody {
+  regime: PlanetRegime;
+  /** 光源の向き（惑星の座標系、単位ベクトル） */
+  sunDir: readonly [number, number, number];
+  /** 自転角 [rad] */
+  spin: number;
+  /** 直下点の温度 [K]・恒星の有効温度 [K]・希釈係数（放射照度 / σT⋆⁴） */
+  substellarK: number;
+  starTeffK: number;
+  dilution: number;
+  /** 模様をずらす種（天体の ID から） */
+  seed: number;
+  /** 大気の行進の歩数 */
+  atmoSteps: number;
+}
+
+export class RockyScene {
+  readonly scene = new THREE.Scene();
+  readonly shared = {
+    uNoise: { value: null as THREE.Data3DTexture | null },
+    uBlackbody: { value: null as THREE.DataTexture | null },
+    uTime: { value: 0 },
+    uBand: { value: 0 },
+    uBandTheta: { value: 1 },
+    uEncodeLdr: { value: 0 },
+  };
+  readonly pixelAngle = { value: 0.001 };
+  readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform; uSkyGain: THREE.IUniform };
+  private readonly body = {
+    uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+    uSpin: { value: 0 },
+    uSeed: { value: new THREE.Vector3() },
+    uAtmoSteps: { value: 12 },
+    uTss: { value: 0 },
+    uStarT: { value: 5772 },
+    uDilution: { value: 0 },
+  };
+  private readonly groups = new Map<PlanetRegime, THREE.Group>();
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.ShaderMaterial[] = [];
+  private regime: PlanetRegime | null = null;
+
+  constructor(noise: THREE.Data3DTexture, blackbody: THREE.DataTexture, skyCube: THREE.CubeTexture, skyCubeLdr: boolean, encodeLdr: boolean) {
+    this.shared.uNoise.value = noise;
+    this.shared.uBlackbody.value = blackbody;
+    this.shared.uEncodeLdr.value = encodeLdr ? 1 : 0;
+    this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
+    this.mesh(
+      new THREE.SphereGeometry(50, 48, 32),
+      this.material(skyVertex, skyFragment, { ...this.sky, uPixelAngle: this.pixelAngle }, { side: THREE.BackSide, depthTest: false, depthWrite: false }),
+      this.scene,
+      -10,
+    );
+  }
+
+  private material(vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform> = {}, extra: THREE.ShaderMaterialParameters = {}) {
+    const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms: { ...this.shared, ...uniforms }, ...extra });
+    this.materials.push(m);
+    return m;
+  }
+
+  private mesh(geometry: THREE.BufferGeometry, mat: THREE.ShaderMaterial, parent: THREE.Object3D, order = 0) {
+    this.geometries.push(geometry);
+    const m = new THREE.Mesh(geometry, mat);
+    m.frustumCulled = false;
+    m.renderOrder = order;
+    parent.add(m);
+    return m;
+  }
+
+  private group(regime: PlanetRegime): THREE.Group {
+    let g = this.groups.get(regime);
+    if (g) return g;
+    g = new THREE.Group();
+    this.mesh(new THREE.SphereGeometry(1, 192, 128), this.material(rockyVertex, rockyFragment(regime), this.body), g);
+    const atmo = REGIME_ATMOSPHERE[regime];
+    if (atmo) {
+      // 大気の上端を少し外まで覆う殻（加算）。裏面を描くので、カメラが大気の中にいても描ける
+      const top = 1 + atmo.topM / atmo.planetRadiusM;
+      this.mesh(
+        new THREE.SphereGeometry(top * 1.002, 128, 96),
+        this.material(rockyVertex, rockyRimFragment(regime), this.body, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }),
+        g,
+        1,
+      );
+    }
+    this.groups.set(regime, g);
+    this.scene.add(g);
+    return g;
+  }
+
+  setBody(b: RockyBody): void {
+    if (this.regime !== b.regime) {
+      for (const g of this.groups.values()) g.visible = false;
+      this.group(b.regime).visible = true;
+      this.regime = b.regime;
+    }
+    this.body.uSunDir.value.set(b.sunDir[0], b.sunDir[1], b.sunDir[2]);
+    this.body.uSpin.value = b.spin;
+    // 種から模様のずれ（大きく離すと fBm が別の模様になる）
+    const s = b.seed * 12.9898;
+    this.body.uSeed.value.set(((Math.sin(s) * 43758.5453) % 1) * 17, ((Math.sin(s * 1.7) * 23421.631) % 1) * 17, ((Math.sin(s * 2.3) * 12345.678) % 1) * 17);
+    this.body.uAtmoSteps.value = b.atmoSteps;
+    this.body.uTss.value = b.substellarK;
+    this.body.uStarT.value = b.starTeffK;
+    this.body.uDilution.value = b.dilution;
+  }
+
+  dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    for (const m of this.materials) m.dispose();
+  }
+}

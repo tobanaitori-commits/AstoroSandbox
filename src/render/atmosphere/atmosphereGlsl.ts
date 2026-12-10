@@ -6,6 +6,10 @@
  * 昼の空と縁はやや暗く出る）。太陽の放射照度は呼ぶ側で掛ける。
  */
 import type { AtmosphereParams } from '../../physics/atmosphereScattering';
+import type { QualityPreset } from '../../core/types';
+
+/** 視線に沿った標本の数（品質ごと。撮影は offline） */
+export const ATMOSPHERE_STEPS: Record<QualityPreset | 'offline', number> = { low: 8, medium: 12, high: 16, ultra: 24, offline: 32 };
 
 const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : x.toPrecision(8));
 const v3 = (a: readonly number[], s: number) => `vec3(${a.map((x) => f(x * s)).join(', ')})`;
@@ -24,6 +28,7 @@ const float AT_G = ${f(a.mieG)};
 const vec3 AT_BO = ${v3(a.ozoneAbsorptionPerM, R)};
 const float AT_OC = ${f(a.ozoneCenterM / R)};
 const float AT_OW = ${f(a.ozoneHalfWidthM / R)};
+const vec3 AT_BMA = ${v3(a.mieAbsorptionPerM ?? [0, 0, 0], R)};
 
 // 原点中心・半径 rad の球と光線の交点 (t0, t1)。当たらなければ t0 > t1
 vec2 at_sphere(vec3 ro, vec3 rd, float rad) {
@@ -41,7 +46,7 @@ vec3 at_density(float h) {
 }
 
 vec3 at_extinction(vec3 d) {
-  return AT_BR * d.x + vec3(AT_BM_E * d.y) + AT_BO * d.z;
+  return AT_BR * d.x + (vec3(AT_BM_E) + AT_BMA) * d.y + AT_BO * d.z;
 }
 
 // 点 p から太陽への透過率（惑星に遮られれば 0）

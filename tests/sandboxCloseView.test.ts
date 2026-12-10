@@ -31,11 +31,11 @@ const gg = clampSpec({
 const earth = clampSpec({ id: 4, name: '', class: 'planet', mass: EARTH_MASS, radius: 6371 * KM, flattening: 0, rotationHours: 24, ring: 0 });
 
 describe('closeKindOf', () => {
-  it('白色矮星・褐色矮星・10 地球質量以上の惑星だけ', () => {
+  it('白色矮星・褐色矮星・10 地球質量以上の惑星はガス惑星、それより軽い惑星は岩石惑星（ADR 0027 V4）', () => {
     expect(closeKindOf(wd)).toBe('white_dwarf');
     expect(closeKindOf(bd)).toBe('brown_dwarf');
     expect(closeKindOf(gg)).toBe('gas_giant');
-    expect(closeKindOf(earth)).toBeNull();
+    expect(closeKindOf(earth)).toBe('rocky');
     expect(GAS_GIANT_MIN_MASS).toBeCloseTo(10 * EARTH_MASS, 15);
     expect(closeKindOf(clampSpec({ id: 5, name: '', class: 'star', initialMass: 3, ageYr: 1e8 } as BodySpec))).toBeNull();
   });
@@ -79,6 +79,29 @@ describe('closeViewParams：compact-objects のシェーダーに渡す値と同
     expect(p.ring).toBe(true);
     // 表示時間 = 世界の秒 / 1200（自転角 = uSpinRate · uTime = 2π t / P）
     expect(p.displayTime).toBeCloseTo(12345.6 / GAS_GIANT_TIME_SCALE, 9);
+  });
+});
+
+describe('岩石惑星の近接描画（ADR 0027 V4）', () => {
+  it('地球と同じ放射照度なら温暖、気候・自転角・希釈係数', () => {
+    const day = 86400;
+    const p = closeViewParams(earth, deriveBody(earth), 6 * 3600, { insolation: 1, starTeffK: 5772 });
+    expect(p.view).toBe('rocky');
+    expect(p.rocky?.climate.regime).toBe('temperate');
+    // 6 時間で 1/4 回転
+    expect(p.rocky?.spin).toBeCloseTo(Math.PI / 2, 9);
+    expect(p.rocky?.spin).toBeCloseTo(((2 * Math.PI * 6 * 3600) / day) % (2 * Math.PI), 9);
+    // 希釈係数 = S S₀ / (σ T⋆⁴) ≈ 2.16e-5（太陽の視半径 0.2665° の (sin)²）
+    expect(p.rocky?.dilution).toBeCloseTo(Math.sin((0.2665 * Math.PI) / 180) ** 2, 6);
+    expect(p.rocky?.starTeffK).toBe(5772);
+  });
+  it('恒星がなければ凍った惑星、希釈係数 0', () => {
+    const p = closeViewParams(earth, deriveBody(earth), 0);
+    expect(p.rocky?.climate.regime).toBe('icy');
+    expect(p.rocky?.dilution).toBe(0);
+  });
+  it('ガス惑星などは rocky を持たない', () => {
+    expect(closeViewParams(gg, deriveBody(gg), 0, { insolation: 1, starTeffK: 5772 }).rocky).toBeUndefined();
   });
 });
 

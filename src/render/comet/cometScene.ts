@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ATMOSPHERE_STEPS } from '../atmosphere/atmosphereGlsl';
 import type { CometViewId } from '../../experiments/comet-showcase/params';
 import {
   JUPITER,
@@ -85,7 +86,7 @@ const TAIL_STEPS: Record<QualityPreset | 'offline', { dust: number; ion: number 
   offline: { dust: 112, ion: 96 },
 };
 /** 大気の単散乱の視線の標本数（ADR 0027 V3） */
-const ATMO_STEPS: Record<QualityPreset | 'offline', number> = { low: 8, medium: 12, high: 16, ultra: 24, offline: 32 };
+const ATMO_STEPS = ATMOSPHERE_STEPS;
 /** 塵の前方散乱の非対称因子 g（彗星の塵、Marcus 2007 の前方の山に近い値）[APPROXIMATION] */
 const DUST_HG_G = 0.65;
 /** 塵の尾の厚さ [尾の長さ]：h = H0 + H1·(τ/τ_max)（放出速度の広がり）[APPROXIMATION] */

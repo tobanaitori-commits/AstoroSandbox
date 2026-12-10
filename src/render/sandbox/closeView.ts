@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { CompactScene } from '../compact/compactScene';
 import { SunScene, type SunSceneView } from '../sun/sunScene';
+import { RockyScene } from '../rocky/rockyScene';
 import { EYE_HEIGHT } from '../sun/sunLayout';
 import { generatePhotonWalk } from '../../physics/photonRandomWalk';
 import { WALK_BASE_SEED, WALK_MAX_STEPS, WALK_STEP_R, type SunQuality } from '../../experiments/sun-showcase/params';
@@ -31,6 +32,7 @@ export interface SunCloseOptions {
 export class CloseView {
   private readonly compact: CompactScene;
   private sun: SunScene | null = null;
+  private rocky: RockyScene | null = null;
   /** compact-objects と同じ near・far（天体の半径の単位） */
   private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
 
@@ -80,6 +82,8 @@ export class CloseView {
       sun?: SunCloseOptions;
       /** TAA のフレーム番号（SunScene の粒状斑のゆらぎ） */
       frame?: number;
+      /** 岩石惑星のとき：模様の種（天体の ID）と大気の行進の歩数 */
+      rocky?: { seed: number; atmoSteps: number };
     },
   ): void {
     const p = o.params;
@@ -105,9 +109,26 @@ export class CloseView {
       ({ scene, shared, sky, pixelAngle } = { scene: sun.scene, shared: sun.shared, sky: sun.sky, pixelAngle: sun.pixelAngle });
       // 光球に立つ：足元が原点、目の高さ EYE_HEIGHT（sun-showcase と同じ near）
       cam.near = so.mode === 'photosphere' ? 2e-4 : 0.05;
+    } else if (p.view === 'rocky' && p.rocky) {
+      if (!this.rocky) this.rocky = new RockyScene(this.noise, this.blackbody, new THREE.CubeTexture(), this.encodeLdr, this.encodeLdr);
+      const r = this.rocky;
+      const k = p.rocky;
+      r.setBody({
+        regime: k.climate.regime,
+        sunDir: o.sunDir,
+        spin: k.spin,
+        substellarK: k.climate.substellarK,
+        starTeffK: k.starTeffK,
+        dilution: k.dilution,
+        seed: o.rocky?.seed ?? 0,
+        atmoSteps: o.rocky?.atmoSteps ?? 12,
+      });
+      ({ scene, shared, sky, pixelAngle } = { scene: r.scene, shared: r.shared, sky: r.sky, pixelAngle: r.pixelAngle });
+      // 大気の殻（金星で 1.01）の内側まで寄れるように
+      cam.near = 0.002;
     } else {
       const c = this.compact;
-      c.setView(p.view === 'sun' ? 'white_dwarf' : p.view);
+      c.setView(p.view === 'sun' || p.view === 'rocky' ? 'white_dwarf' : p.view);
       c.setOptions({ earthCompare: o.earthCompare, ringParticles: true });
       c.setBody({ tempK: p.tempK, earthScale: p.earthScale, oblate: p.oblate, spinRate: p.spinRate, ringOmega1: p.ringOmega1, ring: p.ring, sunDir: o.sunDir });
       ({ scene, shared, sky, pixelAngle } = { scene: c.scene, shared: c.shared, sky: c.sky, pixelAngle: c.pixelAngle });
@@ -144,5 +165,7 @@ export class CloseView {
     this.compact.dispose();
     this.sun?.dispose();
     this.sun = null;
+    this.rocky?.dispose();
+    this.rocky = null;
   }
 }

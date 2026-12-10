@@ -25,6 +25,8 @@ export interface AtmosphereParams {
   ozoneAbsorptionPerM: Rgb;
   ozoneCenterM: number;
   ozoneHalfWidthM: number;
+  /** ミーの粒子（塵）の色ごとの吸収 [1/m]（地表の値、ミーと同じ高さの尺度）。火星の塵が青を吸う */
+  mieAbsorptionPerM?: Rgb;
 }
 
 export const EARTH_ATMOSPHERE: AtmosphereParams = {
@@ -39,6 +41,50 @@ export const EARTH_ATMOSPHERE: AtmosphereParams = {
   ozoneAbsorptionPerM: [0.65e-6, 1.881e-6, 0.085e-6],
   ozoneCenterM: 25_000,
   ozoneHalfWidthM: 15_000,
+};
+
+/**
+ * 火星の大気（ADR 0027 V4）[APPROXIMATION]：
+ *   - レイリー：地表 610 Pa・210 K の数密度（地球の海面の 0.83 %）× CO₂ の断面積（空気の 2.45 倍、Sneep & Ubachs 2005）
+ *   - 塵：可視の光学的厚さ 0.5（Lemmon et al. 2015 のふつうの値）、高さの尺度 11 km（よく混ざる）、
+ *     単一散乱アルベド (0.98, 0.95, 0.80)（Wolff et al. 2009）、非対称因子 0.63（Tomasko et al. 1999）
+ */
+const MARS_RAYLEIGH_SCALE = 0.0083 * 2.45;
+const MARS_DUST_EXT = 0.5 / 11_100;
+export const MARS_ATMOSPHERE: AtmosphereParams = {
+  planetRadiusM: 3_389_500,
+  topM: 80_000,
+  rayleighScatteringPerM: EARTH_ATMOSPHERE.rayleighScatteringPerM.map((k) => k * MARS_RAYLEIGH_SCALE) as Rgb,
+  rayleighScaleHeightM: 11_100,
+  mieScatteringPerM: MARS_DUST_EXT * 0.95,
+  mieExtinctionPerM: MARS_DUST_EXT * 0.95,
+  mieScaleHeightM: 11_100,
+  mieG: 0.63,
+  ozoneAbsorptionPerM: [0, 0, 0],
+  ozoneCenterM: 25_000,
+  ozoneHalfWidthM: 15_000,
+  mieAbsorptionPerM: [0.02, 0.05, 0.2].map((a) => MARS_DUST_EXT * a) as Rgb,
+};
+
+/**
+ * 金星の雲頂（高度 70 km、約 3.7 kPa・230 K）より上の大気（ADR 0027 V4）[APPROXIMATION]。雲頂を「地面」とする。
+ *   - レイリー：数密度は地球の海面の 4.6 % × CO₂ の断面積 2.45 倍、高さの尺度 4.9 km（kT/mg）
+ *   - 上層のもや：光学的厚さ約 0.15、高さの尺度 4 km、非対称因子 0.7（硫酸の微粒子）
+ * 大気の下層（92 bar）と雲の層の多重散乱は描かない（雲頂の明るさはアルベドで決める）。
+ */
+export const VENUS_CLOUD_TOP_ATMOSPHERE: AtmosphereParams = {
+  planetRadiusM: 6_122_000,
+  topM: 60_000,
+  rayleighScatteringPerM: EARTH_ATMOSPHERE.rayleighScatteringPerM.map((k) => k * 0.046 * 2.45) as Rgb,
+  rayleighScaleHeightM: 4_900,
+  mieScatteringPerM: 0.15 / 4_000,
+  mieExtinctionPerM: 0.15 / 4_000,
+  mieScaleHeightM: 4_000,
+  mieG: 0.7,
+  ozoneAbsorptionPerM: [0, 0, 0],
+  ozoneCenterM: 25_000,
+  ozoneHalfWidthM: 15_000,
+  mieAbsorptionPerM: [0, 0.02, 0.1].map((a) => (0.15 / 4_000) * a) as Rgb,
 };
 
 /** レイリーの位相関数 3/(16π)(1 + μ²) */
@@ -60,6 +106,8 @@ export interface OpticalDepth {
   rayleigh: Rgb;
   mie: number;
   ozone: Rgb;
+  /** ミーの粒子の吸収（色ごと） */
+  mieAbsorption: Rgb;
 }
 
 /** 点 origin から方向 dir（単位）へ大気の上端までの光学的厚さ（中点則、n 区間）。地面に当たれば地面まで */
@@ -89,6 +137,7 @@ export function opticalDepthAlongRay(
   return {
     rayleigh: a.rayleighScatteringPerM.map((k) => k * dR) as Rgb,
     mie: a.mieExtinctionPerM * dM,
+    mieAbsorption: (a.mieAbsorptionPerM ?? [0, 0, 0]).map((k) => k * dM) as Rgb,
     ozone: a.ozoneAbsorptionPerM.map((k) => k * dO) as Rgb,
   };
 }
@@ -97,7 +146,7 @@ export function opticalDepthAlongRay(
 export function zenithTransmittance(a: AtmosphereParams): Rgb {
   const R = a.planetRadiusM;
   const d = opticalDepthAlongRay([0, R, 0], [0, 1, 0], a, 2000);
-  return [0, 1, 2].map((i) => Math.exp(-(d.rayleigh[i] + d.mie + d.ozone[i]))) as Rgb;
+  return [0, 1, 2].map((i) => Math.exp(-(d.rayleigh[i] + d.mie + d.ozone[i] + d.mieAbsorption[i]))) as Rgb;
 }
 
 /** 地平線方向の光学的厚さ / 天頂の光学的厚さ の漸近形 √(πR/(2H)) */

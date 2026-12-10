@@ -9,6 +9,7 @@ import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { GAS_GIANT_TIME_SCALE, type CompactSceneView } from '../compact/compactScene';
 import { deriveBody, type BodySpec, type DerivedBody } from '../../world/bodies';
 import { EARTH_MASS, EARTH_RADIUS, GM_SUN_SI, KM } from '../../world/units';
+import { planetClimate, type PlanetClimate } from '../../physics/planetClimate';
 
 /** この 距離 / 赤道半径 以下で近接描画を始める */
 export const CLOSE_ENTER_RADII = 30;
@@ -17,8 +18,8 @@ export const CLOSE_LEAVE_RADII = 40;
 /** これ以上の質量の惑星をガス惑星として描く（約 10 地球質量：コア降着でガスをまとい始める目安、Pollack et al. 1996）[APPROXIMATION] */
 export const GAS_GIANT_MIN_MASS = 10 * EARTH_MASS;
 
-/** 近接描画の種類：compact-objects の 3 種と、太陽（sun-showcase の SunScene、ADR 0025） */
-export type CloseKind = CompactSceneView | 'sun';
+/** 近接描画の種類：compact-objects の 3 種と、太陽（sun-showcase の SunScene、ADR 0025）、岩石惑星（RockyScene、ADR 0027 V4） */
+export type CloseKind = CompactSceneView | 'sun' | 'rocky';
 
 /** 太陽の模型で描く恒星：初期質量 1 M☉ の主系列（ADR 0025 §2.1） */
 export function isSunLike(spec: BodySpec): boolean {
@@ -29,7 +30,7 @@ export function closeKindOf(spec: BodySpec): CloseKind | null {
   if (isSunLike(spec)) return 'sun';
   if (spec.class === 'white_dwarf') return 'white_dwarf';
   if (spec.class === 'brown_dwarf') return 'brown_dwarf';
-  if (spec.class === 'planet' && spec.mass >= GAS_GIANT_MIN_MASS) return 'gas_giant';
+  if (spec.class === 'planet') return spec.mass >= GAS_GIANT_MIN_MASS ? 'gas_giant' : 'rocky';
   return null;
 }
 
@@ -71,10 +72,21 @@ export interface CloseViewParams {
   ring: boolean;
   /** シェーダーの表示時間 [s]。ガス惑星は世界の秒 / 1200、白色矮星・褐色矮星は null（実時間の演出 [ILLUSTRATIVE]） */
   displayTime: number | null;
+  /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
+  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number };
 }
 
+/** 岩石惑星を照らす光：放射照度（地球 = 1）と、いちばん明るく照らす恒星の有効温度 [K] */
+export interface PlanetLight {
+  insolation: number;
+  starTeffK: number;
+}
+
+const SOLAR_CONSTANT = 1361;
+const SIGMA = 5.670374419e-8;
+
 /** compact-objects のシェーダーに渡す値。worldSeconds は世界の時刻 [s] */
-export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: number): CloseViewParams {
+export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: number, light?: PlanetLight): CloseViewParams {
   const view = closeKindOf(spec) ?? 'white_dwarf';
   const out: CloseViewParams = {
     view,
@@ -86,6 +98,18 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     ring: false,
     displayTime: null,
   };
+  if (view === 'rocky' && spec.class === 'planet') {
+    const s = light?.insolation ?? 0;
+    const starTeffK = light?.starTeffK ?? 5772;
+    const periodS = Math.max(spec.rotationHours, 1e-6) * 3600;
+    out.rocky = {
+      climate: planetClimate(d.mass / EARTH_MASS, d.radius / KM, s),
+      spin: ((2 * Math.PI * worldSeconds) / periodS) % (2 * Math.PI),
+      starTeffK,
+      dilution: s > 0 ? (s * SOLAR_CONSTANT) / (SIGMA * starTeffK ** 4) : 0,
+    };
+    return out;
+  }
   if (spec.class === 'planet') {
     const periodS = spec.rotationHours * 3600;
     const rM = (d.radius / KM) * 1000;
