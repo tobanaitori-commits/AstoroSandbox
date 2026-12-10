@@ -69,3 +69,16 @@
   - ヘッドレス Chrome で 3 種とも元の compact-objects とほぼ同じ絵を確認（褐色矮星は最初、表示の時計をページの経過時間にしていて模様がにじんだ → compact-objects と同じ step の dt の和に）
 - 載せ替えの進み：kerr-bh 3/3、compact 4/4、bh-showcase 4/4、sun 0/3
 - 次にやること：6C-4 後半：sun-showcase 3 種（全体・光球の Hα・内部の光子の酔歩）
+
+## 2026-12-10 昼前（6C-4 後半：太陽の近接描画、ADR 0025）
+
+- やったこと：
+  - `ebc34f9` 近接描画（白色矮星・褐色矮星・ガス惑星）と compact-objects の 3 種
+  - 太陽の近接描画（`CloseView` に SunScene）、シーンの `display.spots・corona・starInterior・probeRadius` と `standOn`（光球に立つ）、
+    sun-showcase の表示の定数を params.ts へ（振る舞いは同じ）、プリセット `solar-overview`・`photosphere-halpha`・`solar-interior-walk`、同等性テスト
+  - **不具合の修正**：観測者・光球に立つときの視線が描画で注視点の向きに戻っていた（ADR 0022 の観測者のドラッグも効いていなかった）。
+    ヘッドレスで光球に立つ視点を撮って気づいた。修正後は `bh-planet-surface` も元の bh-showcase とさらに近い絵になった
+  - テスト 780 件、`tsc`・`vite build` 通過。ヘッドレス Chrome で 3 種とも元の sun-showcase とほぼ同じ絵を確認
+- **載せ替えの進み：kerr-bh 3/3、compact 4/4、bh-showcase 4/4、sun 3/3（6C の完了条件の 14 種がそろった）**
+- 次にやること：実機確認（TODO §6C の各項目）、画面の分割の見出しと境目の線。6D 以降は先回りしない
+- 未解決の問題：実機での見た目・fps

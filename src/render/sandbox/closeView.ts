@@ -3,20 +3,53 @@
  *
  * 座標系：天体の中心が原点、長さの単位は天体の赤道半径、軸は sandbox の慣性系と同じ（y が上）。
  * 他の天体と空は ExactView の全天キューブマップ（カメラの位置から、描く天体を除いて描いたもの）を背景にする。
+ * 太陽（ADR 0025）は sun-showcase の SunScene。光球に立つ見え方は足元が原点（太陽の中心は (0, −1, 0)、sunLayout.ts）。
  */
 import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { CompactScene } from '../compact/compactScene';
+import { SunScene, type SunSceneView } from '../sun/sunScene';
+import { EYE_HEIGHT } from '../sun/sunLayout';
+import { generatePhotonWalk } from '../../physics/photonRandomWalk';
+import { WALK_BASE_SEED, WALK_MAX_STEPS, WALK_STEP_R, type SunQuality } from '../../experiments/sun-showcase/params';
 import type { CloseViewParams } from './closeRouting';
+
+/** 太陽の近接描画の値（ADR 0025）。mode は SunScene の見え方 */
+export interface SunCloseOptions {
+  mode: SunSceneView;
+  spots: boolean;
+  corona: boolean;
+  /** 探針の半径 r/R（断面） */
+  probe: number;
+  quality: SunQuality;
+  /** 模様の自転角 [rad] */
+  rotation: number;
+  /** 光子の酔歩の進んだ歩数 */
+  walkHead: number;
+}
 
 export class CloseView {
   private readonly compact: CompactScene;
+  private sun: SunScene | null = null;
   /** compact-objects と同じ near・far（天体の半径の単位） */
   private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
 
-  constructor(noise: THREE.Data3DTexture, blackbody: THREE.DataTexture, encodeLdr: boolean) {
+  constructor(
+    private readonly noise: THREE.Data3DTexture,
+    private readonly blackbody: THREE.DataTexture,
+    private readonly encodeLdr: boolean,
+  ) {
     // 背景は描くたびに差し替える（それまでは空のキューブ）
     this.compact = new CompactScene(noise, blackbody, new THREE.CubeTexture(), encodeLdr, encodeLdr);
+  }
+
+  /** SunScene（最初に太陽を描くときに作る。光子の酔歩は sun-showcase の最初の種と同じ） */
+  private sunScene(): SunScene {
+    if (!this.sun) {
+      this.sun = new SunScene(this.noise, this.blackbody, new THREE.CubeTexture(), this.encodeLdr, this.encodeLdr);
+      this.sun.setWalk(generatePhotonWalk(WALK_BASE_SEED, WALK_MAX_STEPS, WALK_STEP_R));
+    }
+    return this.sun;
   }
 
   /**
@@ -43,26 +76,56 @@ export class CloseView {
       jitter: { x: number; y: number } | null;
       viewport?: { width: number; height: number };
       strip?: { y: number; height: number } | null;
+      /** 太陽のとき（params.view === 'sun'） */
+      sun?: SunCloseOptions;
+      /** TAA のフレーム番号（SunScene の粒状斑のゆらぎ） */
+      frame?: number;
     },
   ): void {
-    const c = this.compact;
     const p = o.params;
-    c.setView(p.view);
-    c.setOptions({ earthCompare: o.earthCompare, ringParticles: true });
-    c.setBody({ tempK: p.tempK, earthScale: p.earthScale, oblate: p.oblate, spinRate: p.spinRate, ringOmega1: p.ringOmega1, ring: p.ring, sunDir: o.sunDir });
-    c.shared.uTime.value = o.time;
-    c.shared.uBand.value = o.band;
-    c.shared.uBandTheta.value = o.bandTheta;
-    if (o.sky) c.sky.uSkyCube.value = o.sky;
-    c.sky.uSkyCubeLdr.value = o.skyLdr ? 1 : 0;
+    let scene: THREE.Scene;
+    let shared: { uTime: THREE.IUniform; uBand: THREE.IUniform; uBandTheta: THREE.IUniform };
+    let sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform };
+    let pixelAngle: { value: number };
     const cam = this.camera;
+    if (p.view === 'sun' && o.sun) {
+      const sun = this.sunScene();
+      const so = o.sun;
+      sun.setView(so.mode);
+      sun.setOptions({
+        spots: so.spots,
+        corona: so.corona,
+        probe: so.probe,
+        spiculeCount: so.quality.spicules,
+        prominenceSteps: so.quality.prominenceSteps,
+        rotation: so.rotation,
+      });
+      sun.setWalkHead(so.walkHead);
+      sun.shared.uFrame.value = o.frame ?? 0;
+      ({ scene, shared, sky, pixelAngle } = { scene: sun.scene, shared: sun.shared, sky: sun.sky, pixelAngle: sun.pixelAngle });
+      // 光球に立つ：足元が原点、目の高さ EYE_HEIGHT（sun-showcase と同じ near）
+      cam.near = so.mode === 'photosphere' ? 2e-4 : 0.05;
+    } else {
+      const c = this.compact;
+      c.setView(p.view === 'sun' ? 'white_dwarf' : p.view);
+      c.setOptions({ earthCompare: o.earthCompare, ringParticles: true });
+      c.setBody({ tempK: p.tempK, earthScale: p.earthScale, oblate: p.oblate, spinRate: p.spinRate, ringOmega1: p.ringOmega1, ring: p.ring, sunDir: o.sunDir });
+      ({ scene, shared, sky, pixelAngle } = { scene: c.scene, shared: c.shared, sky: c.sky, pixelAngle: c.pixelAngle });
+      cam.near = 0.05;
+    }
+    shared.uTime.value = o.time;
+    shared.uBand.value = o.band;
+    shared.uBandTheta.value = o.bandTheta;
+    if (o.sky) sky.uSkyCube.value = o.sky;
+    sky.uSkyCubeLdr.value = o.skyLdr ? 1 : 0;
     cam.fov = o.fovDeg;
     cam.aspect = o.aspect;
-    cam.position.set(o.camRel[0], o.camRel[1], o.camRel[2]);
+    if (o.sun?.mode === 'photosphere') cam.position.set(0, EYE_HEIGHT, 0);
+    else cam.position.set(o.camRel[0], o.camRel[1], o.camRel[2]);
     cam.quaternion.copy(o.quaternion);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
-    c.pixelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(o.fovDeg) / 2)) / Math.max(o.heightPx, 1);
+    pixelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(o.fovDeg) / 2)) / Math.max(o.heightPx, 1);
     const W = o.viewport?.width ?? target.width;
     const H = o.viewport?.height ?? target.height;
     if (o.jitter) cam.setViewOffset(W, H, (o.jitter.x * W) / 2, (o.jitter.y * H) / 2, W, H);
@@ -72,12 +135,14 @@ export class CloseView {
       target.scissorTest = true;
     } else target.scissorTest = false;
     renderer.clear(true, true, false);
-    renderer.render(c.scene, cam);
+    renderer.render(scene, cam);
     target.scissorTest = false;
     if (o.jitter) cam.clearViewOffset();
   }
 
   dispose(): void {
     this.compact.dispose();
+    this.sun?.dispose();
+    this.sun = null;
   }
 }

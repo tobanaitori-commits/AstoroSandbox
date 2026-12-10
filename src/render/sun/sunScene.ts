@@ -113,6 +113,8 @@ export class SunScene {
   private readonly walkGeometry = new THREE.BufferGeometry();
   private readonly marker: THREE.Mesh;
   private walkPoints: Float32Array = new Float32Array(3);
+  /** 全天背景の uniform */
+  readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform };
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
@@ -165,15 +167,15 @@ export class SunScene {
       return m;
     };
 
-    // 全天背景
+    // 全天背景（sandbox は自分のキューブマップに差し替える、ADR 0025）
+    this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 } };
     mesh(
       new THREE.SphereGeometry(50, 48, 32),
       material(
         skyVertex,
         skyFragment,
         {
-          uSkyCube: { value: skyCube },
-          uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
+          ...this.sky,
           uPixelAngle: this.pixelAngle,
           uSkyGain: { value: 0.6 },
         },

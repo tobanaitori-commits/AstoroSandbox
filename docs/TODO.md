@@ -174,7 +174,10 @@
   - [x] 載せ替え：`kerr-bh` 3 種（`high-spin-shadow`・`relativistic-jet`・`extreme-time-dilation`）
   - [x] 載せ替え：`compact-objects` 4 種（`pulsar-lensing`・`white-dwarf`・`brown-dwarf`・`gas-giant-ring`）。白色矮星・褐色矮星・ガス惑星は近接描画（[ADR 0024](./adr/0024-sandbox-close-view.md)：天体の属性 v3・褐色矮星の種類・compact-objects のシェーダーへの振り分け）。ヘッドレスで元の実験とほぼ同じ絵を確認
     - [ ] 実機確認：近接描画の fps、30／40 半径での切り替わり、天体の内側にカメラが入ったときの見え方
-  - [ ] 載せ替え：`sun-showcase` 3 種（`solar-overview`・`photosphere-halpha`・`solar-interior-walk`）
+  - [x] 載せ替え：`sun-showcase` 3 種（`solar-overview`・`photosphere-halpha`・`solar-interior-walk`）。太陽の近接描画（[ADR 0025](./adr/0025-sandbox-sun-close-view.md)：初期質量 1 M☉ の主系列の恒星を SunScene で、`display.starInterior`・`probeRadius`・`spots`・`corona`、光球に立つ `standOn`）。ヘッドレスで元の実験とほぼ同じ絵を確認
+    - [ ] 実機確認：光球に立ったときのドラッグ（視線）・ホイール（視野角）、断面の探針のスライダー、太陽の近接描画の fps
+  - [x] **6C の完了条件の 14 種はすべて sandbox のプリセットになり、同等性テストが通った**（実機での見た目・fps の確認は上の各項目）
+  - [x] 修正：観測者・光球に立つときの視線（ドラッグ）が描画で注視点の向きに戻っていた（`render`・撮影が `updateCamera` を視線なしで呼んでいた）。step で決めた視線を描画でも使うように
 - [ ] Milestone 6D：天体同士の相互作用と「未計算」表示。目標シーン：大きな彗星が地球のすぐ近くを通ったら学術的にどう見えるか。空いっぱいに広がる尾（遠近法で反太陽点へ収束）を物理から再現し、色は観測どおり、分裂・落下は軌道計算しだい（無理に落とさない）。観測する場所は地上の任意の地点・時刻から上空の高度（10 km〜静止軌道・月）・彗星のそばまで選べる（6C の汎用観測者）。SPEC §11 6D
 - [ ] Milestone 6E：理論系の自由配置（ADR 0012 (b)・ワームホールの自由配置）
 - [ ] Milestone 6F：恒星の一生を通しで見る（ガス雲 → 原始星 → 主系列 → 赤色超巨星 → 重力崩壊 → 超新星／直接崩壊 → 中性子星・BH）。6B・6C・6D が前提。20〜40 M☉ のトラック追加、残骸の写像の不確かさ表示、段階ごとの自動速度と対数の時間軸（SPEC §11 6F）

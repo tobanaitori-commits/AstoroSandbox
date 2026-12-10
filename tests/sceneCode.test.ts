@@ -282,3 +282,22 @@ describe('ADR 0024：白色矮星の半径・温度、褐色矮星、惑星の�
     expect(one({ class: 'planet', mass: 3e-6, radius: 0.009 })!).toMatchObject({ flattening: 0, rotationHours: 24, ring: 0 });
   });
 });
+
+describe('ADR 0025：太陽の近接描画の表示・光球に立つ', () => {
+  it('読み、範囲に収め、符号で往復しても変わらない', () => {
+    const doc = parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'star', initialMass: 1, ageYr: 4.6e9, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+      display: { spots: false, corona: false, starInterior: true, probeRadius: 1.4 },
+      standOn: 1,
+    });
+    expect(doc.display).toEqual({ spots: false, corona: false, starInterior: true, probeRadius: 1 });
+    expect(doc.standOn).toBe(1);
+    const back = decodeSceneCode(encodeSceneCode(doc))!;
+    expect(back.display).toEqual(doc.display);
+    expect(back.standOn).toBe(1);
+    expect(parseScene({ ...serializeScene(doc), standOn: 9 }).standOn).toBeUndefined();
+  });
+});

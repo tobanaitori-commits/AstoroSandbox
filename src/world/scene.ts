@@ -31,6 +31,8 @@ export interface SceneDoc {
   display?: SceneDisplay;
   /** BH のまわりの時計（任意。最大 4 個、1 つのシュワルツシルトの BH のまわり、ADR 0023） */
   clocks?: SceneClock[];
+  /** 光球に立つ恒星の ID（任意。太陽に似た恒星だけ、ADR 0025 §2.2） */
+  standOn?: number;
 }
 
 export interface SceneDisplay {
@@ -40,6 +42,11 @@ export interface SceneDisplay {
   grid?: boolean;
   /** 白色矮星の近接描画に地球の大きさのワイヤー球を重ねる（ADR 0024 §2.4） */
   earthCompare?: boolean;
+  /** 太陽の近接描画（ADR 0025）：黒点・コロナ（既定は表示）、断面と探針の半径 r/R（0〜1） */
+  spots?: boolean;
+  corona?: boolean;
+  starInterior?: boolean;
+  probeRadius?: number;
 }
 
 /**
@@ -146,17 +153,22 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid, earthCompare } = raw.display;
+    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius } = raw.display;
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
     if (typeof grid === 'boolean') d.grid = grid;
     if (typeof earthCompare === 'boolean') d.earthCompare = earthCompare;
+    if (typeof spots === 'boolean') d.spots = spots;
+    if (typeof corona === 'boolean') d.corona = corona;
+    if (typeof starInterior === 'boolean') d.starInterior = starInterior;
+    if (finite(probeRadius)) d.probeRadius = Math.max(0, Math.min(1, probeRadius));
     if (Object.keys(d).length > 0) doc.display = d;
   }
   const observer = parseObserver(raw.observer, seen);
   if (observer) doc.observer = observer;
   const clocks = parseClocks(raw.clocks, seen);
   if (clocks) doc.clocks = clocks;
+  if (finite(raw.standOn) && seen.has(raw.standOn)) doc.standOn = raw.standOn;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
     doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
@@ -175,5 +187,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.observer ? { observer: { ...doc.observer } } : {}),
     ...(doc.display ? { display: { ...doc.display } } : {}),
     ...(doc.clocks ? { clocks: doc.clocks.map((c) => ({ ...c })) } : {}),
+    ...(doc.standOn !== undefined ? { standOn: doc.standOn } : {}),
   };
 }

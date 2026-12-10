@@ -1,7 +1,7 @@
 /**
  * シーンのパーマリンク用の符号（ADR 0017 §2.5）。three.js 非依存。
  *
- * 短い形の JSON：{"v":3,"p":onePN(0|1),"f":focus,"d":distance,"y":yawDeg,"e":elevationDeg,"o":fovDeg,"t":log10Rate,"ob":[mode,body,radiusRs,yawDeg,elevationDeg,split(0|1),phaseDeg,surface(0|1)],"ds":{band,toneMapping,grid},"ck":[[kind,body,radiusRs,yawDeg,elevationDeg],…],"b":[[id,"略号",name,…パラメータ,x,y,z,vx,vy,vz],…]}
+ * 短い形の JSON：{"v":3,"p":onePN(0|1),"f":focus,"d":distance,"y":yawDeg,"e":elevationDeg,"o":fovDeg,"t":log10Rate,"ob":[mode,body,radiusRs,yawDeg,elevationDeg,split(0|1),phaseDeg,surface(0|1)],"ds":{band,toneMapping,grid},"ck":[[kind,body,radiusRs,yawDeg,elevationDeg],…],"so":standOn,"b":[[id,"略号",name,…パラメータ,x,y,z,vx,vy,vz],…]}
  * v2（6C、ADR 0021 §5）で BH に disk・diskTiltDeg・jet、中性子星に spinHz・magneticTiltDeg を足した。
  * v3（6C、ADR 0024 §2.1）で白色矮星に radiusKm・teffK、褐色矮星（bd）、惑星に flattening・rotationHours・ring を足した。
  * 古い版の符号も読める（足した値は既定）。
@@ -96,6 +96,7 @@ export function encodeSceneCode(doc: SceneDoc): string {
   if (doc.time) short.t = r10(doc.time.log10Rate);
   if (doc.display) short.ds = { ...doc.display };
   if (doc.clocks) short.ck = doc.clocks.map((c) => [c.kind, c.body, r10(c.radiusRs), r10(c.yawDeg), r10(c.elevationDeg)]);
+  if (doc.standOn !== undefined) short.so = doc.standOn;
   if (doc.observer) {
     const o = doc.observer;
     short.ob = [o.mode, o.body, r10(o.radiusRs), r10(o.yawDeg), r10(o.elevationDeg), o.split ? 1 : 0, r10(o.phaseDeg ?? 0), o.surface ? 1 : 0];
@@ -135,6 +136,7 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   if (typeof r.d === 'number') full.view = { focus: r.f ?? null, distance: r.d, yawDeg: r.y, elevationDeg: r.e, fovDeg: r.o };
   if (typeof r.t === 'number') full.time = { log10Rate: r.t };
   if (typeof r.ds === 'object' && r.ds !== null) full.display = r.ds;
+  if (typeof r.so === 'number') full.standOn = r.so;
   if (Array.isArray(r.ck)) {
     full.clocks = r.ck.map((c: unknown) => {
       const [kind, body, radiusRs, yawDeg, elevationDeg] = Array.isArray(c) ? c : [];

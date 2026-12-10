@@ -67,7 +67,16 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { chooseCloseBody, closeKindOf, closeViewParams } from '../../render/sandbox/closeRouting';
+import { chooseCloseBody, closeKindOf, closeViewParams, isSunLike, sunCloseBand, sunCloseMode } from '../../render/sandbox/closeRouting';
+import { EYE_HEIGHT } from '../../render/sun/sunLayout';
+import {
+  BAND_EXPOSURE as SUN_BAND_EXPOSURE,
+  OFFLINE_QUALITY as SUN_OFFLINE_QUALITY,
+  QUALITY as SUN_QUALITY,
+  ROTATION_RATE as SUN_ROTATION_RATE,
+  WALK_MAX_STEPS,
+  WALK_STEPS_PER_SEC,
+} from '../sun-showcase/params';
 import { SUN_DIR } from '../../render/compact/compactScene';
 import { C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
@@ -220,6 +229,13 @@ class SandboxExperiment implements ExperimentModule {
   private earthCompare = false;
   /** 近接描画の表面の演出の時計 [s]（compact-objects と同じく step の dt を足す。撮影でも決定的） */
   private closeClock = 0;
+  /** 太陽の近接描画（ADR 0025）：黒点・コロナ・断面・探針の半径 r/R・光子の酔歩を始めた時計・光球に立つ恒星 */
+  private spots = true;
+  private corona = true;
+  private starInterior = false;
+  private probeRadius = 0.5;
+  private walkStart = 0;
+  private standOn: number | null = null;
   private exactId: number | null = null;
   private exactKind: CameraObserverKind | null = null;
   /** シーンの観測者（ADR 0022）。null なら自由なカメラ */
@@ -300,6 +316,12 @@ class SandboxExperiment implements ExperimentModule {
     this.toneMapping = doc.display?.toneMapping ?? 'cinematic';
     this.grid = doc.display?.grid ?? false;
     this.earthCompare = doc.display?.earthCompare ?? false;
+    this.spots = doc.display?.spots ?? true;
+    this.corona = doc.display?.corona ?? true;
+    this.starInterior = doc.display?.starInterior ?? false;
+    this.probeRadius = doc.display?.probeRadius ?? 0.5;
+    this.walkStart = this.closeClock;
+    this.standOn = doc.standOn ?? null;
     // シーンが速さを決めていれば手動、なければ自動（ADR 0021 §6）
     this.time = doc.time
       ? applyTimeAction({ ...this.time, paused: false }, { kind: 'rate', log10Rate: doc.time.log10Rate })
@@ -353,7 +375,8 @@ class SandboxExperiment implements ExperimentModule {
    */
   private syncObserverCamera(ctx: EngineContext): void {
     const rig = ctx.cameraRig;
-    const on = this.observer !== null;
+    // 観測者・光球に立つ（ADR 0025）ではホイールで視野角
+    const on = this.observer !== null || this.standBody() !== null;
     if (on && !this.obsCamActive) {
       rig.setLimits(VIEW_FOV_RANGE.min, VIEW_FOV_RANGE.max);
       rig.distance = Math.max(VIEW_FOV_RANGE.min, Math.min(VIEW_FOV_RANGE.max, this.fovDeg));
@@ -565,6 +588,7 @@ class SandboxExperiment implements ExperimentModule {
         if (!o) return;
         const wasFree = !this.observer;
         this.setObserver(o);
+        if (this.observer) this.standOn = null;
         if (!this.observer) return;
         this.focusId = o.body;
         this.selectedId = o.body;
@@ -641,6 +665,35 @@ class SandboxExperiment implements ExperimentModule {
         if (typeof v === 'boolean') this.earthCompare = v;
         this.post?.resetHistory();
         return;
+      case 'spots':
+        if (typeof v === 'boolean') this.spots = v;
+        this.post?.resetHistory();
+        return;
+      case 'corona':
+        if (typeof v === 'boolean') this.corona = v;
+        this.post?.resetHistory();
+        return;
+      case 'starInterior':
+        if (typeof v === 'boolean') {
+          // 断面を開くたびに光子は中心から出発する（sun-showcase と同じ）
+          if (v && !this.starInterior) this.walkStart = this.closeClock;
+          this.starInterior = v;
+        }
+        this.post?.resetHistory();
+        return;
+      case 'probeRadius':
+        if (typeof v === 'number' && Number.isFinite(v)) this.probeRadius = Math.max(0, Math.min(1, v));
+        this.post?.resetHistory();
+        return;
+      case 'standOn': {
+        // 光球に立つ（ADR 0025 §2.2）：太陽に似た恒星の ID、−1 で降りる
+        const b = typeof v === 'number' ? this.world.body(v) : undefined;
+        this.standOn = b && isSunLike(b.spec) ? v as number : null;
+        if (this.standOn !== null && this.observer) this.setObserver(null);
+        this.syncObserverCamera(ctx);
+        this.post?.resetHistory();
+        return;
+      }
       case 'plane':
         if (typeof v === 'string' && (PLACE_PLANES as readonly string[]).includes(v)) this.plane = v as PlacePlane;
         return;
@@ -798,7 +851,20 @@ class SandboxExperiment implements ExperimentModule {
       this.scale = Math.hypot(q[0], q[1], q[2]) * unit;
       const sp = ob.kind === 'schwarzschild' ? surfacePose(this.obsRt!, this.observer!) : null;
       look = sp ? surfaceLookBasis(sp, ctx.cameraRig.yaw, ctx.cameraRig.pitch) : observerLookBasis(this.obsPose.dir, ctx.cameraRig.yaw, ctx.cameraRig.pitch);
+    } else {
+      const stand = this.standBody();
+      if (stand) {
+        // 光球に立つ（ADR 0025 §2.2）：恒星の +y の極、目の高さ EYE_HEIGHT。視線は sun-showcase の光球視点と同じ
+        const sp = this.world.position(stand.id);
+        this.camPos = [sp[0], sp[1] + stand.radius * (1 + EYE_HEIGHT), sp[2]];
+        this.scale = stand.radius;
+        const yaw = ctx.cameraRig.yaw;
+        const pitch = ctx.cameraRig.pitch;
+        const cp = Math.cos(pitch);
+        look = { fwd: [cp * Math.sin(yaw), Math.sin(pitch), -cp * Math.cos(yaw)], up: [0, 1, 0] };
+      }
     }
+    this.look = look;
     this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1), look);
     this.updateClocks(adv.dT > 0 && !blocked ? adv.dT : 0, dt);
     this.routeExact();
@@ -840,7 +906,10 @@ class SandboxExperiment implements ExperimentModule {
     return (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(this.heightPx, 1);
   }
 
-  private updateCamera(aspect: number, look: { fwd: Float64Vec3; up: Float64Vec3 } | null = null): void {
+  /** 観測者・光球に立つときの視線（step で決め、描画でも同じ向きを使う）。null なら注視点を向く */
+  private look: { fwd: Float64Vec3; up: Float64Vec3 } | null = null;
+
+  private updateCamera(aspect: number, look: { fwd: Float64Vec3; up: Float64Vec3 } | null = this.look): void {
     const cam = this.camera;
     const half = Math.tan(THREE.MathUtils.degToRad(this.fovDeg) / 2);
     cam.aspect = aspect;
@@ -976,8 +1045,20 @@ class SandboxExperiment implements ExperimentModule {
     if (this.exactId === null) this.exactKind = null;
     // 近接描画（ADR 0024 §2.2）：厳密に描く BH・中性子星がなければ、近い白色矮星・褐色矮星・ガス惑星
     const prevClose = this.closeId;
-    this.closeId = this.close && this.exactId === null ? chooseCloseBody(this.closeCandidates(), this.camPos, prevClose) : null;
+    const stand = this.standBody();
+    if (stand && this.close && !(this.obsPose && this.observer)) {
+      // 光球に立つ恒星は距離に関係なく近接描画（厳密な描画より優先）
+      this.exactId = null;
+      this.exactKind = null;
+      this.closeId = stand.id;
+    } else this.closeId = this.close && this.exactId === null ? chooseCloseBody(this.closeCandidates(), this.camPos, prevClose) : null;
     if (prev !== this.exactId || prevClose !== this.closeId) this.post?.resetHistory();
+  }
+
+  /** 光球に立っている恒星（太陽に似た恒星でなくなったら null、ADR 0025） */
+  private standBody(): { id: number; radius: number } | null {
+    const b = this.standOn !== null ? this.world.body(this.standOn) : undefined;
+    return b && isSunLike(b.spec) ? { id: b.spec.id, radius: b.derived.radius } : null;
   }
 
   /** 近接描画できる天体（位置・赤道半径 R☉） */
@@ -990,6 +1071,12 @@ class SandboxExperiment implements ExperimentModule {
   private closeKind(): string | null {
     const b = this.closeId !== null ? this.world.body(this.closeId) : undefined;
     return b ? closeKindOf(b.spec) : null;
+  }
+
+  /** 太陽の断面はモデル図なので常に可視光の配色（sun-showcase と同じ、ADR 0025 §2.2） */
+  private closeBand(): ObservationBand {
+    if (this.closeKind() !== 'sun') return this.band;
+    return sunCloseBand(sunCloseMode(this.standBody()?.id === this.closeId, this.starInterior), this.band);
   }
 
   /** 近接描画のガス惑星を照らす向き：いちばん明るい恒星（R² T⁴ が最大）、なければ compact-objects の固定の向き [ILLUSTRATIVE] */
@@ -1025,7 +1112,22 @@ class SandboxExperiment implements ExperimentModule {
     const bp = this.world.position(id);
     const R = b.derived.radius;
     const params = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS);
+    const isSun = params.view === 'sun';
+    const mode = sunCloseMode(this.standBody()?.id === id, this.starInterior);
+    const band = this.closeBand();
     this.close!.render(ctx.renderer, target, {
+      sun: isSun
+        ? {
+            mode,
+            spots: this.spots,
+            corona: this.corona,
+            probe: this.probeRadius,
+            quality: ctx.capture || strip ? SUN_OFFLINE_QUALITY : SUN_QUALITY[ctx.quality],
+            rotation: (this.closeClock * SUN_ROTATION_RATE) % (2 * Math.PI),
+            walkHead: Math.min(WALK_MAX_STEPS, Math.max(0, (this.closeClock - this.walkStart) * WALK_STEPS_PER_SEC)),
+          }
+        : undefined,
+      frame: this.post?.frame ?? 0,
       params,
       camRel: [(this.camPos[0] - bp[0]) / R, (this.camPos[1] - bp[1]) / R, (this.camPos[2] - bp[2]) / R],
       quaternion: this.camera.quaternion,
@@ -1033,8 +1135,8 @@ class SandboxExperiment implements ExperimentModule {
       aspect: w / Math.max(h, 1),
       heightPx: h,
       time: params.displayTime ?? this.closeClock,
-      band: BAND_INDEX[this.band],
-      bandTheta: BAND_THETA[this.band],
+      band: BAND_INDEX[band],
+      bandTheta: BAND_THETA[band],
       sky: this.exact!.skyCubeTexture,
       skyLdr: this.post!.encodeLdr,
       sunDir: this.closeLightDir(id),
@@ -1156,14 +1258,16 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   private configurePost(post: HdrPostPipeline): void {
-    // 近接描画は compact-objects の波長ごとの露出（ADR 0024 §2.4）
-    post.exposure = this.closeId !== null ? CLOSE_BAND_EXPOSURE[this.band] : 1;
-    post.band = BAND_INDEX[this.band];
+    // 近接描画は compact-objects・sun-showcase の波長ごとの露出（ADR 0024 §2.4・ADR 0025 §2.3）
+    const sun = this.closeKind() === 'sun';
+    const band = this.closeId !== null ? this.closeBand() : this.band;
+    post.exposure = this.closeId === null ? 1 : sun ? SUN_BAND_EXPOSURE[band] : CLOSE_BAND_EXPOSURE[band];
+    post.band = BAND_INDEX[band];
     post.toneMapping = this.toneMapping;
-    post.bloomStrength = 0.45;
+    post.bloomStrength = sun ? 0.35 : 0.45;
     post.bloomThreshold = 1.0;
     post.bloomKnee = 0.6;
-    post.vignette = 0.18;
+    post.vignette = sun ? 0.25 : 0.18;
   }
 
   /** 描画する天体と道具（撮影では選択の ◆ と格子を描かない、ADR 0018 §2.3） */
@@ -1455,10 +1559,14 @@ class SandboxExperiment implements ExperimentModule {
     if (this.time.mode === 'manual') doc.time = { log10Rate: this.time.log10Rate };
     if (this.observer) doc.observer = { ...this.observer };
     if (this.clocks) doc.clocks = this.clocks.map((c) => ({ ...c }));
-    if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid || this.earthCompare) {
+    const sunDisplay = !this.spots || !this.corona || this.starInterior || this.probeRadius !== 0.5;
+    if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid || this.earthCompare || sunDisplay) {
       doc.display = { band: this.band, toneMapping: this.toneMapping, grid: this.grid };
       if (this.earthCompare) doc.display.earthCompare = true;
+      if (sunDisplay) Object.assign(doc.display, { spots: this.spots, corona: this.corona, starInterior: this.starInterior, probeRadius: this.probeRadius });
     }
+    const stand = this.standBody();
+    if (stand) doc.standOn = stand.id;
     return doc;
   }
 
@@ -1486,7 +1594,12 @@ class SandboxExperiment implements ExperimentModule {
       if (this.observer) badges.push({ elementKey: 'badges.sbObserverOneBody', badge: 'APPROXIMATION' });
       if (this.clockSet) badges.push({ elementKey: 'badges.sbClocksOneBody', badge: 'APPROXIMATION' });
     }
-    if (this.closeId !== null) {
+    if (this.closeId !== null && this.closeKind() === 'sun') {
+      // 太陽の近接描画（ADR 0025）：sun-showcase と同じ模型
+      badges.push({ elementKey: 'badges.sbSunModel', badge: 'ESTABLISHED' });
+      badges.push({ elementKey: 'badges.sbSunAnyAge', badge: 'APPROXIMATION' });
+      badges.push({ elementKey: 'badges.solarGranulation', badge: 'ILLUSTRATIVE' });
+    } else if (this.closeId !== null) {
       badges.push({ elementKey: 'badges.sbCloseView', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbCloseSurface', badge: 'ILLUSTRATIVE' });
     }
@@ -1527,6 +1640,11 @@ class SandboxExperiment implements ExperimentModule {
       toneMapping: this.toneMapping,
       grid: this.grid,
       earthCompare: this.earthCompare,
+      spots: this.spots,
+      corona: this.corona,
+      starInterior: this.starInterior,
+      probeRadius: this.probeRadius,
+      standOn: this.standBody()?.id ?? -1,
       closeId: this.closeId ?? -1,
       closeKind: this.closeKind() ?? '',
       ...this.clocksState(),

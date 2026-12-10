@@ -37,7 +37,7 @@ describe('closeKindOf', () => {
     expect(closeKindOf(gg)).toBe('gas_giant');
     expect(closeKindOf(earth)).toBeNull();
     expect(GAS_GIANT_MIN_MASS).toBeCloseTo(10 * EARTH_MASS, 15);
-    expect(closeKindOf({ id: 5, name: '', class: 'star', initialMass: 1, ageYr: 4.6e9 } as BodySpec)).toBeNull();
+    expect(closeKindOf(clampSpec({ id: 5, name: '', class: 'star', initialMass: 3, ageYr: 1e8 } as BodySpec))).toBeNull();
   });
 });
 
@@ -79,5 +79,17 @@ describe('closeViewParams：compact-objects のシェーダーに渡す値と同
     expect(p.ring).toBe(true);
     // 表示時間 = 世界の秒 / 1200（自転角 = uSpinRate · uTime = 2π t / P）
     expect(p.displayTime).toBeCloseTo(12345.6 / GAS_GIANT_TIME_SCALE, 9);
+  });
+});
+
+describe('太陽の近接描画（ADR 0025）', () => {
+  it('初期質量 1 M☉ の主系列の恒星だけ', () => {
+    const sun = clampSpec({ id: 6, name: '', class: 'star', initialMass: 1, ageYr: 4.6e9 });
+    expect(closeKindOf(sun)).toBe('sun');
+    const big = clampSpec({ id: 7, name: '', class: 'star', initialMass: 3, ageYr: 1e8 });
+    expect(closeKindOf(big)).toBeNull();
+    const giant = clampSpec({ id: 8, name: '', class: 'star', initialMass: 1, ageYr: 1.2e10 });
+    expect(deriveBody(giant).phase).not.toBe('ms');
+    expect(closeKindOf(giant)).toBeNull();
   });
 });

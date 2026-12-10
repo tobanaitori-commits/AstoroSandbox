@@ -8,6 +8,7 @@ import presetsJson from '../../data/presets/sun-showcase.json';
 import type { PresetConfig } from '../../core/types';
 import type { ObservationBand } from '../../render/post/hdrPostPipeline';
 import type { ToneMappingMode } from '../../render/post/postMath';
+import type { QualityPreset } from '../../core/types';
 import { BANDS, TONE_MAPS } from '../bh-showcase/params';
 
 /** overview：俯瞰／photosphere：光球の上に立つ一人称／interior：切欠き断面 */
@@ -116,3 +117,29 @@ export function sunPresetToConfig(p: SunPreset): PresetConfig {
   for (const [k, v] of Object.entries(p.params)) if (v !== undefined) c[k] = v;
   return c;
 }
+
+// ── 表示の定数（sun-showcase と sandbox の太陽の近接描画で共有、ADR 0025）──
+
+/** 俯瞰・断面の視野角 [deg]（縦長の画面では水平方向がこの値になるよう広げる） */
+export const ORBIT_FOV_DEG = 40;
+/** 模様の自転の角速度 [rad/表示秒]（演出） */
+export const ROTATION_RATE = 0.008;
+export const WALK_BASE_SEED = 1905;
+/** 表示用の歩幅 [R_sun]（実際の平均自由行程の約 10¹¹〜10¹² 倍の誇張） */
+export const WALK_STEP_R = 0.05;
+export const WALK_MAX_STEPS = 6000;
+export const WALK_STEPS_PER_SEC = 40;
+export interface SunQuality {
+  spicules: number;
+  prominenceSteps: number;
+}
+export const QUALITY: Record<QualityPreset, SunQuality> = {
+  low: { spicules: 3000, prominenceSteps: 28 },
+  medium: { spicules: 3500, prominenceSteps: 40 },
+  high: { spicules: 4500, prominenceSteps: 56 },
+  ultra: { spicules: 5000, prominenceSteps: 80 },
+};
+export const OFFLINE_QUALITY: SunQuality = { spicules: 5000, prominenceSteps: 112 };
+
+/** 波長ごとの露出（sandbox の太陽の近接描画と共有、ADR 0025 §2.3） */
+export const BAND_EXPOSURE: Record<ObservationBand, number> = { visible: 0.8, 'h-alpha': 1.05, uv: 1.0, xray: 1.0, ir: 0.9 };

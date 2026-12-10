@@ -10,7 +10,6 @@ import {
   type ExperimentModule,
   type OfflineRenderOptions,
   type PresetConfig,
-  type QualityPreset,
   type TelemetryFrame,
   type TelemetryValue,
 } from '../../core/types';
@@ -38,6 +37,15 @@ import { galacticRotationRowMajor } from '../../render/raytracer/skyfield';
 import { EYE_HEIGHT, horizonAngle } from '../../render/sun/sunLayout';
 import { SunScene } from '../../render/sun/sunScene';
 import {
+  BAND_EXPOSURE,
+  OFFLINE_QUALITY,
+  ORBIT_FOV_DEG,
+  QUALITY,
+  ROTATION_RATE,
+  WALK_BASE_SEED,
+  WALK_MAX_STEPS,
+  WALK_STEPS_PER_SEC,
+  WALK_STEP_R,
   INTERIOR_DISTANCE_RANGE,
   OVERVIEW_DISTANCE_RANGE,
   PROBE_RANGE,
@@ -62,29 +70,8 @@ import {
  * UI コマンド（type 'experiment'）：preset, view, band, toneMapping, spots, corona, probeRadius, walkRestart
  */
 
-/** 俯瞰・断面の視野角 [deg]（縦長の画面では水平方向がこの値になるよう広げる） */
-const ORBIT_FOV_DEG = 40;
-/** 模様の自転の角速度 [rad/表示秒]（演出） */
-const ROTATION_RATE = 0.008;
-const WALK_BASE_SEED = 1905;
-/** 表示用の歩幅 [R_sun]（実際の平均自由行程の約 10¹¹〜10¹² 倍の誇張） */
-export const WALK_STEP_R = 0.05;
-const WALK_MAX_STEPS = 6000;
-const WALK_STEPS_PER_SEC = 40;
 /** 撮影時の横帯の行数（TDR 対策） */
 const OFFLINE_STRIP_ROWS = 180;
-
-interface SunQuality {
-  spicules: number;
-  prominenceSteps: number;
-}
-const QUALITY: Record<QualityPreset, SunQuality> = {
-  low: { spicules: 3000, prominenceSteps: 28 },
-  medium: { spicules: 3500, prominenceSteps: 40 },
-  high: { spicules: 4500, prominenceSteps: 56 },
-  ultra: { spicules: 5000, prominenceSteps: 80 },
-};
-const OFFLINE_QUALITY: SunQuality = { spicules: 5000, prominenceSteps: 112 };
 
 const BAND_THETA: Record<ObservationBand, number> = {
   visible: photonTemperatureK(550e-9),
@@ -93,7 +80,6 @@ const BAND_THETA: Record<ObservationBand, number> = {
   xray: photonTemperatureFromKeV(1),
   ir: photonTemperatureK(1.6e-6),
 };
-const BAND_EXPOSURE: Record<ObservationBand, number> = { visible: 0.8, 'h-alpha': 1.05, uv: 1.0, xray: 1.0, ir: 0.9 };
 
 interface CameraDefaults {
   distance: number;

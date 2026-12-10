@@ -499,6 +499,17 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           <NameField key={row.id} row={row} t={t} send={send} />
           <BodyEditor row={row} t={t} send={send} />
           <ObserverEditor row={row} s={s} t={t} send={send} />
+          {/* 光球に立つ（ADR 0025）：太陽に似た恒星だけ */}
+          {row.spec.class === 'star' && row.spec.initialMass === 1 && row.phase === 'ms' && (
+            <>
+              <div className="mt-1 flex flex-wrap gap-1">
+                <ToggleButton active={num(s.standOn) === row.id} onClick={() => send('standOn', num(s.standOn) === row.id ? -1 : row.id)}>
+                  {t(num(s.standOn) === row.id ? 'sandbox.standOff' : 'sandbox.standOn')}
+                </ToggleButton>
+              </div>
+              <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.standNote')}</p>
+            </>
+          )}
           <Derived row={row} rows={rows} t={t} />
           <div className="mt-2 flex flex-wrap gap-1">
             <ToggleButton active={row.id === focus} onClick={() => send('focus', row.id === focus ? -1 : row.id)}>
@@ -549,6 +560,30 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       <ToggleButton active={s.earthCompare === true} onClick={() => send('earthCompare', s.earthCompare !== true)}>
         {onOff(t('sandbox.earthCompare'), s.earthCompare === true)}
       </ToggleButton>
+      {/* 太陽の近接描画（ADR 0025） */}
+      <div className="mt-1 flex flex-wrap gap-1">
+        <ToggleButton active={s.spots !== false} onClick={() => send('spots', s.spots === false)}>
+          {onOff(t('sandbox.spots'), s.spots !== false)}
+        </ToggleButton>
+        <ToggleButton active={s.corona !== false} onClick={() => send('corona', s.corona === false)}>
+          {onOff(t('sandbox.corona'), s.corona !== false)}
+        </ToggleButton>
+        <ToggleButton active={s.starInterior === true} onClick={() => send('starInterior', s.starInterior !== true)}>
+          {onOff(t('sandbox.starInterior'), s.starInterior === true)}
+        </ToggleButton>
+      </div>
+      {s.starInterior === true && (
+        <ValueSlider
+          label={t('sandbox.probeRadius')}
+          range={{ min: 0, max: 1, default: 0.5 }}
+          value={typeof s.probeRadius === 'number' ? s.probeRadius : 0.5}
+          step={0.001}
+          digits={3}
+          format={(v) => v}
+          onChange={(v) => send('probeRadius', v)}
+        />
+      )}
+      {note('sandbox.sunNote')}
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (

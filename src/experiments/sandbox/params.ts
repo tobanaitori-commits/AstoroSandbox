@@ -6,6 +6,9 @@ import bhTimeClocks from '../../data/scenes/bh-time-clocks.json';
 import whiteDwarf from '../../data/scenes/white-dwarf.json';
 import brownDwarf from '../../data/scenes/brown-dwarf.json';
 import gasGiantRing from '../../data/scenes/gas-giant-ring.json';
+import solarOverview from '../../data/scenes/solar-overview.json';
+import photosphereHalpha from '../../data/scenes/photosphere-halpha.json';
+import solarInteriorWalk from '../../data/scenes/solar-interior-walk.json';
 import bhPrecession from '../../data/scenes/bh-precession.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
@@ -53,6 +56,8 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *       仰角 25°・方位 0.6 rad ± 11° に並べ、方位 0.6 rad・仰角 25°・40 r_s の遠方の静止観測者から視野角 22° で見る、ADR 0023）。
  *     - white-dwarf・brown-dwarf・gas-giant-ring：compact-objects の同名のプリセット（天体のカタログの値、カメラは赤道半径の単位の距離・
  *       方位・仰角・視野角 40°、近接描画、ADR 0024）。gas-giant-ring の速さは compact-objects と同じ 1 秒で 1,200 秒。
+ *     - solar-overview・photosphere-halpha・solar-interior-walk：sun-showcase の同名のプリセット（1 M☉・4.6 Gyr の恒星（MIST）、
+ *       カメラは恒星の半径の単位の距離・方位・仰角・視野角、光球に立つ・断面、ADR 0025）。
  *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
  */
 
@@ -71,6 +76,9 @@ export const SANDBOX_PRESET_IDS = [
   'white-dwarf',
   'brown-dwarf',
   'gas-giant-ring',
+  'solar-overview',
+  'photosphere-halpha',
+  'solar-interior-walk',
   'bh-infall',
   'bh-hover-vs-fall',
   'bh-planet-surface',
@@ -95,6 +103,9 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'white-dwarf': whiteDwarf,
   'brown-dwarf': brownDwarf,
   'gas-giant-ring': gasGiantRing,
+  'solar-overview': solarOverview,
+  'photosphere-halpha': photosphereHalpha,
+  'solar-interior-walk': solarInteriorWalk,
   'bh-infall': bhInfall,
   'bh-hover-vs-fall': bhHoverVsFall,
   'bh-planet-surface': bhPlanetSurface,

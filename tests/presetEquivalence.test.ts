@@ -468,3 +468,41 @@ describe('compact-objects の白色矮星・褐色矮星・ガス惑星を sandb
     expect(10 ** doc.time!.log10Rate).toBeCloseTo(GAS_GIANT_TIME_SCALE, 6);
   });
 });
+
+import { sunPresetById } from '../src/experiments/sun-showcase/params';
+import { closeKindOf, sunCloseBand, sunCloseMode } from '../src/render/sandbox/closeRouting';
+
+describe('sun-showcase の 3 種を sandbox で（ADR 0025）', () => {
+  for (const id of ['solar-overview', 'photosphere-halpha', 'solar-interior-walk'] as const) {
+    it(`${id}：見え方・波長・トーンマップ・黒点・コロナ・探針・カメラ`, () => {
+      const p = sunPresetById(id)!.params;
+      const doc = sandboxPresetScene(id);
+      const b = doc.bodies[0];
+      const d = deriveBody(b.spec);
+      expect(closeKindOf(b.spec)).toBe('sun');
+      const mode = sunCloseMode(doc.standOn === b.spec.id, doc.display?.starInterior ?? false);
+      expect(mode).toBe(p.view);
+      const band = doc.display?.band ?? 'visible';
+      expect(sunCloseBand(mode, band)).toBe(sunCloseBand(p.view, p.band));
+      expect(band).toBe(p.band);
+      expect(doc.display?.toneMapping ?? 'cinematic').toBe(p.toneMapping);
+      expect(doc.display?.spots ?? true).toBe(p.spots);
+      expect(doc.display?.corona ?? true).toBe(p.corona);
+      expect(doc.display?.probeRadius ?? 0.5).toBe(p.probeRadius);
+      const cam = sceneCamera(doc.view);
+      expect(cam.yawDeg).toBe(p.yawDeg ?? 0);
+      expect(cam.elevationDeg).toBe(p.elevationDeg);
+      if (p.view === 'photosphere') expect(cam.fovDeg).toBe(p.fovDeg);
+      else {
+        expect(cam.fovDeg).toBe(40);
+        expect(cam.distance / d.radius).toBeCloseTo(p.cameraDistance!, 9);
+        const rig = new OrbitCameraRig();
+        rig.yaw = (cam.yawDeg * Math.PI) / 180;
+        rig.pitch = (cam.elevationDeg * Math.PI) / 180;
+        rig.distance = cam.distance;
+        rig.target = [0, 0, 0];
+        expect(chooseCloseBody([{ id: b.spec.id, pos: b.position, radius: d.radius }], rig.position(), null)).toBe(b.spec.id);
+      }
+    });
+  }
+});
