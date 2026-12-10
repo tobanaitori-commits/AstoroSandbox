@@ -195,3 +195,21 @@ describe('meteorsInBin（個々の流星）', () => {
     expect(perHour).toBeLessThan(3 * base.zhr);
   });
 });
+
+describe('出現数は流星体の帯との距離で決まる', () => {
+  it('地球を 1.5 au の軌道へ動かすと、極大の太陽黄経でも流星群は出ない', () => {
+    for (const s of [GEMINIDS, PERSEIDS]) {
+      const e = earthAt(s.peakSolarLongitude);
+      const far = e.pos.map((x) => x * 1.5);
+      const v = e.vel.map((x) => x / Math.sqrt(1.5));
+      expect(streamEncounter(s, GM_SUN_KM3_S2, far, v).zhr).toBeLessThan(0.01 * s.zhrMax);
+    }
+  });
+  it('実際の地球では暦どおり：極大の太陽黄経で ZHR_max、1° ずれると 10^(−B) 倍の前後', () => {
+    const e0 = earthAt(PERSEIDS.peakSolarLongitude);
+    expect(streamEncounter(PERSEIDS, GM_SUN_KM3_S2, e0.pos, e0.vel).zhr).toBeCloseTo(PERSEIDS.zhrMax, 6);
+    const zp = streamEncounter(PERSEIDS, GM_SUN_KM3_S2, earthAt(PERSEIDS.peakSolarLongitude + 1).pos, earthAt(PERSEIDS.peakSolarLongitude + 1).vel).zhr;
+    const zm = streamEncounter(PERSEIDS, GM_SUN_KM3_S2, earthAt(PERSEIDS.peakSolarLongitude - 1).pos, earthAt(PERSEIDS.peakSolarLongitude - 1).vel).zhr;
+    expect(Math.log10(Math.sqrt(zp * zm) / PERSEIDS.zhrMax)).toBeCloseTo(-PERSEIDS.slope, 0);
+  });
+});

@@ -6,7 +6,9 @@
  *
  * - 放射点と地心速度 v_g：母天体の軌道のうち地球にいちばん近い点の速度を流星体の速度とし、地球の公転速度を引いた向きの逆が放射点
  *   （「理論放射点」。軌道を地球まで平行に寄せる補正はしない）[APPROXIMATION]。
- * - 出現数：ZHR = ZHR_max · 10^(−B |λ☉ − λ☉,max|)（Jenniskens 1994, A&A 287, 990 の形。立ち上がりと減衰の傾きは同じにした）[APPROXIMATION]。
+ * - 出現数：地球が流星体の帯（母天体の軌道のまわり）の中心にどれだけ近いかで決める。帯の濃さは中心からの距離 d に対して
+ *   ZHR = ZHR_max · 10^(−B x)、x = (d − d₀)/(d₁ − d₀)。d₀ は実際の地球（円軌道）が暦の極大の太陽黄経にいるときの距離、d₁ は ±1° ずれたときの距離の平均
+ *   （帯の幅を暦の出現数の傾き B に合わせる。Jenniskens 1994, A&A 287, 990 の形）[APPROXIMATION]。地球を別の軌道へ動かせば帯から離れて流星群は出ない。
  * - 個々の流星：明るさの分布は母集団指数 r（N(< M) ∝ r^M）、地表の各点で放射点の高さ h に sin h 倍の流量、
  *   見える数は「放射点が天頂・限界等級 6.5 等で 1 時間に ZHR 個」に合わせる（IMO の ZHR の定義）[ESTABLISHED：定義]。
  *   発光の始まりの高さは速さで 85 + 0.5 v_∞ km（遅い流星は低い所から光る。ペルセウス座 約 115 km・ふたご座 約 100 km）、
@@ -129,11 +131,11 @@ export interface StreamEncounter {
 }
 
 /** 地球（太陽中心の位置 [km]・速度 [km/s]、黄道 J2000）がこの流星群に会うときの放射点・速さ・出現数 */
-export function streamEncounter(s: MeteorStream, mu: number, earthPos: readonly number[], earthVel: readonly number[]): StreamEncounter {
-  const el: OrbitElements = { ...s.parent, a: s.parent.a * AU_KM };
+/** 母天体の軌道のうち点 pos にいちばん近い点の真近点角 [rad] と距離 [km] */
+function closestOnOrbit(el: OrbitElements, mu: number, pos: readonly number[]): { nu: number; dist: number } {
   const dist = (nu: number) => {
     const p = orbitState(el, mu, nu).pos;
-    return Math.hypot(p[0] - earthPos[0], p[1] - earthPos[1], p[2] - earthPos[2]);
+    return Math.hypot(p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]);
   };
   // 粗く探してから黄金分割で詰める
   const N = 720;
@@ -157,16 +159,44 @@ export function streamEncounter(s: MeteorStream, mu: number, earthPos: readonly 
     else lo = m1;
   }
   const nu = (lo + hi) / 2;
+  return { nu, dist: dist(nu) };
+}
+
+/** 円軌道の地球（1 au）の太陽黄経 λ☉ [deg] での位置 [km] */
+function earthOnCircle(lambdaSunDeg: number): Vec3 {
+  const L = (lambdaSunDeg + 180) * D;
+  return [AU_KM * Math.cos(L), AU_KM * Math.sin(L), 0];
+}
+
+/** 帯の幅の校正（流星群ごと）：d₀ と d₁ [km] */
+const streamWidthCache = new Map<string, { d0: number; d1: number }>();
+export function streamWidth(s: MeteorStream, mu: number): { d0: number; d1: number } {
+  const key = `${s.id}|${mu}`;
+  let w = streamWidthCache.get(key);
+  if (!w) {
+    const el: OrbitElements = { ...s.parent, a: s.parent.a * AU_KM };
+    const at = (dl: number) => closestOnOrbit(el, mu, earthOnCircle(s.peakSolarLongitude + dl)).dist;
+    const d0 = at(0);
+    const d1 = Math.max(0.5 * (at(1) + at(-1)), d0 * (1 + 1e-6) + 1);
+    w = { d0, d1 };
+    streamWidthCache.set(key, w);
+  }
+  return w;
+}
+
+export function streamEncounter(s: MeteorStream, mu: number, earthPos: readonly number[], earthVel: readonly number[]): StreamEncounter {
+  const el: OrbitElements = { ...s.parent, a: s.parent.a * AU_KM };
+  const { nu, dist } = closestOnOrbit(el, mu, earthPos);
   const st = orbitState(el, mu, nu);
   const rel = [st.vel[0] - earthVel[0], st.vel[1] - earthVel[1], st.vel[2] - earthVel[2]];
   const vg = norm(rel);
-  let dl = solarLongitudeDeg(earthPos) - s.peakSolarLongitude;
-  dl = ((dl % 360) + 540) % 360 - 180;
+  const w = streamWidth(s, mu);
+  const x = Math.max(0, (dist - w.d0) / (w.d1 - w.d0));
   return {
     radiant: unit([-rel[0], -rel[1], -rel[2]]),
     vg,
-    distance: dist(nu),
-    zhr: s.zhrMax * 10 ** (-s.slope * Math.abs(dl)),
+    distance: dist,
+    zhr: s.zhrMax * 10 ** (-s.slope * x),
   };
 }
 
