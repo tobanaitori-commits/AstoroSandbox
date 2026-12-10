@@ -1251,7 +1251,8 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   private renderBodies(): SandboxRenderBody[] {
-    return this.world.bodies.map((b) => ({
+    // 軌跡の表の範囲の外（打ち上げ前・データの後の探査機、ADR 0042）は描かない
+    return this.world.bodies.filter((b) => this.world.inRailRange(b.spec.id)).map((b) => ({
       id: b.spec.id,
       cls: b.spec.class,
       pos: [...this.world.position(b.spec.id)] as Float64Vec3,
@@ -1323,7 +1324,7 @@ class SandboxExperiment implements ExperimentModule {
     const color: Partial<Record<string, string>> = { star: '#fde68a', planet: '#93c5fd', comet: '#a7f3d0', black_hole: '#e9d5ff', neutron_star: '#bae6fd', white_dwarf: '#e0f2fe' };
     const bodies = this.overlayOpts.bodyNames
       ? this.world.bodies
-          .filter((b) => b.spec.id !== standId)
+          .filter((b) => b.spec.id !== standId && this.world.inRailRange(b.spec.id))
           // 重い天体から（名前が重なれば重い方を出す）
           .slice()
           .sort((a, b) => b.derived.mass - a.derived.mass)

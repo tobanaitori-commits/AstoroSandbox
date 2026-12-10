@@ -18,10 +18,11 @@
  * - 準惑星・小惑星（groups.small）・彗星（groups.comets）：Horizons の元期の状態から 2 体問題で日時へ進めた位置・速度（smallBodies.ts）に置き、
  *   N 体で動かす。準惑星・小惑星は planet の種類（GM がなければ密度 2 g/cm³ の質量、自転軸は黄道の北 [ILLUSTRATIVE]）、
  *   彗星は comet の種類（核の半径、全光度 M1・K1 → absMag・n）。
+ * - 探査機（groups.probes）：Horizons の軌跡の表（rails の track、太陽に対して）の範囲の日時だけ、probe の種類で入れる。
  */
 import * as A from 'astronomy-engine';
 import { siteFromDirection } from '../render/sandbox/closeRouting';
-import { SATELLITES, satelliteRailKey } from './ephem';
+import { PROBES, SATELLITES, probeRail, probeRailKey, satelliteRailKey } from './ephem';
 import { railState } from './rails';
 import { SMALL_BODIES, smallBodyHelioState } from './smallBodies';
 import type { SceneView } from './scene';
@@ -119,9 +120,10 @@ export interface SolarGroups {
   satellites?: boolean;
   small?: boolean;
   comets?: boolean;
+  probes?: boolean;
 }
 
-export const SOLAR_GROUP_KEYS = ['satellites', 'small', 'comets'] as const;
+export const SOLAR_GROUP_KEYS = ['satellites', 'small', 'comets', 'probes'] as const;
 
 /** GM がない小天体の質量の仮定の密度 [kg/m³] */
 const SMALL_BODY_DENSITY = 2000;
@@ -278,6 +280,24 @@ export function solarSystemScene(date: Date, extra: SolarSystemExtra = {}): Reco
         position,
         velocity,
       });
+    }
+  }
+  if (groups.probes !== false) {
+    const ms = date.getTime();
+    const sPos = toSandbox(sun.p, POS_K);
+    const sVel = toSandbox(sun.v, VEL_K);
+    for (const pr of PROBES) {
+      const rel = railState(probeRail(pr), ms);
+      if (!rel) continue;
+      const id = nextId++;
+      bodies.push({
+        id,
+        name: pr.name,
+        class: 'probe',
+        position: [sPos[0] + rel.pos[0], sPos[1] + rel.pos[1], sPos[2] + rel.pos[2]],
+        velocity: [sVel[0] + rel.vel[0], sVel[1] + rel.vel[1], sVel[2] + rel.vel[2]],
+      });
+      rails.push({ id, key: probeRailKey(pr), parent: 1 });
     }
   }
   const { groups: _g, ...rest } = extra;

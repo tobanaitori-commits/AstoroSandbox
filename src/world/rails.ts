@@ -54,7 +54,56 @@ export interface TableRail {
   data: readonly number[];
 }
 
-export type RailSource = KeplerRail | TableRail;
+/**
+ * 間隔の揃わない位置・速度の表（探査機：巡航は粗く、惑星の近くは細かい）。t は日時 [ms UTC] の昇順、data は 1 点 6 個
+ * （x, y, z [km], vx, vy, vz [km/s]、黄道 J2000 の標準の向き、親に対して）
+ */
+export interface TrackRail {
+  kind: 'track';
+  t: readonly number[];
+  data: readonly number[];
+}
+
+export type RailSource = KeplerRail | TableRail | TrackRail;
+
+/** 2 点の 3 次エルミート補間（s ∈ [0, 1]、h は区間の長さ [s]） */
+function hermite(d: readonly number[], p0: number, p1: number, s: number, h: number): { pos: Vec3; vel: Vec3 } {
+  const h00 = 2 * s ** 3 - 3 * s ** 2 + 1;
+  const h10 = s ** 3 - 2 * s ** 2 + s;
+  const h01 = -2 * s ** 3 + 3 * s ** 2;
+  const h11 = s ** 3 - s ** 2;
+  const g00 = (6 * s ** 2 - 6 * s) / h;
+  const g10 = 3 * s ** 2 - 4 * s + 1;
+  const g01 = (-6 * s ** 2 + 6 * s) / h;
+  const g11 = 3 * s ** 2 - 2 * s;
+  const pos: Vec3 = [0, 0, 0];
+  const vel: Vec3 = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    const x0 = d[p0 + c];
+    const x1 = d[p1 + c];
+    const v0 = d[p0 + 3 + c];
+    const v1 = d[p1 + 3 + c];
+    pos[c] = h00 * x0 + h10 * h * v0 + h01 * x1 + h11 * h * v1;
+    vel[c] = g00 * x0 + g10 * v0 + g01 * x1 + g11 * v1;
+  }
+  return { pos, vel };
+}
+
+/** track の位置・速度（黄道 J2000、km・km/s）。範囲の外は null */
+export function trackStateEcl(r: TrackRail, dateMs: number): { pos: Vec3; vel: Vec3 } | null {
+  const t = r.t;
+  const n = t.length;
+  if (n < 2 || !(dateMs >= t[0]) || dateMs > t[n - 1]) return null;
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (t[mid] <= dateMs) lo = mid;
+    else hi = mid;
+  }
+  const h = (t[hi] - t[lo]) / 1000;
+  return hermite(r.data, lo * 6, hi * 6, (dateMs - t[lo]) / (t[hi] - t[lo]), h);
+}
 
 export interface RailState {
   pos: Vec3;
@@ -188,7 +237,7 @@ export function railState(r: RailSource, dateMs: number): RailState | null {
     const s = keplerStateEq(r, dateMs);
     return { pos: eclToSandbox(eqToEcl(s.pos), POS_K), vel: eclToSandbox(eqToEcl(s.vel), VEL_K) };
   }
-  const s = tableStateEcl(r, dateMs);
+  const s = r.kind === 'track' ? trackStateEcl(r, dateMs) : tableStateEcl(r, dateMs);
   return s ? { pos: eclToSandbox(s.pos, POS_K), vel: eclToSandbox(s.vel, VEL_K) } : null;
 }
 
@@ -210,6 +259,7 @@ export function railSource(key: string): RailSource | undefined {
 /** 日時がデータの範囲の中か（kepler はいつでも中。table は表の範囲） */
 export function railInRange(r: RailSource, dateMs: number): boolean {
   if (r.kind === 'kepler') return true;
+  if (r.kind === 'track') return dateMs >= r.t[0] && dateMs <= r.t[r.t.length - 1];
   const sp = tableSpan(r);
   return dateMs >= sp.start && dateMs <= sp.end;
 }
@@ -217,6 +267,7 @@ export function railInRange(r: RailSource, dateMs: number): boolean {
 /** 範囲の外は端の値に留める（探査機の打ち上げ前・データの終わりの後。表示側は railInRange で隠す） */
 export function railStateClamped(r: RailSource, dateMs: number): RailState {
   if (r.kind === 'kepler') return railState(r, dateMs)!;
+  if (r.kind === 'track') return railState(r, Math.max(r.t[0], Math.min(r.t[r.t.length - 1], dateMs)))!;
   const sp = tableSpan(r);
   return railState(r, Math.max(sp.start, Math.min(sp.end, dateMs)))!;
 }

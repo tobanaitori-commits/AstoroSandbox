@@ -48,7 +48,7 @@ describe('自転軸の向き（黄経 poleLonDeg）', () => {
 
 describe('日時を指定した太陽系', () => {
   it('太陽・8 惑星・月・冥王星・ガリレオ衛星を入れる（ほかの衛星を外すとちょうどこれだけ）', () => {
-    const doc = parseScene(solarSystemScene(new Date('2026-01-01T00:00:00Z'), { groups: { satellites: false, small: false, comets: false } }));
+    const doc = parseScene(solarSystemScene(new Date('2026-01-01T00:00:00Z'), { groups: { satellites: false, small: false, comets: false, probes: false } }));
     expect(doc.bodies.length).toBe(SOLAR_SYSTEM_IDS.length);
     expect(doc.epoch).toBe('2026-01-01T00:00:00.000Z');
     expect(doc.rails).toBeUndefined();
@@ -134,7 +134,7 @@ describe('ほかの衛星（rails、ADR 0042）', () => {
   ];
   it('19 個の衛星が親の惑星に付いた rails として入る', () => {
     const { doc, w } = load('2026-01-01T00:00:00Z');
-    expect(doc.rails?.length).toBe(19);
+    expect(doc.rails?.filter((r) => r.key.startsWith('sat:')).length).toBe(19);
     const titan = doc.bodies.find((b) => b.spec.name === 'Titan')!;
     expect(w.isRail(titan.spec.id)).toBe(true);
     expect(w.railRef(titan.spec.id)?.parent).toBe(solarBodyId('saturn'));
@@ -182,5 +182,29 @@ describe('準惑星・小惑星・彗星（ADR 0042）', () => {
     const d1 = Math.hypot(...sub(w.position(id), w.position(1))) / AU;
     expect(d1).toBeGreaterThan(0.78);
     expect(d1).toBeLessThan(0.88);
+  });
+});
+
+describe('探査機（ADR 0042）', () => {
+  it('ボイジャー 1 号は 1979-03-05（木星の最接近）に木星から 0.01 au 以内、2026 年は太陽から 160〜175 au。打ち上げ前はいない', () => {
+    const a = load('1979-03-05T12:05:00Z');
+    const v1 = a.doc.bodies.find((b) => b.spec.name === 'Voyager 1')!;
+    expect(v1.spec.class).toBe('probe');
+    expect(a.w.isRail(v1.spec.id)).toBe(true);
+    expect(Math.hypot(...sub(a.w.position(v1.spec.id), a.w.position(solarBodyId('jupiter')))) / AU).toBeLessThan(0.01);
+    const b = load('2026-01-01T00:00:00Z');
+    const v1b = b.doc.bodies.find((x) => x.spec.name === 'Voyager 1')!;
+    const d = Math.hypot(...sub(b.w.position(v1b.spec.id), b.w.position(1))) / AU;
+    expect(d).toBeGreaterThan(160);
+    expect(d).toBeLessThan(175);
+    const c = load('1975-01-01T00:00:00Z');
+    expect(c.doc.bodies.some((x) => x.spec.name === 'Voyager 1')).toBe(false);
+  });
+  it('表の範囲を過ぎると隠す（inRailRange が false）', () => {
+    const { doc, w } = load('2022-09-20T00:00:00Z');
+    const dart = doc.bodies.find((b) => b.spec.name === 'DART')!;
+    expect(w.inRailRange(dart.spec.id)).toBe(true);
+    w.advance((10 * 86400) / T0_SECONDS);
+    expect(w.inRailRange(dart.spec.id)).toBe(false);
   });
 });
