@@ -84,6 +84,8 @@ const TAIL_STEPS: Record<QualityPreset | 'offline', { dust: number; ion: number 
   ultra: { dust: 72, ion: 64 },
   offline: { dust: 112, ion: 96 },
 };
+/** 大気の単散乱の視線の標本数（ADR 0027 V3） */
+const ATMO_STEPS: Record<QualityPreset | 'offline', number> = { low: 8, medium: 12, high: 16, ultra: 24, offline: 32 };
 /** 塵の前方散乱の非対称因子 g（彗星の塵、Marcus 2007 の前方の山に近い値）[APPROXIMATION] */
 const DUST_HG_G = 0.65;
 /** 塵の尾の厚さ [尾の長さ]：h = H0 + H1·(τ/τ_max)（放出速度の広がり）[APPROXIMATION] */
@@ -169,6 +171,8 @@ export class CometScene {
   private ionBox!: THREE.Mesh;
 
   private readonly earthSpin = { value: 0 };
+  /** 大気の単散乱の標本数（ADR 0027 V3） */
+  private readonly atmoSteps = { value: 12 };
   private readonly jupiterSpin = { value: 0 };
   private readonly scars = Array.from({ length: SL9_COUNT }, () => new THREE.Vector4());
   private readonly fragments = Array.from({ length: SL9_COUNT }, () => new THREE.Vector4());
@@ -229,10 +233,10 @@ export class CometScene {
 
     // ── 地球 ──
     const sphere = () => new THREE.SphereGeometry(1, 192, 128);
-    this.mesh(sphere(), this.material(meshVertex, earthFragment, { ...sunDir(EARTH_SUN), uSpin: this.earthSpin }), this.earth);
+    this.mesh(sphere(), this.material(meshVertex, earthFragment, { ...sunDir(EARTH_SUN), uSpin: this.earthSpin, uAtmoSteps: this.atmoSteps }), this.earth);
     this.mesh(
       new THREE.SphereGeometry(1.05, 128, 96),
-      this.additive(meshVertex, atmosphereFragment, sunDir(EARTH_SUN)),
+      this.additive(meshVertex, atmosphereFragment, { ...sunDir(EARTH_SUN), uAtmoSteps: this.atmoSteps }),
       this.earth,
       1,
     );
@@ -382,6 +386,7 @@ export class CometScene {
       this.rebuildDustMap(s.syndyne);
     }
     const steps = TAIL_STEPS[s.rayQuality];
+    this.atmoSteps.value = ATMO_STEPS[s.rayQuality];
     this.dustU.uSteps.value = steps.dust;
     this.ionU.uSteps.value = steps.ion;
     const anti = (onGround ? SURFACE_SUN : EARTH_SUN).clone().negate();

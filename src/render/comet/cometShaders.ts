@@ -17,6 +17,11 @@
  *   - 帯域ごとの明るさの割合：傾向を表す演出 [ILLUSTRATIVE]
  */
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
+import { EARTH_ATMOSPHERE } from '../../physics/atmosphereScattering';
+import { atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
+
+/** 地球の大気（実際の厚さ・係数、ADR 0027 V3） */
+const EARTH_ATMO = atmosphereGlsl(EARTH_ATMOSPHERE);
 
 export const SL9_COUNT = 21;
 
@@ -267,8 +272,12 @@ void main() {
 
 export const earthFragment = /* glsl */ `
 ${HEADER}
+${EARTH_ATMO}
 uniform vec3 uSunDir;
 uniform float uSpin;
+uniform int uAtmoSteps;
+// 太陽の放射照度（表示の単位。今までの昼の明るさに合わせた値）
+const float SUN_E = 1.8;
 in vec3 vObj;
 in vec3 vWorld;
 void main() {
@@ -296,17 +305,33 @@ void main() {
   float cloud = p1FbmRot(vec3(cq.x, cq.y * 1.9, cq.z) * 0.55 + warp * 0.45, 6);
   cloud = smoothstep(0.49, 0.68, cloud + 0.05 * sin(9.0 * n.y));
 
-  float day = smoothstep(-0.08, 0.2, mu0);
-  float diffuse = max(mu0, 0.0) * day;
-  vec3 sunColor = mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.97, 0.93), smoothstep(0.0, 0.35, mu0));
-  vec3 col = albedo * sunColor * diffuse * 1.5;
-  // 海面の鏡面反射
+  // 地表に届く太陽光：大気の透過率（夕方の赤さ・昼夜の境はここから出る）[V3]
+  vec3 sunAtGround = at_sunTransmittance(n * 1.00002, uSunDir);
+  float diffuse = max(mu0, 0.0);
+  vec3 sunColor = sunAtGround;
+  // 地表の照度 = 直射 + 空からの散乱光。散乱で抜けた光の約半分が下向きの拡散光として届く（2 流の近似）[APPROXIMATION]
+  // 単散乱だけでは多重散乱の分が抜けて、地表と雲が暗く赤く出る
+  vec3 sky = 0.5 * (1.0 - sunAtGround) * smoothstep(-0.1, 0.15, mu0);
+  vec3 illum = sunAtGround * diffuse + sky * max(mu0 + 0.1, 0.0);
+  vec3 col = albedo * illum * SUN_E;
+  // 海面の鏡面反射（サン・グリント）：Cox & Munk (1954) の波の傾きの分布（風速 7 m/s：σ² = 0.003 + 0.00512 U）[APPROXIMATION]
   vec3 H = normalize(uSunDir + V);
-  float nh = max(dot(n, H), 0.0);
-  col += sunColor * (1.6 * pow(nh, 180.0) + 0.09 * pow(nh, 18.0)) * (1.0 - land) * (1.0 - ice) * day;
-  col = mix(col, sunColor * (diffuse * 1.15 + 0.002), cloud * 0.92);
-  // 昼側の大気による青いかすみ
-  col = mix(col, vec3(0.16, 0.36, 0.85) * (0.15 + diffuse), 0.65 * pow(1.0 - mu, 2.5) * day);
+  float nh = max(dot(n, H), 1e-4);
+  float s2 = 0.003 + 0.00512 * 7.0;
+  float tan2 = (1.0 - nh * nh) / (nh * nh);
+  float slope = exp(-tan2 / s2) / (3.14159265 * s2 * nh * nh * nh * nh);
+  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+  float glint = slope * fres / (4.0 * max(mu, 0.05)) * max(mu0, 0.0);
+  col += sunColor * SUN_E * glint * (1.0 - land) * (1.0 - ice);
+  col = mix(col, vec3(0.77) * illum * SUN_E + 0.002, cloud * 0.92);
+  // 視線の大気：透過で地表が少し暗く青みがかり、散乱が足される（大気遠近法）[V3]
+  vec2 at = at_sphere(cameraPosition, -V, AT_TOP);
+  float tSurf = length(vWorld - cameraPosition);
+  vec3 tv;
+  vec3 ins = at_scatter(cameraPosition, -V, max(at.x, 0.0), tSurf, uSunDir, uAtmoSteps, true, tv);
+  // 視線から散乱で抜けた光の一部は、周りから散乱で戻ってくる（多重散乱。同じ 2 流の近似で半分）[APPROXIMATION]
+  vec3 tEff = tv + 0.5 * (1.0 - tv);
+  col = col * tEff + ins * SUN_E * 2.0;
 
   // 夜の街の明かり：沿岸と人口の集まる場所（演出）
   float night = 1.0 - smoothstep(-0.12, 0.06, mu0);
@@ -326,31 +351,26 @@ void main() {
 }
 `;
 
-/** 地球の縁の青い大気（レイリー散乱の見え方を解析的に近似。厚みは誇張）[ILLUSTRATIVE] */
+/**
+ * 地球の縁の大気（ADR 0027 V3）：惑星に当たらない光線の、大気の中の弦に沿った単散乱。実際の厚さ（100 km）と係数で描く。
+ * 惑星に当たる光線は earthFragment が大気遠近法として描くので、ここでは何も足さない。
+ */
 export const atmosphereFragment = /* glsl */ `
 ${PLAIN_HEADER}
+${EARTH_ATMO}
 uniform vec3 uSunDir;
+uniform int uAtmoSteps;
 in vec3 vObj;
 in vec3 vWorld;
 void main() {
   vec3 d = normalize(vWorld - cameraPosition);
-  float tca = -dot(cameraPosition, d);
-  vec3 closest = cameraPosition + d * tca;
-  float b = length(closest);
-  float amount;
-  vec3 N;
-  if (b > 1.0) {
-    amount = 0.96 * exp(-(b - 1.0) / 0.009);
-    N = closest / b;
-  } else {
-    float cosv = sqrt(max(1.0 - b * b, 0.0));
-    amount = 0.12 / max(cosv, 0.125);
-    N = normalize(cameraPosition + d * (tca - cosv));
-  }
-  float mu0 = dot(N, uSunDir);
-  float lit = smoothstep(-0.18, 0.3, mu0);
-  vec3 tint = mix(vec3(1.0, 0.32, 0.08), vec3(0.20, 0.48, 1.0), smoothstep(-0.04, 0.28, mu0));
-  fragColor = cometOutput(tint * amount * lit * 0.9, vec4(0.2, 1.1, 0.02, 0.35), 1.0);
+  vec2 top = at_sphere(cameraPosition, d, AT_TOP);
+  vec2 ground = at_sphere(cameraPosition, d, 1.0);
+  if (top.x > top.y || top.y <= 0.0 || (ground.x < ground.y && ground.y > 0.0)) discard;
+  vec3 tv;
+  vec3 ins = at_scatter(cameraPosition, d, max(top.x, 0.0), top.y, uSunDir, uAtmoSteps, false, tv);
+  // 多重散乱の分を 2 倍で近似（地表の大気遠近法と同じ）[APPROXIMATION]
+  fragColor = cometOutput(ins * 1.8 * 2.0, vec4(0.2, 1.1, 0.02, 0.35), 1.0);
 }
 `;
 

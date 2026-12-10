@@ -701,7 +701,10 @@ class CometShowcaseExperiment implements ExperimentModule {
         add('ESTABLISHED', 'cometDynamics');
         add('APPROXIMATION', 'cometBetaModel');
         add('ILLUSTRATIVE', 'cometAppearance', 'cometPlacement');
-        if (this.view === 'earth_comet') add('ILLUSTRATIVE', 'earthSurface', 'cityLights');
+        if (this.view === 'earth_comet') {
+          add('APPROXIMATION', 'earthAtmosphere');
+          add('ILLUSTRATIVE', 'earthSurface', 'cityLights');
+        }
         else add('ILLUSTRATIVE', 'nightLandscape');
         break;
       case 'sl9':
