@@ -269,10 +269,11 @@ function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<
   const starRadiusRs = kind === 'neutron_star' ? row.radius / schwarzschildRadius(row.mass) : 0;
   const here = num(s.observerBody) === row.id;
   const mode = here && typeof s.observerMode === 'string' ? s.observerMode : 'free';
-  const place = (m: SceneObserver['mode'], radiusRs?: number) => {
+  const split = here && s.observerSplit === true;
+  const place = (m: SceneObserver['mode'], radiusRs?: number, splitOn = split) => {
     const range = observerRadiusRange(m, kind, chi, starRadiusRs);
     const r = radiusRs ?? (here && mode !== 'free' ? num(s.observerRadiusRs) : OBSERVER_DEFAULT_RS[m]);
-    send('observer', { mode: m, body: row.id, radiusRs: Math.max(range.min, Math.min(range.max, r)) });
+    send('observer', { mode: m, body: row.id, radiusRs: Math.max(range.min, Math.min(range.max, r)), split: splitOn ? 1 : 0 });
   };
   const range = mode !== 'free' ? observerRadiusRange(mode as SceneObserver['mode'], kind, chi, starRadiusRs) : null;
   return (
@@ -299,6 +300,13 @@ function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<
           format={(v) => `${v} ${t('sandbox.units.rs')}`}
           onChange={(v) => place(mode as SceneObserver['mode'], v)}
         />
+      )}
+      {mode === 'fall' && kind === 'schwarzschild' && (
+        <div className="mt-1">
+          <ToggleButton active={split} onClick={() => place('fall', undefined, !split)}>
+            {`${t('sandbox.observer.split')}: ${t(split ? 'hud.on' : 'hud.off')}`}
+          </ToggleButton>
+        </div>
       )}
       <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.observer.note')}</p>
     </div>

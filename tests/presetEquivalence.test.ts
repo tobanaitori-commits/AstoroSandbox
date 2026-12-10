@@ -275,3 +275,31 @@ describe('bh-showcase infall-comparison を sandbox で（ADR 0022）', () => {
     expect(doc.time).toBeUndefined();
   });
 });
+
+import { splitHoverPose } from '../src/world/observer';
+
+describe('bh-showcase hover-vs-fall を sandbox で（ADR 0022 §2.4）', () => {
+  it('10⁸ M☉・2.2 r_s、左は同じ点の静止観測者・右は落下、視野角 70°、同じ T で両方の固有時間が bh-showcase と同じ', () => {
+    const b = bhPresetById('hover-vs-fall')!.params;
+    const doc = sandboxPresetScene('bh-hover-vs-fall');
+    const bh = doc.bodies[0].spec as unknown as Record<string, number>;
+    expect(bh.mass).toBe(MASS_SOLAR[b.mass as keyof typeof MASS_SOLAR]);
+    expect(bh.disk).toBe(b.disk ? 1 : 0);
+    const o = doc.observer!;
+    expect(o).toMatchObject({ mode: 'fall', radiusRs: b.startRadius, split: true });
+    let rt = startObserver(o, 'schwarzschild', 0, 0);
+    let ref = createFreeFallFromRest(b.startRadius!);
+    for (let i = 0; i < 10; i++) {
+      rt = advanceObserver(rt, o, 'schwarzschild', 0, 0, 0.3);
+      ref = advanceFreeFallFromRest(ref, 0.3, 0.12);
+    }
+    const hover = splitHoverPose(rt, o, 'schwarzschild', 0, 0)!;
+    const FALL_DIR = [Math.sin(0.6) * Math.cos((25 * Math.PI) / 180), Math.sin((25 * Math.PI) / 180), Math.cos(0.6) * Math.cos((25 * Math.PI) / 180)];
+    expect(maxAbsDiff(hover.pos, FALL_DIR.map((x) => x * b.startRadius!))).toBeLessThan(1e-9);
+    expect(maxAbsDiff(hover.tetrad!.u, staticTetrad(hover.pos).u)).toBeLessThan(1e-12);
+    // bh-showcase：hoverTau += dT · √(1 − 1/r₀)、落下は fall.tau
+    expect(hover.properTime).toBeCloseTo(3 * Math.sqrt(1 - 1 / b.startRadius!), 12);
+    expect(rt.properTime).toBeCloseTo(ref.tau, 10);
+    expect(sceneCamera(doc.view).fovDeg).toBe(70);
+  });
+});

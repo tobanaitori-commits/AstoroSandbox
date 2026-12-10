@@ -1398,7 +1398,8 @@
     "sbObserverRadiusRs": "観測者の半径 [r_s]",
     "sbObserverProperTimeS": "観測者の固有時間 [s]",
     "sbObserverClockRate": "観測者の時計の進み dτ/dt",
-    "sbObserverHorizon": "地平面"
+    "sbObserverHorizon": "地平面",
+    "sbObserverHoverProperTimeS": "分割の左（ホバリング）の固有時間 [s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1646,6 +1647,10 @@
       "bh-infall": {
         "title": "ブラックホールへの落下（bh-showcase から、10 M☉、5 r_s から）",
         "desc": "5 r_s から静止状態で放した観測者の目で、地平面を越えて特異点の手前まで落ちていきます。10 M☉ では地平面から特異点まで固有時間で約 10⁻⁴ 秒。BH の質量を変えても映像は同じで、時間の尺度だけが変わります。"
+      },
+      "bh-hover-vs-fall": {
+        "title": "ホバリングと自由落下を並べる（bh-showcase から、10⁸ M☉、2.2 r_s）",
+        "desc": "2.2 r_s でホバリングし続ける観測者（左）と、同じ場所から落ちる観測者（右）を並べて比べます。HUD に両方の固有時間が出ます。"
       },
       "empty": {
         "title": "空っぽ",

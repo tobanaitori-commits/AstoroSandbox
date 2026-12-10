@@ -338,6 +338,22 @@ export class ExactView {
     this.tracer().render(renderer, target);
   }
 
+  /**
+   * 画面の一部（viewport の矩形を NDC の全面とみなし、scissor の矩形だけ）に描く。画面の分割（ADR 0022 §2.4）用。
+   * 中性子星のレイトレーサーは矩形を持たないので false（呼ぶ側は分割しない）。
+   */
+  renderRegion(
+    renderer: THREE.WebGLRenderer,
+    target: THREE.WebGLRenderTarget,
+    viewport: { x: number; y: number; width: number; height: number },
+    scissor: { x: number; y: number; width: number; height: number },
+  ): boolean {
+    const t = this.tracer();
+    if (t instanceof NeutronStarRaytracer) return false;
+    t.renderRegion(renderer, target, viewport, scissor);
+    return true;
+  }
+
   /** 撮影の横帯（全面の NDC 写像のまま scissor だけ） */
   renderStrip(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, y: number, height: number): void {
     const t = this.tracer();

@@ -225,6 +225,22 @@ export function observerPose(rt: ObserverRuntime, obs: SceneObserver, kind: Obse
   return { pos, tetrad, dir, radiusRs: r, clockRate: 1 / tetrad.u[0], insideHorizon: false, stopped: false };
 }
 
+/**
+ * 画面の分割の左：落下の開始の半径・同じ向きでホバリングする静止観測者（bh-showcase の split と同じ）。
+ * 固有時間は同じ PG 座標時 T で √(1 − 1/r₀) T（ホバリング側では T = t、同時刻の約束）。シュワルツシルトの落下で split のときだけ。
+ */
+export function splitHoverPose(
+  rt: ObserverRuntime,
+  obs: SceneObserver,
+  kind: ObserverBodyKind,
+  chi: number,
+  starRadiusRs: number,
+): (ObserverPose & { properTime: number }) | null {
+  if (obs.mode !== 'fall' || !obs.split || kind !== 'schwarzschild' || !rt.fall) return null;
+  const hover = observerPose(rt, { ...obs, mode: 'hover', radiusRs: rt.fall.r0 }, kind, chi, starRadiusRs);
+  return { ...hover, properTime: hover.clockRate * rt.T };
+}
+
 /** 自動の速さ [r_s/c 毎実秒]。null ならシーンの既定（sandbox の自動）に任せる */
 export function observerAutoRate(rt: ObserverRuntime, obs: SceneObserver, kind: ObserverBodyKind, chi: number, starRadiusRs: number): number | null {
   if (obs.mode === 'fall') {

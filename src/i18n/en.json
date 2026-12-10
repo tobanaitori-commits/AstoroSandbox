@@ -1398,7 +1398,8 @@
     "sbObserverRadiusRs": "Observer radius [r_s]",
     "sbObserverProperTimeS": "Observer proper time [s]",
     "sbObserverClockRate": "Observer clock rate dτ/dt",
-    "sbObserverHorizon": "Horizon"
+    "sbObserverHorizon": "Horizon",
+    "sbObserverHoverProperTimeS": "Proper time of the hovering observer (left half) [s]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1646,6 +1647,10 @@
       "bh-infall": {
         "title": "Falling into a black hole (from bh-showcase, 10 M☉, from 5 r_s)",
         "desc": "Through the eyes of an observer released from rest at 5 r_s, falling across the horizon to just before the singularity. For 10 M☉ the proper time from horizon to singularity is about 10⁻⁴ s. Changing the mass leaves the view the same and only rescales time."
+      },
+      "bh-hover-vs-fall": {
+        "title": "Hovering vs. falling side by side (from bh-showcase, 10⁸ M☉, 2.2 r_s)",
+        "desc": "Compares an observer hovering at 2.2 r_s (left) with one falling from the same place (right). The HUD shows both proper times."
       },
       "empty": {
         "title": "Empty",

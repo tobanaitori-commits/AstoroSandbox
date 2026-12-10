@@ -54,6 +54,7 @@ import {
   observerLookBasis,
   observerPose,
   parseObserver,
+  splitHoverPose,
   startObserver,
   type ObserverBodyKind,
   type ObserverPose,
@@ -205,6 +206,8 @@ class SandboxExperiment implements ExperimentModule {
   private obsRt: ObserverRuntime | null = null;
   /** 観測者の今の姿勢（step で更新） */
   private obsPose: ObserverPose | null = null;
+  /** 画面の分割の左（開始の半径でホバリング、ADR 0022 §2.4）。分割しなければ null */
+  private splitPose: (ObserverPose & { properTime: number }) | null = null;
   /** 観測者の基準の天体の性質（変わったら観測者を置き直す） */
   private obsKey = '';
   /** 観測者のカメラ（rig.distance を視野角 [deg] として使う、ホイールで視野角）にしているか */
@@ -293,6 +296,7 @@ class SandboxExperiment implements ExperimentModule {
     this.observer = o;
     this.obsRt = null;
     this.obsPose = null;
+    this.splitPose = null;
     this.obsKey = '';
     const ob = this.observerBody();
     if (!o || !ob) {
@@ -465,6 +469,7 @@ class SandboxExperiment implements ExperimentModule {
         const same = this.observer && this.observer.body === rec.body;
         const raw = {
           ...rec,
+          split: rec.split === 1 || rec.split === true,
           yawDeg: rec.yawDeg ?? (same ? this.observer!.yawDeg : THREE.MathUtils.radToDeg(rig.yaw)),
           elevationDeg: rec.elevationDeg ?? (same ? this.observer!.elevationDeg : THREE.MathUtils.radToDeg(rig.pitch)),
         };
@@ -667,6 +672,7 @@ class SandboxExperiment implements ExperimentModule {
     this.camPitch = ctx.cameraRig.pitch;
     this.camPos = ctx.cameraRig.position();
     this.obsPose = ob && this.obsRt ? observerPose(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs) : null;
+    this.splitPose = ob && this.obsRt ? splitHoverPose(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs) : null;
     this.syncObserverCamera(ctx);
     let look: { fwd: Float64Vec3; up: Float64Vec3 } | null = null;
     if (this.obsPose && ob) {
@@ -765,7 +771,9 @@ class SandboxExperiment implements ExperimentModule {
     this.updateCamera(w / h);
     if (this.exact && this.exactId !== null) {
       this.renderExactSky(ctx.renderer, raster, skyCubeSize(ctx.quality, false));
-      if (this.prepareExact(this.exact, ctx, false, w / h, h)) {
+      if (this.splitPose && this.renderSplit(ctx, this.exact, post.sceneTarget, w, h, j)) {
+        // 画面の分割（左：ホバリング、右：落下、ADR 0022 §2.4）
+      } else if (this.prepareExact(this.exact, ctx, false, w / h, h)) {
         this.exact.setJitter(j.x, j.y, post.frame);
         this.exact.render(ctx.renderer, post.sceneTarget);
       } else {
@@ -783,6 +791,38 @@ class SandboxExperiment implements ExperimentModule {
     ctx.renderer.render(raster.scene, this.camera);
     this.camera.clearViewOffset();
     post.render(ctx.renderer, this.motion);
+  }
+
+  /**
+   * 画面の分割：左半分にホバリング、右半分に落下の観測者を描く（bh-showcase の split と同じ。ポストプロセスは 1 回）。
+   * 中性子星のレイトレーサーなど矩形に描けなければ false（全面に落下だけを描く）。
+   * strip を与えると撮影の横帯（その行だけ）。
+   */
+  private renderSplit(
+    ctx: EngineContext,
+    exact: ExactView,
+    target: THREE.WebGLRenderTarget,
+    w: number,
+    h: number,
+    j: { x: number; y: number },
+    capture = false,
+    seed = 0,
+    strip: { y: number; height: number } | null = null,
+  ): boolean {
+    const half = Math.floor(w / 2);
+    const halves = [
+      { pose: this.splitPose, x: 0, width: half },
+      { pose: null, x: half, width: w - half },
+    ];
+    for (const hv of halves) {
+      if (!this.prepareExact(exact, ctx, capture, hv.width / h, h, hv.pose)) return false;
+      // ジッタは半分の幅の NDC で（全面の値を幅の比で直す）
+      exact.setJitter((j.x * w) / hv.width, j.y, capture ? seed : this.post?.frame ?? 0);
+      const viewport = { x: hv.x, y: 0, width: hv.width, height: h };
+      const scissor = strip ? { x: hv.x, y: strip.y, width: hv.width, height: strip.height } : viewport;
+      if (!exact.renderRegion(ctx.renderer, target, viewport, scissor)) return false;
+    }
+    return true;
   }
 
   // ── 描画の振り分け（ADR 0021）────────────────────────────
@@ -837,7 +877,14 @@ class SandboxExperiment implements ExperimentModule {
    * レイトレーサーの天体・観測者・時刻・品質（ADR 0021 §2.2・§3）。カメラが未計算の場所（カー BH の地平面の内側・
    * 中性子星の内部）にあれば false（描かない）。
    */
-  private prepareExact(exact: ExactView, ctx: EngineContext, capture: boolean, aspect: number, heightPx: number): boolean {
+  private prepareExact(
+    exact: ExactView,
+    ctx: EngineContext,
+    capture: boolean,
+    aspect: number,
+    heightPx: number,
+    poseOverride: ObserverPose | null = null,
+  ): boolean {
     const id = this.exactId!;
     const b = this.world.body(id)!;
     const spec = b.spec;
@@ -852,10 +899,12 @@ class SandboxExperiment implements ExperimentModule {
     const beta: Float64Vec3 = [v[0] / C, v[1] / C, v[2] / C];
     const starRadiusRs = kind === 'neutron_star' ? b.derived.radius / rs : 0;
     let obs: { kind: CameraObserverKind; tetrad: ReturnType<typeof cameraObserver>['tetrad'] | null };
-    if (this.obsPose && this.observer?.body === id) {
-      // シーンの観測者（ADR 0022）：位置とテトラッドは基準の天体の時空で厳密に決めたもの
-      u.pos = this.obsPose.pos;
-      obs = this.obsPose.tetrad ? { kind: this.observer.mode, tetrad: this.obsPose.tetrad } : { kind: 'uncomputed', tetrad: null };
+    const pose = poseOverride ?? this.obsPose;
+    if (pose && this.observer?.body === id) {
+      // シーンの観測者（ADR 0022）：位置とテトラッドは基準の天体の時空で厳密に決めたもの（分割の左はホバリング）
+      u.pos = pose.pos;
+      const k: CameraObserverKind = poseOverride ? 'hover' : this.observer.mode;
+      obs = pose.tetrad ? { kind: k, tetrad: pose.tetrad } : { kind: 'uncomputed', tetrad: null };
     } else if (kind === 'kerr') obs = kerrCameraObserver(u.pos, chi, beta);
     else if (kind === 'neutron_star' && Math.hypot(...u.pos) <= starRadiusRs) obs = { kind: 'uncomputed', tetrad: null };
     else obs = cameraObserver(u.pos, beta);
@@ -1038,9 +1087,12 @@ class SandboxExperiment implements ExperimentModule {
         o.throwIfCancelled();
         if (ok) {
           const [jx, jy] = offlineSampleJitter(s);
-          exact.setJitter((2 * jx) / W, (2 * jy) / H, offlineFrameSeed(o.seedOffset, o.frameIndex, o.samplesPerFrame, s));
+          const seed = offlineFrameSeed(o.seedOffset, o.frameIndex, o.samplesPerFrame, s);
+          exact.setJitter((2 * jx) / W, (2 * jy) / H, seed);
           for (const strip of strips) {
-            exact.renderStrip(renderer, target, strip.y, strip.height);
+            // 画面の分割（ADR 0022 §2.4）：横帯ごとに左右の半分を描く
+            const split = this.splitPose !== null && this.renderSplit(ctx, exact, target, W, H, { x: (2 * jx) / W, y: (2 * jy) / H }, true, seed, strip);
+            if (!split) exact.renderStrip(renderer, target, strip.y, strip.height);
             renderer.setRenderTarget(null);
             await o.yieldToBrowser();
             o.throwIfCancelled();
@@ -1244,6 +1296,7 @@ class SandboxExperiment implements ExperimentModule {
       observerMode: this.observer?.mode ?? 'free',
       observerBody: this.observer?.body ?? -1,
       observerRadiusRs: this.observer?.radiusRs ?? 0,
+      observerSplit: this.observer?.split === true,
     };
     const focus = this.focusId;
     bodies.forEach((b, i) => {
@@ -1297,6 +1350,7 @@ class SandboxExperiment implements ExperimentModule {
       sbObserverProperTimeS: this.obsRt.properTime * unitS,
     };
     if (Number.isFinite(pose.clockRate)) out.sbObserverClockRate = pose.clockRate;
+    if (this.splitPose) out.sbObserverHoverProperTimeS = this.splitPose.properTime * unitS;
     if (this.observer!.mode === 'fall') {
       out.sbObserverHorizon = pose.insideHorizon ? '@sandbox.observer.inside' : pose.stopped ? '@sandbox.observer.stopped' : '@sandbox.observer.outside';
     }

@@ -1,4 +1,5 @@
 import bhCompanion from '../../data/scenes/bh-companion.json';
+import bhHoverVsFall from '../../data/scenes/bh-hover-vs-fall.json';
 import bhInfall from '../../data/scenes/bh-infall.json';
 import bhPrecession from '../../data/scenes/bh-precession.json';
 import empty from '../../data/scenes/empty.json';
@@ -40,6 +41,7 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *     - kerr-extreme-time-dilation：kerr-bh の同名（χ = 0.998、1.3 r_g = 0.65 r_s の順行の円軌道の観測者、ADR 0022）。速さは kerr-bh の 1.5 r_g/c 毎秒。
  *     - bh-infall：bh-showcase の infall-comparison（10 M☉、5 r_s から静止解放で落下、落下の向きは方位 0.6 rad・仰角 25°、視野角 80°、ADR 0022）。
  *       bh-showcase の公転する惑星（r = 10 R_s）は入れていない（6C-3 後半）。
+ *     - bh-hover-vs-fall：bh-showcase の hover-vs-fall（10⁸ M☉、2.2 r_s、画面の左にホバリング・右に落下、視野角 70°、ADR 0022 §2.4）。
  *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
  */
 
@@ -56,6 +58,7 @@ export const SANDBOX_PRESET_IDS = [
   'kerr-extreme-time-dilation',
   'pulsar-lensing',
   'bh-infall',
+  'bh-hover-vs-fall',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -74,6 +77,7 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'kerr-extreme-time-dilation': kerrExtremeTimeDilation,
   'pulsar-lensing': pulsarLensing,
   'bh-infall': bhInfall,
+  'bh-hover-vs-fall': bhHoverVsFall,
   empty,
 };
 

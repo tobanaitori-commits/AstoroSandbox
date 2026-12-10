@@ -150,3 +150,25 @@ describe('視線の基底（bh-showcase の fallCamera・kerr-bh の順行と同
     near(c.fwd, [0, 0, -1], 1e-12);
   });
 });
+
+import { splitHoverPose } from '../src/world/observer';
+
+describe('画面の分割（bh-showcase の split と同じ、ADR 0022 §2.4）', () => {
+  const obs: SceneObserver = { mode: 'fall', body: 1, radiusRs: 2.2, yawDeg: (0.6 * 180) / Math.PI, elevationDeg: 25, split: true };
+  it('左はホバリング：開始の半径・同じ向きの静止観測者、固有時間は √(1 − 1/r₀) T', () => {
+    let rt = startObserver(obs, 'schwarzschild', 0, 0);
+    rt = advanceObserver(rt, obs, 'schwarzschild', 0, 0, 1.5);
+    const hover = splitHoverPose(rt, obs, 'schwarzschild', 0, 0)!;
+    const fall = observerPose(rt, obs, 'schwarzschild', 0, 0);
+    near(hover.dir, fall.dir, 1e-12);
+    expect(hover.radiusRs).toBeCloseTo(2.2, 12);
+    near(hover.tetrad!.u, staticTetrad(hover.pos).u, 1e-12);
+    expect(hover.properTime).toBeCloseTo(1.5 * staticClockRate(2.2), 12);
+  });
+  it('分割しない・カー・中性子星では null', () => {
+    const rt = startObserver(obs, 'schwarzschild', 0, 0);
+    expect(splitHoverPose(rt, { ...obs, split: undefined }, 'schwarzschild', 0, 0)).toBeNull();
+    expect(splitHoverPose(rt, obs, 'kerr', 0.5, 0)).toBeNull();
+    expect(splitHoverPose(rt, obs, 'neutron_star', 0, 2.9)).toBeNull();
+  });
+});
