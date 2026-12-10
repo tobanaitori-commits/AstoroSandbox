@@ -41,9 +41,10 @@
   - `2c25403` 観測者のカメラではホイールで視野角
   - `e223f0d` 画面の分割（ホバリングと落下）・プリセット `bh-hover-vs-fall`
   - `37134ea` 惑星の地表に立つ観測者・プリセット `bh-planet-surface`（元の実験とほぼ同じ絵になることをヘッドレスで確認）
-  - テスト 742 件（このあと）。それまでは 733 件、`tsc`・`vite build` 通過。ヘッドレス Chrome で各プリセットを確認（SwiftShader ではカーの順行の観測者は元の kerr-bh も黒い）
+  - `32bcb4e` シーンの表示 `display`（波長・トーンマップ・格子）、pulsar-lensing に格子
+  - テスト 743 件、`tsc`・`vite build` 通過、`tsc`・`vite build` 通過。ヘッドレス Chrome で各プリセットを確認（SwiftShader ではカーの順行の観測者は元の kerr-bh も黒い）
 - 載せ替えの進み（ADR 0020 の 6C の完了条件 14 種のうち）：kerr-bh 3/3、compact 1/4、bh-showcase 3/4（infall・hover-vs-fall・planet-surface）、sun 0/3
 - 次にやること：
-  1. 6C-3 の残り：BH のまわりの時計（`time-clocks`）、表示の設定 `display`（格子）
+  1. 6C-3 の残り：BH のまわりの時計（`time-clocks`）。bh-showcase の時計の実装（配置・ビーコン・落下の LUT・表と時空図）を共有のモジュールへ切り出す必要があり、bh-showcase を壊す危険があるので事前 ADR を書いてから
   2. 6C-4：白色矮星・褐色矮星・環のあるガス惑星・恒星の表面と内部（compact 残り 3 種・sun 3 種）
 - 未解決の問題：実機での見た目と fps の確認（TODO §6C）
