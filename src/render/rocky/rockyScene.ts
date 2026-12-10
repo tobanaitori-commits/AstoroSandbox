@@ -38,6 +38,8 @@ export class RockyScene {
   };
   readonly pixelAngle = { value: 0.001 };
   readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform; uSkyGain: THREE.IUniform };
+  /** 全天背景の球（回転させると表示の向きだけ回る） */
+  readonly skyDome: THREE.Mesh;
   private readonly body = {
     uSunDir: { value: new THREE.Vector3(1, 0, 0) },
     uSpin: { value: 0 },
@@ -59,7 +61,7 @@ export class RockyScene {
     this.shared.uBlackbody.value = blackbody;
     this.shared.uEncodeLdr.value = encodeLdr ? 1 : 0;
     this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
-    this.mesh(
+    this.skyDome = this.mesh(
       new THREE.SphereGeometry(50, 48, 32),
       this.material(skyVertex, skyFragment, { ...this.sky, uPixelAngle: this.pixelAngle }, { side: THREE.BackSide, depthTest: false, depthWrite: false }),
       this.scene,

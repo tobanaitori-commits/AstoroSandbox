@@ -260,6 +260,16 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
             format={(v) => t('sandbox.units.hours', { v })}
             onChange={(v) => set({ rotationHours: v })}
           />
+          {/* 自転軸の傾き（ADR 0027 V4）：環の照らされ方・季節 */}
+          <ValueSlider
+            label={t('sandbox.params.obliquityDeg')}
+            range={BODY_RANGES.planet.obliquityDeg}
+            value={s.obliquityDeg}
+            step={0.1}
+            digits={1}
+            format={(v) => `${v}°`}
+            onChange={(v) => set({ obliquityDeg: v })}
+          />
           <div className="mt-1 flex flex-wrap gap-1">
             <ToggleButton active={s.ring === 1} onClick={() => set({ ring: s.ring === 1 ? 0 : 1 })}>
               {`${t('sandbox.params.ring')}: ${t(s.ring === 1 ? 'hud.on' : 'hud.off')}`}

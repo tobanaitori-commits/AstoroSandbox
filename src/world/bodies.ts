@@ -30,8 +30,11 @@ export type BodySpec =
   | (SpecBase & { class: 'white_dwarf'; mass: number; radiusKm: number; teffK: number })
   /** 褐色矮星（13〜80 木星質量、ADR 0024 §2.1）：半径 R☉、teffK は有効温度 */
   | (SpecBase & { class: 'brown_dwarf'; mass: number; radius: number; teffK: number })
-  /** 惑星：radius は赤道半径、flattening は扁平率 (a − c)/a、rotationHours は自転周期、ring は 0／1（土星の環の比、ADR 0024 §2.1） */
-  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number })
+  /**
+   * 惑星：radius は赤道半径、flattening は扁平率 (a − c)/a、rotationHours は自転周期、ring は 0／1（土星の環の比、ADR 0024 §2.1）、
+   * obliquityDeg は自転軸の傾き [deg]（慣性系の +y から +x の側へ。自転軸 = (sin ε, cos ε, 0)、ADR 0027 V4）
+   */
+  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number; obliquityDeg: number })
   | (SpecBase & { class: 'probe' });
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -102,6 +105,8 @@ export const BODY_RANGES = {
     radius: { min: 1000 * KM, max: 2.2 * JUPITER_RADIUS, default: EARTH_RADIUS },
     flattening: { min: 0, max: 0.2, default: 0 },
     rotationHours: { min: 0.1, max: 10000, default: 24 },
+    // 0〜180°（90° を超えると逆行の自転：金星 177°）
+    obliquityDeg: { min: 0, max: 180, default: 0 },
   },
 } as const satisfies Record<string, Record<string, NumberRange>>;
 
@@ -165,6 +170,7 @@ export function clampSpec(s: BodySpec): BodySpec {
         flattening: clamp(s.flattening, r.flattening),
         rotationHours: clamp(s.rotationHours, r.rotationHours),
         ring: flag(s.ring),
+        obliquityDeg: clamp(s.obliquityDeg, r.obliquityDeg),
       };
     }
     case 'probe':
@@ -195,7 +201,7 @@ export function defaultSpec(cls: BodyClass): NewBodySpec {
     }
     case 'planet': {
       const r = BODY_RANGES.planet;
-      return { class: cls, mass: r.mass.default, radius: r.radius.default, flattening: 0, rotationHours: r.rotationHours.default, ring: 0 };
+      return { class: cls, mass: r.mass.default, radius: r.radius.default, flattening: 0, rotationHours: r.rotationHours.default, ring: 0, obliquityDeg: 0 };
     }
     case 'probe':
       return { class: cls };

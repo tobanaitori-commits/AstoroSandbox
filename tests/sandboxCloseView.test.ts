@@ -26,9 +26,9 @@ const gg = clampSpec({
   radius: GAS_GIANT.equatorialRadiusKm * KM,
   flattening: GAS_GIANT.flattening,
   rotationHours: GAS_GIANT.rotationPeriodS / 3600,
-  ring: 1,
+  ring: 1, obliquityDeg: 0,
 });
-const earth = clampSpec({ id: 4, name: '', class: 'planet', mass: EARTH_MASS, radius: 6371 * KM, flattening: 0, rotationHours: 24, ring: 0 });
+const earth = clampSpec({ id: 4, name: '', class: 'planet', mass: EARTH_MASS, radius: 6371 * KM, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0});
 
 describe('closeKindOf', () => {
   it('白色矮星・褐色矮星・10 地球質量以上の惑星はガス惑星、それより軽い惑星は岩石惑星（ADR 0027 V4）', () => {
@@ -79,6 +79,20 @@ describe('closeViewParams：compact-objects のシェーダーに渡す値と同
     expect(p.ring).toBe(true);
     // 表示時間 = 世界の秒 / 1200（自転角 = uSpinRate · uTime = 2π t / P）
     expect(p.displayTime).toBeCloseTo(12345.6 / GAS_GIANT_TIME_SCALE, 9);
+  });
+});
+
+describe('自転軸の傾き（ADR 0027 V4）', () => {
+  it('自転軸 = (sin ε, cos ε, 0)。傾きなしは +y', () => {
+    expect(closeViewParams(earth, deriveBody(earth), 0).spinAxis).toEqual([0, 1, 0]);
+    const tilted = clampSpec({ ...earth, obliquityDeg: 90 } as BodySpec);
+    const a = closeViewParams(tilted, deriveBody(tilted), 0).spinAxis;
+    expect(a[0]).toBeCloseTo(1, 12);
+    expect(a[1]).toBeCloseTo(0, 12);
+    const sat = clampSpec({ ...gg, obliquityDeg: 26.73 } as BodySpec);
+    const b = closeViewParams(sat, deriveBody(sat), 0).spinAxis;
+    expect(b[0]).toBeCloseTo(Math.sin((26.73 * Math.PI) / 180), 12);
+    expect(b[1]).toBeCloseTo(Math.cos((26.73 * Math.PI) / 180), 12);
   });
 });
 

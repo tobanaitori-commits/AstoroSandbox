@@ -13,7 +13,7 @@ const doc: SceneDoc = {
   bodies: [
     { spec: { class: 'star', id: 1, name: '太陽', initialMass: 1, ageYr: 4.6e9 }, position: [0, 0, 0], velocity: [0, 0, 1e-7] },
     {
-      spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003489e-6, radius: 0.00915768, flattening: 0, rotationHours: 24, ring: 0 },
+      spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003489e-6, radius: 0.00915768, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 23.44 },
       position: [215.032, 0, 0],
       velocity: [0, 0, -0.0693],
     },
@@ -68,7 +68,7 @@ describe('シーンの符号', () => {
     const many: SceneDoc = {
       ...doc,
       bodies: Array.from({ length: 32 }, (_, i) => ({
-        spec: { class: 'planet' as const, id: i + 1, name: 'x'.repeat(40), mass: 3.003489e-6, radius: 0.00915768291, flattening: 0.003352810665, rotationHours: 23.93447, ring: 1 },
+        spec: { class: 'planet' as const, id: i + 1, name: 'x'.repeat(40), mass: 3.003489e-6, radius: 0.00915768291, flattening: 0.003352810665, rotationHours: 23.93447, ring: 1, obliquityDeg: 0 },
         position: [211.440484 + i, -0.000635059167, 64.5096467] as [number, number, number],
         velocity: [0.124505251, 2.08270175e-7, -0.069342746] as [number, number, number],
       })),
@@ -280,6 +280,33 @@ describe('ADR 0024：白色矮星の半径・温度、褐色矮星、惑星の�
   it('書いていなければ既定（v2 までのシーン）：質量から決める半径・15,000 K、球・24 時間・環なし', () => {
     expect(one({ class: 'white_dwarf', mass: 0.6 })!).toMatchObject({ radiusKm: 0, teffK: 15000 });
     expect(one({ class: 'planet', mass: 3e-6, radius: 0.009 })!).toMatchObject({ flattening: 0, rotationHours: 24, ring: 0 });
+  });
+});
+
+describe('ADR 0027 V4：惑星の自転軸の傾き（符号 v4）', () => {
+  const one = (b: Record<string, unknown>) =>
+    parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, position: [0, 0, 0], velocity: [0, 0, 0], ...b }],
+      gravity: { onePN: true },
+    }).bodies[0]?.spec;
+  it('読み、0〜180° に収め、符号で往復しても変わらない', () => {
+    const pl = one({ class: 'planet', mass: 2.86e-4, radius: 0.0866, flattening: 0.098, rotationHours: 10.66, ring: 1, obliquityDeg: 26.73 })!;
+    expect(pl).toMatchObject({ obliquityDeg: 26.73 });
+    const doc = parseScene({ format: 'astrosandbox-scene', version: 1, bodies: [{ ...pl, position: [0, 0, 0], velocity: [0, 0, 0] }], gravity: { onePN: true } });
+    expect(decodeSceneCode(encodeSceneCode(doc))!.bodies[0].spec).toEqual(pl);
+    expect(one({ class: 'planet', mass: 3e-6, radius: 0.009, obliquityDeg: 200 })!).toMatchObject({ obliquityDeg: 180 });
+    expect(one({ class: 'planet', mass: 3e-6, radius: 0.009, obliquityDeg: -5 })!).toMatchObject({ obliquityDeg: 0 });
+  });
+  it('書いていなければ 0（v3 までのシーン・符号）', () => {
+    expect(one({ class: 'planet', mass: 3e-6, radius: 0.009 })!).toMatchObject({ obliquityDeg: 0 });
+    // v3 の符号：惑星のパラメータは 5 個
+    const v3 = btoa(JSON.stringify({ v: 3, p: 1, b: [[1, 'pl', 'x', 3e-6, 0.009, 0, 24, 0, 0, 0, 0, 0, 0, 0]] }))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    expect(decodeSceneCode(v3)!.bodies[0].spec).toMatchObject({ class: 'planet', rotationHours: 24, obliquityDeg: 0 });
   });
 });
 

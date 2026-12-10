@@ -239,8 +239,10 @@ void main() {
 export const skyVertex = /* glsl */ `
 out vec3 vDir;
 void main() {
+  // vDir は天球の向き（キューブマップの座標系）。メッシュの回転だけ表示の向きに掛ける（sandbox の近接描画で
+  // 自転軸の傾いた惑星の座標系へ移すとき、ADR 0027 V4。ふつうは単位行列）
   vDir = position;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(mat3(modelMatrix) * position + cameraPosition, 1.0);
 }
 `;
 

@@ -29,12 +29,19 @@ export interface SunCloseOptions {
   walkHead: number;
 }
 
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
 export class CloseView {
   private readonly compact: CompactScene;
   private sun: SunScene | null = null;
   private rocky: RockyScene | null = null;
   /** compact-objects と同じ near・far（天体の半径の単位） */
   private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
+  private readonly tilt = new THREE.Quaternion();
+  private readonly tiltInv = new THREE.Quaternion();
+  private readonly axis = new THREE.Vector3();
+  private readonly tmp = new THREE.Vector3();
+  private readonly tmpSun = new THREE.Vector3();
 
   constructor(
     private readonly noise: THREE.Data3DTexture,
@@ -87,6 +94,12 @@ export class CloseView {
     },
   ): void {
     const p = o.params;
+    // 自転軸の傾き（ADR 0027 V4）：惑星の座標系（自転軸 +y）へカメラ・光源を移し、背景の天球は逆に回して元の向きに保つ
+    this.tilt.setFromUnitVectors(Y_AXIS, this.axis.set(p.spinAxis[0], p.spinAxis[1], p.spinAxis[2]));
+    const toBody = this.tiltInv.copy(this.tilt).invert();
+    const camRel = this.tmp.set(o.camRel[0], o.camRel[1], o.camRel[2]).applyQuaternion(toBody);
+    const sunV = this.tmpSun.set(o.sunDir[0], o.sunDir[1], o.sunDir[2]).applyQuaternion(toBody);
+    const sunDir: [number, number, number] = [sunV.x, sunV.y, sunV.z];
     let scene: THREE.Scene;
     let shared: { uTime: THREE.IUniform; uBand: THREE.IUniform; uBandTheta: THREE.IUniform };
     let sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform };
@@ -113,9 +126,10 @@ export class CloseView {
       if (!this.rocky) this.rocky = new RockyScene(this.noise, this.blackbody, new THREE.CubeTexture(), this.encodeLdr, this.encodeLdr);
       const r = this.rocky;
       const k = p.rocky;
+      r.skyDome.quaternion.copy(toBody);
       r.setBody({
         regime: k.climate.regime,
-        sunDir: o.sunDir,
+        sunDir,
         spin: k.spin,
         substellarK: k.climate.substellarK,
         starTeffK: k.starTeffK,
@@ -131,7 +145,8 @@ export class CloseView {
       const c = this.compact;
       c.setView(p.view === 'sun' || p.view === 'rocky' ? 'white_dwarf' : p.view);
       c.setOptions({ earthCompare: o.earthCompare, ringParticles: true });
-      c.setBody({ tempK: p.tempK, earthScale: p.earthScale, oblate: p.oblate, spinRate: p.spinRate, ringOmega1: p.ringOmega1, ring: p.ring, sunDir: o.sunDir });
+      c.skyDome.quaternion.copy(toBody);
+      c.setBody({ tempK: p.tempK, earthScale: p.earthScale, oblate: p.oblate, spinRate: p.spinRate, ringOmega1: p.ringOmega1, ring: p.ring, sunDir });
       ({ scene, shared, sky, pixelAngle } = { scene: c.scene, shared: c.shared, sky: c.sky, pixelAngle: c.pixelAngle });
       cam.near = 0.05;
     }
@@ -143,8 +158,8 @@ export class CloseView {
     cam.fov = o.fovDeg;
     cam.aspect = o.aspect;
     if (o.sun?.mode === 'photosphere') cam.position.set(0, EYE_HEIGHT, 0);
-    else cam.position.set(o.camRel[0], o.camRel[1], o.camRel[2]);
-    cam.quaternion.copy(o.quaternion);
+    else cam.position.copy(camRel);
+    cam.quaternion.copy(toBody).multiply(o.quaternion);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
     pixelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(o.fovDeg) / 2)) / Math.max(o.heightPx, 1);

@@ -103,6 +103,8 @@ export class CompactScene {
   private particlesOn = true;
   /** 全天背景の uniform（sandbox は自分のキューブマップに差し替える） */
   readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform; uSkyGain: THREE.IUniform };
+  /** 全天背景の球（回転させると表示の向きだけ回る：sandbox の傾いた惑星、ADR 0027 V4） */
+  readonly skyDome: THREE.Mesh;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
 
@@ -144,7 +146,7 @@ export class CompactScene {
 
     // 全天背景
     this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
-    mesh(
+    this.skyDome = mesh(
       new THREE.SphereGeometry(50, 48, 32),
       material(
         skyVertex,

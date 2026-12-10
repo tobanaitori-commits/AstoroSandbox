@@ -106,7 +106,7 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
       s = { ...base, class: 'brown_dwarf', mass: num(r.mass), radius: num(r.radius), teffK: num(r.teffK) };
       break;
     case 'planet':
-      // flattening・rotationHours・ring は 6C で足した（なければ球・24 時間・環なし）
+      // flattening・rotationHours・ring は 6C で足した（なければ球・24 時間・環なし）。obliquityDeg は ADR 0027 V4（なければ 0）
       s = {
         ...base,
         class: 'planet',
@@ -115,6 +115,7 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
         flattening: num(r.flattening),
         rotationHours: num(r.rotationHours),
         ring: flagOf(r.ring),
+        obliquityDeg: num(r.obliquityDeg),
       };
       break;
     case 'probe':

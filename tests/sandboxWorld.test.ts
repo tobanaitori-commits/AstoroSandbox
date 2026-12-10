@@ -57,7 +57,7 @@ describe('シーン JSON', () => {
     version: 1,
     bodies: [
       { spec: { class: 'star', id: 1, name: 'Sun', initialMass: 1, ageYr: 4.6e9 }, position: [0, 0, 0], velocity: [0, 0, 0] },
-      { spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0 }, position: [AU, 0, 0], velocity: [0, 0, -0.06] },
+      { spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0}, position: [AU, 0, 0], velocity: [0, 0, -0.06] },
       { spec: { class: 'probe', id: 5, name: '' }, position: [10, 0, 0], velocity: [0, 0, 0.3] },
     ],
     gravity: { onePN: true },
@@ -103,7 +103,7 @@ describe('World：置く・重力・時計', () => {
     const w = new World();
     const sun = w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
     expect(sun.ok).toBe(true);
-    const earth = w.add({ class: 'planet', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0 }, { point: [AU, 0, 0], normal: Y_UP }, 'circular');
+    const earth = w.add({ class: 'planet', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0}, { point: [AU, 0, 0], normal: Y_UP }, 'circular');
     expect(earth.ok).toBe(true);
     if (!sun.ok || !earth.ok) return;
     const ms = w.body(sun.id)!.derived.mass;
@@ -135,8 +135,8 @@ describe('World：置く・重力・時計', () => {
 
   it('接触は未計算：ぶつかった時刻で止まり、元に戻すで続けられる', () => {
     const w = new World({ onePN: false });
-    w.add({ class: 'planet', mass: 1e-3, radius: 0.1, flattening: 0, rotationHours: 24, ring: 0 }, { point: [-1, 0, 0], normal: Y_UP }, 'rest');
-    const b = w.add({ class: 'planet', mass: 1e-3, radius: 0.1, flattening: 0, rotationHours: 24, ring: 0 }, { point: [1, 0, 0], normal: Y_UP }, 'rest');
+    w.add({ class: 'planet', mass: 1e-3, radius: 0.1, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0}, { point: [-1, 0, 0], normal: Y_UP }, 'rest');
+    const b = w.add({ class: 'planet', mass: 1e-3, radius: 0.1, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0}, { point: [1, 0, 0], normal: Y_UP }, 'rest');
     if (!b.ok) throw new Error('place failed');
     const info = w.advance(1e6);
     expect(info.contact).not.toBeNull();
@@ -214,7 +214,7 @@ describe('World：編集と元に戻す', () => {
   it('シーン JSON との往復', () => {
     const w = new World();
     w.add({ class: 'white_dwarf', mass: 0.6, radiusKm: 0, teffK: 15000 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
-    w.add({ class: 'planet', mass: 1e-3, radius: 0.1, flattening: 0, rotationHours: 24, ring: 0 }, { point: [5, 0, 0], normal: Y_UP }, 'circular');
+    w.add({ class: 'planet', mass: 1e-3, radius: 0.1, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0}, { point: [5, 0, 0], normal: Y_UP }, 'circular');
     const doc = w.toScene();
     const w2 = new World();
     w2.load(parseScene(JSON.parse(JSON.stringify(serializeScene(doc)))));
@@ -302,7 +302,7 @@ describe('ADR 0017：ドラッグの移動と名前', () => {
   const sunPlanet = () => {
     const w = new World({ onePN: false });
     w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
-    w.add({ class: 'planet', mass: 3e-6, radius: 0.01, flattening: 0, rotationHours: 24, ring: 0 }, { point: [100, 0, 0], normal: Y_UP }, 'circular');
+    w.add({ class: 'planet', mass: 3e-6, radius: 0.01, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0}, { point: [100, 0, 0], normal: Y_UP }, 'circular');
     return w;
   };
 

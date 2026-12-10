@@ -72,6 +72,8 @@ export interface CloseViewParams {
   ring: boolean;
   /** シェーダーの表示時間 [s]。ガス惑星は世界の秒 / 1200、白色矮星・褐色矮星は null（実時間の演出 [ILLUSTRATIVE]） */
   displayTime: number | null;
+  /** 自転軸（慣性系、単位ベクトル）。惑星は (sin ε, cos ε, 0)、ほかは +y */
+  spinAxis: [number, number, number];
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
   rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number };
 }
@@ -101,7 +103,12 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     ringOmega1: 0,
     ring: false,
     displayTime: null,
+    spinAxis: [0, 1, 0],
   };
+  if (spec.class === 'planet' && spec.obliquityDeg !== 0) {
+    const e = (spec.obliquityDeg * Math.PI) / 180;
+    out.spinAxis = [Math.sin(e), Math.cos(e), 0];
+  }
   if (view === 'rocky' && spec.class === 'planet') {
     const s = light?.insolation ?? 0;
     const starTeffK = light?.starTeffK ?? 5772;

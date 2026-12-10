@@ -1763,6 +1763,7 @@
       "brownDwarfNote": "13–80 Jupiter masses. Burns deuterium but not hydrogen (it slowly cools; cooling is Phase 6F). Up close it is drawn with the same cloud model as compact-objects.",
       "flattening": "Flattening (a − c)/a",
       "rotationHours": "Rotation period",
+      "obliquityDeg": "Axial tilt",
       "ring": "Rings",
       "planetNote": "Planets of 10 Earth masses or more are drawn up close as gas giants (bands, oblateness, rings). Rings use Saturn's proportions (1.24–2.32 equatorial radii). Oblateness, rotation and rings do not enter the gravity."
     },
