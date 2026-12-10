@@ -39,9 +39,11 @@
   - `9cbd757` プリセット `kerr-high-spin-shadow`・`kerr-relativistic-jet`・`pulsar-lensing`（シーンに視点の方位・仰角・視野角と手動の速さ、同等性テスト）
   - `6c1f21f` 6C-3 前半：シーンの観測者（止まる・周回・落下、ADR 0022）、プリセット `kerr-extreme-time-dilation`・`bh-infall`
   - `2c25403` 観測者のカメラではホイールで視野角
-  - テスト 733 件、`tsc`・`vite build` 通過。ヘッドレス Chrome で各プリセットを確認（SwiftShader ではカーの順行の観測者は元の kerr-bh も黒い）
-- 載せ替えの進み（ADR 0020 の 6C の完了条件 14 種のうち）：kerr-bh 3/3、compact 1/4、bh-showcase 1/4（infall）、sun 0/3
+  - `e223f0d` 画面の分割（ホバリングと落下）・プリセット `bh-hover-vs-fall`
+  - `37134ea` 惑星の地表に立つ観測者・プリセット `bh-planet-surface`（元の実験とほぼ同じ絵になることをヘッドレスで確認）
+  - テスト 742 件（このあと）。それまでは 733 件、`tsc`・`vite build` 通過。ヘッドレス Chrome で各プリセットを確認（SwiftShader ではカーの順行の観測者は元の kerr-bh も黒い）
+- 載せ替えの進み（ADR 0020 の 6C の完了条件 14 種のうち）：kerr-bh 3/3、compact 1/4、bh-showcase 3/4（infall・hover-vs-fall・planet-surface）、sun 0/3
 - 次にやること：
-  1. 6C-3 後半：画面の分割（`hover-vs-fall`）、公転する惑星の地表（`planet-surface`）、BH のまわりの時計（`time-clocks`）、表示の設定 `display`（格子）
+  1. 6C-3 の残り：BH のまわりの時計（`time-clocks`）、表示の設定 `display`（格子）
   2. 6C-4：白色矮星・褐色矮星・環のあるガス惑星・恒星の表面と内部（compact 残り 3 種・sun 3 種）
 - 未解決の問題：実機での見た目と fps の確認（TODO §6C）
