@@ -108,6 +108,8 @@ export class CloseView {
       occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
       /** 空の近い天体（ADR 0036） */
       skyBodies?: readonly CloseSkyBody[];
+      /** 流星（ADR 0030）：頭と尾は天体の中心から、赤道半径の単位（回す前の向き） */
+      meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
     },
   ): void {
     const p = o.params;
@@ -164,6 +166,12 @@ export class CloseView {
         occluders: (o.occluders ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
           return { pos: [v.x, v.y, v.z] as const, radius: c.radius };
+        }),
+        meteors: (o.meteors ?? []).map((m) => {
+          const h = this.tmpOcc.set(m.head[0], m.head[1], m.head[2]).applyQuaternion(toBody);
+          const head = [h.x, h.y, h.z] as const;
+          const t = this.tmpOcc.set(m.tail[0], m.tail[1], m.tail[2]).applyQuaternion(toBody);
+          return { head, tail: [t.x, t.y, t.z] as const, mag: m.mag, speedKmS: m.speedKmS };
         }),
         skyBodies: (o.skyBodies ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);

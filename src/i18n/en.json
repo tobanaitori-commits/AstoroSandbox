@@ -1714,6 +1714,10 @@
         "title": "Total lunar eclipse (from the ground)",
         "desc": "Stand on the night side and look up at the Moon inside Earth's shadow. It starts as a deep partial eclipse; totality begins about 20 minutes later and lasts about 90 minutes. During totality the Moon is lit only by sunlight refracted through Earth's atmosphere and turns coppery red (about 1/10,000 of the full Moon at the centre, brighter and more orange toward the umbra's edge). The darkened Moon is drawn with its brightness compressed as if by the eye's adaptation (illustrative). Time runs at 10×."
       },
+      "meteor-geminids": {
+        "title": "Geminid meteor shower (from the ground)",
+        "desc": "On the night of about 14 December (solar longitude 262.2°), stand at 35°N and watch the Geminid radiant 61° up in the east. The radiant and speed (33.5 km/s geocentric) are computed from Phaethon's orbit and Earth's orbital motion. Meteors are shown at 10× the real rate (switch to ×1 for the real rate: even at ZHR 150 you see only one or two a minute). At 1× speed each meteor lasts 0.1–1 s."
+      },
       "comet-hyakutake-1996": {
         "title": "Comet Hyakutake (March 1996, from the ground)",
         "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky."
@@ -1879,6 +1883,18 @@
     "dragBlocked": "A body cannot be moved inside another body.",
     "dragging": "Moving (time is paused until you release)",
     "view": "Sandbox",
+    "meteor": {
+      "title": "Meteors (Earth-like planet, Sun-like star)",
+      "row": "{name}: ZHR {zhr}",
+      "boost": "Count ×",
+      "note": "Radiants and speeds are computed from the parent bodies' orbits (109P/Swift–Tuttle, Phaethon, 55P/Tempel–Tuttle) and Earth's orbital velocity; activity follows the solar longitude (ZHR is the hourly count with the radiant at the zenith under a 6.5-mag sky). Brightness follows the population-index power law; colour follows speed (slow: yellow-orange, fast: greenish blue-white). ×1 is the real rate; ×10 and above are illustrative (the 1966 Leonid storm reached a ZHR of about 150,000). Watch at 1× speed: meteors last 0.1–1 s. Persistent trains are not drawn.",
+      "name": {
+        "perseids": "Perseids",
+        "geminids": "Geminids",
+        "leonids": "Leonids",
+        "sporadic": "Sporadic meteors"
+      }
+    },
     "landscape": {
       "title": "Landscape",
       "plain": "Plain",
@@ -1940,7 +1956,7 @@
     "standSurfaceNote": "Stand on a 50 m hill at 35° N (the cloud tops for Venus-like planets) and look at the sky and horizon (drag to look, yaw 0 is north; wheel for field of view). Day and night follow the planet's rotation. The sky comes from the precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative.",
     "presetGroups": {
       "solar": "Sun and Solar System",
-      "comet": "Comets",
+      "comet": "Comets and meteors",
       "nbody": "N-body problems",
       "blackHole": "Black holes",
       "compact": "Compact objects and planets",

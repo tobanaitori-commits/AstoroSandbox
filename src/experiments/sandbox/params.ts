@@ -22,6 +22,7 @@ import nsBinary from '../../data/scenes/neutron-star-binary.json';
 import sunEarth from '../../data/scenes/sun-earth.json';
 import totalSolarEclipse from '../../data/scenes/total-solar-eclipse.json';
 import totalLunarEclipse from '../../data/scenes/total-lunar-eclipse.json';
+import meteorGeminids from '../../data/scenes/meteor-geminids.json';
 import cometHyakutake from '../../data/scenes/comet-hyakutake-1996.json';
 import cometNeowise from '../../data/scenes/comet-neowise-2020.json';
 import cometGreat from '../../data/scenes/comet-great-fictional.json';
@@ -69,6 +70,8 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *     月と太陽の中心が重なるよう scripts/genEclipsePreset.ts で作った（N 体計算で確かめて直す）。観測の日付ではない。
  *   - total-lunar-eclipse（ADR 0038）：total-solar-eclipse と同じ太陽・地球に、平均距離 384,400 km の月。4,000 秒後に月の中心が地球の影の軸から
  *     北へ 1,500 km の所を通るよう scripts/genLunarEclipsePreset.ts で作った（皆既 約 1,300〜6,700 秒）。観測地は北緯 48.7°・経度 163.3°。観測の日付ではない。
+ *   - meteor-geminids（ADR 0030）：太陽と地球（1 au の円軌道）、地球はふたご座流星群の極大（λ☉ = 262.2°）の位置。北緯 35° で放射点が東の空の高さ 61°。
+ *     scripts/genMeteorPreset.ts で作った。流星の数は 10 倍。観測の日付ではない。
  *   - comet-great-fictional（ADR 0032）：架空の大彗星。地球の位置はネオワイズと同じ JPL の値、彗星は scripts/genCometPresets.ts の design で置いた放物線軌道
  *   - comet-hyakutake-1996・comet-neowise-2020（ADR 0032）：太陽・地球・彗星の位置と速度は JPL Horizons のベクトル
  *     （1996-03-25 00:00 TDB・2020-07-15 20:00 TDB）。観測地の地方恒星時は地球の自転の位相で選んだ（scripts/genCometPresets.ts）。
@@ -101,6 +104,7 @@ export const SANDBOX_PRESET_IDS = [
   'comet-hyakutake-1996',
   'comet-neowise-2020',
   'comet-great-fictional',
+  'meteor-geminids',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -108,7 +112,7 @@ export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
 /** 右のパネルのドロップダウンの分類（名前は i18n の sandbox.presetGroups.<id>） */
 export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly SandboxPresetId[] }[] = [
   { id: 'solar', ids: ['sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'total-lunar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
-  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional'] },
+  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional', 'meteor-geminids'] },
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
     id: 'blackHole',
@@ -143,6 +147,7 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'bh-time-clocks': bhTimeClocks,
   'total-solar-eclipse': totalSolarEclipse,
   'total-lunar-eclipse': totalLunarEclipse,
+  'meteor-geminids': meteorGeminids,
   'comet-hyakutake-1996': cometHyakutake,
   'comet-neowise-2020': cometNeowise,
   'comet-great-fictional': cometGreat,

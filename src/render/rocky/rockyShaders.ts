@@ -25,6 +25,8 @@ import type { PlanetRegime } from '../../physics/planetClimate';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
 import { GLSL_ECLIPSE, MAX_OCCLUDERS, atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
 import { GLSL_SKYFIELD } from '../raytracer/skyfield';
+import { METEOR_MAX } from '../sandbox/meteorView';
+import { STAR_MAG_GAMMA, STAR_P0 } from '../../physics/starCatalog';
 import { SHADOW_ENLARGEMENT, UMBRA_CENTER_LIGHT, UMBRA_EDGE_GAIN } from '../../physics/eclipse';
 
 /** 区分ごとの大気（airless は大気なし） */
@@ -815,6 +817,40 @@ vec3 sf_skyBodyLight(vec3 ro, vec3 n) {
   return E;
 }
 
+// ── 流星（ADR 0030）：頭から尾へ暗くなる線。明るさは星と同じ表示（P₀ · 10^(−0.4 γ m)）、幅は 1 画素 ──
+uniform vec4 uMetH[${METEOR_MAX}];
+uniform vec4 uMetT[${METEOR_MAX}];
+uniform int uMetN;
+// 流星の画素の反応マスク（0..1、main の最後にアルファ 1 − gReact で書く）
+float gReact = 0.0;
+vec3 sf_meteors(vec3 ro, vec3 rd, float pa) {
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < ${METEOR_MAX}; i++) {
+    if (i >= uMetN) break;
+    vec3 H = uMetH[i].xyz;
+    vec3 T = uMetT[i].xyz;
+    vec3 sg = H - T;
+    vec3 w0 = T - ro;
+    float a = dot(sg, sg);
+    float b = dot(sg, rd);
+    float d = dot(sg, w0);
+    float e = dot(rd, w0);
+    float den = a - b * b;
+    float s = den > 1e-14 ? clamp((b * e - d) / den, 0.0, 1.0) : 1.0;
+    vec3 v = normalize(T + sg * s - ro);
+    float ang = atan(length(cross(v, rd)), dot(v, rd));
+    float sig = 0.7 * pa;
+    float w = exp(-0.5 * ang * ang / (sig * sig));
+    if (w < 1e-4) continue;
+    float peak = ${STAR_P0.toFixed(3)} * pow(10.0, -0.4 * ${STAR_MAG_GAMMA.toFixed(3)} * uMetH[i].w);
+    // 色は速さで：遅い流星は Na・Fe の黄橙、速い流星は Mg・O（557.7 nm）・Ca⁺ の緑がかった青白 [APPROXIMATION]
+    vec3 c = mix(vec3(1.0, 0.8, 0.5), vec3(0.75, 1.0, 0.92), smoothstep(25.0, 60.0, uMetT[i].w));
+    c /= dot(c, vec3(0.2126, 0.7152, 0.0722));
+    acc += c * peak * w * s * s;
+  }
+  return acc;
+}
+
 // ── 地上の風景（ADR 0034）──────────────────────────────
 float ls_hash(float x) { return fract(sin(x * 127.1 + 311.7) * 43758.5453); }
 float ls_hash2(vec2 x) { return fract(sin(dot(x, vec2(127.1, 311.7))) * 43758.5453); }
@@ -1107,6 +1143,13 @@ void main() {
     skyL += (ng - 1.0) * skyL / (1.0 + skyL / 0.05);
     // 光害の空では、背景との明るさの比（コントラスト）が小さい淡い光（天の川・暗い星）が見えなくなる。明るい星の点は残る [APPROXIMATION]
     if (land == 3) skyL *= smoothstep(0.1, 1.0, ls_lum(skyL) / max(ls_lum(lp), 1e-9));
+    // 流星（ADR 0030）：星と同じ表示の尺度で、暗順応・大気の透過を同じに受ける
+    if (uMetN > 0 && uBand == 0) {
+      vec3 met = sf_meteors(ro, rd, skyFp) * uSkyGain;
+      skyL += met;
+      // 一瞬の光なので TAA の履歴を使わない（アルファで知らせる、hdrPostPipeline の反応マスク）
+      gReact = smoothstep(0.002, 0.03, dot(met, vec3(0.2126, 0.7152, 0.0722)));
+    }
     // 空の近い天体の円盤（ADR 0036）：後ろの星空を隠す
     vec3 bodyL;
     float kb = sf_skyBodies(ro, rd, skyFp, bodyL);
@@ -1124,7 +1167,7 @@ void main() {
     ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS : ''}
   }
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(col, 1.0 - gReact);
 }
 `;
 }

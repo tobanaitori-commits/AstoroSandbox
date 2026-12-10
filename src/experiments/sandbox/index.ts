@@ -56,10 +56,12 @@ import { lenseThirringPrecessionRate } from '../../physics/kerr';
 import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLayer';
+import { MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDraw, type MeteorSource } from '../../render/sandbox/meteorView';
+import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
 import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
 import { AU_KM } from '../../physics/cometImpact';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
-import { VIEW_FOV_RANGE, type SceneDisplay, type SceneDoc, type Vec3 } from '../../world/scene';
+import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, type SceneDisplay, type SceneDoc, type Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import {
   advanceObserver,
@@ -252,6 +254,10 @@ class SandboxExperiment implements ExperimentModule {
   private probeRadius = 0.5;
   /** 岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま） */
   private cloudAmount = CLOUD_AMOUNT_DEFAULT;
+  /** 流星（ADR 0030）：作った流星のとっておき、数の倍率（1 が実際の数）、いまの流星群（テレメトリ） */
+  private meteorField = new MeteorField();
+  private meteorBoost = 1;
+  private meteorInfo = '';
   /** 時間を過去へ進める（ADR 0033、World.advance の dt < 0） */
   private reverse = false;
   /** 空の重ね描き（方位・経緯線・名前、ADR 0033） */
@@ -356,6 +362,7 @@ class SandboxExperiment implements ExperimentModule {
     this.starInterior = doc.display?.starInterior ?? false;
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
+    this.meteorBoost = doc.display?.meteorBoost ?? 1;
     // 重ね書きはシーンが書いていれば従い、なければ今の設定のまま（プリセットを切り替えても星座の名前などが消えない）
     if (doc.display?.overlay) this.overlayOpts = { ...DEFAULT_OVERLAY, ...doc.display.overlay };
     this.walkStart = this.closeClock;
@@ -723,6 +730,9 @@ class SandboxExperiment implements ExperimentModule {
           this.starInterior = v;
         }
         this.post?.resetHistory();
+        return;
+      case 'meteorBoost':
+        if (typeof v === 'number' && Number.isFinite(v)) this.meteorBoost = Math.max(1, Math.min(METEOR_BOOST_MAX, v));
         return;
       case 'cloudAmount':
         if (typeof v === 'number' && Number.isFinite(v)) this.cloudAmount = Math.max(0, Math.min(1, v));
@@ -1245,6 +1255,8 @@ class SandboxExperiment implements ExperimentModule {
     const j = post.beginFrame();
     this.configurePost(post);
     this.updateCamera(w / h);
+    // 反応マスク（流星、ADR 0030）は renderClose が流星を描くときだけ入れる
+    post.reactiveAlpha = false;
     if (this.exact && this.exactId !== null) {
       this.renderExactSky(ctx.renderer, raster, skyCubeSize(ctx.quality, false));
       if (this.splitPose && this.renderSplit(ctx, this.exact, post.sceneTarget, w, h, j)) {
@@ -1478,6 +1490,8 @@ class SandboxExperiment implements ExperimentModule {
     // 光球に立つ地点（ADR 0036 追記）：光球の描画は足元が +y なので、地点の上向きを「自転軸」として回す（光球の模様は一様なので自転の向きは見えない）
     if (isSun && mode === 'photosphere') params.spinAxis = rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg).up;
     const band = this.closeBand();
+    const meteors = params.view === 'rocky' && this.standBody()?.id === id && params.rocky?.earth ? this.closeMeteors(id) : [];
+    if (this.post && meteors.length > 0) this.post.reactiveAlpha = true;
     this.close!.render(ctx.renderer, target, {
       sun: isSun
         ? {
@@ -1518,6 +1532,7 @@ class SandboxExperiment implements ExperimentModule {
       },
       occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
       skyBodies: params.view === 'rocky' && this.standBody()?.id === id ? this.closeSkyBodies(id) : [],
+      meteors,
     });
   }
 
@@ -1525,6 +1540,63 @@ class SandboxExperiment implements ExperimentModule {
    * 地表から見上げる空の近い天体（ADR 0036）：見かけの半径が 1 mrad 以上の惑星・衛星を最大 4 個。日食の遮蔽天体・照らす恒星は除く。
    * 位置・半径は立っている天体の半径の単位（中心から）、自転軸・自転角・見え方
    */
+  /**
+   * 流星群の源（ADR 0030）：地球型の惑星（isEarthLike）の、照らす恒星に対する位置・速度から、流星群ごとの放射点・速さ・ZHR。
+   * 流星群の軌道は太陽系の実際の母天体なので、照らす恒星が太陽に似ている（1 M☉）ときだけ。ほかに散在流星
+   */
+  private meteorSources(id: number): MeteorSource[] {
+    const light = this.closeOccluders(id).light;
+    const star = light !== null ? this.world.body(light) : undefined;
+    const self = this.world.body(id);
+    if (!star || !self || star.spec.class !== 'star' || star.spec.initialMass !== 1) return [];
+    const p = this.world.position(id);
+    const v = this.world.velocity(id);
+    const sp = this.world.position(light!);
+    const sv = this.world.velocity(light!);
+    const posKm = fromSandbox([(p[0] - sp[0]) / KM, (p[1] - sp[1]) / KM, (p[2] - sp[2]) / KM]);
+    const velKms = fromSandbox([(v[0] - sv[0]) * KM_PER_S_PER_UNIT, (v[1] - sv[1]) * KM_PER_S_PER_UNIT, (v[2] - sv[2]) * KM_PER_S_PER_UNIT]);
+    const vEsc = Math.sqrt((2 * 6.6743e-20 * self.derived.mass * 1.98892e30) / (self.derived.radius / KM));
+    const up = this.standLocal?.up ?? [0, 1, 0];
+    const out: MeteorSource[] = [];
+    const info: string[] = [];
+    METEOR_STREAMS.forEach((s, k) => {
+      const enc = streamEncounter(s, GM_SUN_KM3_S2, posKm, velKms);
+      if (enc.zhr < 0.5) return;
+      // 天頂引力（Schiaparelli）：見かけの放射点を天頂へ寄せる
+      let rad = toSandbox(enc.radiant);
+      const cz = Math.max(-1, Math.min(1, rad[0] * up[0] + rad[1] * up[1] + rad[2] * up[2]));
+      const z = Math.acos(cz);
+      const dz = zenithAttraction(z, enc.vg, vEsc);
+      if (z > 1e-6 && dz > 0) {
+        const t = [up[0] - cz * rad[0], up[1] - cz * rad[1], up[2] - cz * rad[2]];
+        const tn = Math.hypot(t[0], t[1], t[2]);
+        if (tn > 1e-9) rad = [rad[0] * Math.cos(dz) + (t[0] / tn) * Math.sin(dz), rad[1] * Math.cos(dz) + (t[1] / tn) * Math.sin(dz), rad[2] * Math.cos(dz) + (t[2] / tn) * Math.sin(dz)];
+      }
+      out.push({ key: s.id, radiant: rad, zhr: enc.zhr, populationIndex: s.populationIndex, entrySpeedKmS: entrySpeed(enc.vg, vEsc), seed: 101 + k });
+      info.push(`${s.id}:${enc.zhr.toFixed(0)}`);
+    });
+    // 散在流星：地球の進む向き（向点）のまわりから、速さ 30 km/s 前後 [APPROXIMATION]
+    const vn = Math.hypot(velKms[0], velKms[1], velKms[2]);
+    if (vn > 0) {
+      const apex = toSandbox([velKms[0] / vn, velKms[1] / vn, velKms[2] / vn]);
+      out.push({ key: 'sporadic', radiant: apex, cone: SPORADIC_CONE_RAD, zhr: SPORADIC_ZHR, populationIndex: 3.0, entrySpeedKmS: entrySpeed(30, vEsc), seed: 97 });
+      info.push(`sporadic:${SPORADIC_ZHR}`);
+    }
+    this.meteorInfo = info.join(';');
+    return out;
+  }
+
+  /** いま光っている流星（ADR 0030）：天体の中心から、赤道半径の単位 */
+  private closeMeteors(id: number): MeteorDraw[] {
+    const b = this.world.body(id);
+    const up = this.standLocal?.up;
+    if (!b || !up) return [];
+    const Rkm = b.derived.radius / KM;
+    const list = this.meteorField.active(this.meteorSources(id), [up[0], up[1], up[2]], Rkm, this.world.time * T0_SECONDS, this.meteorBoost);
+    const s = 1 / Rkm;
+    return list.map((m) => ({ ...m, head: [m.head[0] * s, m.head[1] * s, m.head[2] * s], tail: [m.tail[0] * s, m.tail[1] * s, m.tail[2] * s] }));
+  }
+
   private closeSkyBodies(id: number): CloseSkyBody[] {
     const self = this.world.body(id);
     if (!self) return [];
@@ -1994,6 +2066,7 @@ class SandboxExperiment implements ExperimentModule {
     }
     // 雲の量・空の重ね書きは、ほかの表示が既定のままでも保存する（以前は雲の量だけ変えたシーンで消えていた）
     if (this.cloudAmount !== CLOUD_AMOUNT_DEFAULT) (doc.display ??= {}).cloudAmount = this.cloudAmount;
+    if (this.meteorBoost !== 1) (doc.display ??= {}).meteorBoost = this.meteorBoost;
     const ov: NonNullable<SceneDisplay['overlay']> = {};
     for (const k of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (this.overlayOpts[k] !== DEFAULT_OVERLAY[k]) ov[k] = this.overlayOpts[k];
     if (Object.keys(ov).length > 0) (doc.display ??= {}).overlay = ov;
@@ -2099,6 +2172,8 @@ class SandboxExperiment implements ExperimentModule {
       standOn: this.standBody()?.id ?? -1,
       ...this.axisTelemetry(),
       siteLat: this.site.latDeg,
+      meteorInfo: this.standBody() ? this.meteorInfo : '',
+      meteorBoost: this.meteorBoost,
       ovCompass: this.overlayOpts.compass,
       ovGridAltAz: this.overlayOpts.gridAltAz,
       ovGridEq: this.overlayOpts.gridEq,

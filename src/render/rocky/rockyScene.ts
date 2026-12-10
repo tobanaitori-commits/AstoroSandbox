@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SKY_BODY_MAX } from '../sandbox/skyBodies';
+import { METEOR_MAX } from '../sandbox/meteorView';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
 import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
@@ -41,6 +42,8 @@ export interface RockyBody {
   landscape?: number;
   /** 地球の実際の地表の画像を貼るか（closeRouting.isEarthLike） */
   earth?: boolean;
+  /** 地表から見上げる流星（ADR 0030）：頭と尾（惑星の座標系、半径の単位）、見かけの等級、速さ [km/s] */
+  meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
   /** 彗星の核（ADR 0037）：大気なしの地表をアルベド約 0.04 に暗く */
   nucleus?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
@@ -87,6 +90,9 @@ export class RockyScene {
     uSkyBM: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Matrix3()) },
     uSkyBAlb: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4()) },
     uSkyBN: { value: 0 },
+    uMetH: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
+    uMetT: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
+    uMetN: { value: 0 },
     uEarth: { value: 0 },
     ...earthUniforms,
   };
@@ -213,6 +219,14 @@ export class RockyScene {
       this.body.uSkyB.value[i].set(c.pos[0], c.pos[1], c.pos[2], c.radius);
       this.body.uSkyBM.value[i].copy(c.m);
       this.body.uSkyBAlb.value[i].set(c.albedo[0], c.albedo[1], c.albedo[2], c.mode === 'earth' ? 2 : c.mode === 'lunar' ? 1 : 0);
+    }
+    const met = b.meteors ?? [];
+    const nm = Math.min(met.length, METEOR_MAX);
+    this.body.uMetN.value = nm;
+    for (let i = 0; i < nm; i++) {
+      const m = met[i];
+      this.body.uMetH.value[i].set(m.head[0], m.head[1], m.head[2], m.mag);
+      this.body.uMetT.value[i].set(m.tail[0], m.tail[1], m.tail[2], m.speedKmS);
     }
     const occ = b.occluders ?? [];
     const n = Math.min(occ.length, MAX_OCCLUDERS);

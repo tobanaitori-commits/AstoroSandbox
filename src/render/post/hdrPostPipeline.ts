@@ -63,6 +63,8 @@ uniform sampler2D uHistory;
 uniform vec2 uTexel;
 uniform float uHistoryValid;
 uniform float uAlpha;
+// 反応マスク（ADR 0030）：1 のとき、今のフレームのアルファ a < 1 の画素は履歴を使わない割合 1 − a（流星のような一瞬の光）
+uniform float uReactive;
 
 vec3 toYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
 vec3 fromYCoCg(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
@@ -71,7 +73,9 @@ vec3 tm(vec3 c) { return c / (1.0 + maxc(c)); }
 vec3 itm(vec3 c) { return c / max(1.0 - maxc(c), 1e-4); }
 
 void main() {
-  vec3 cur = max(texture(uCurrent, vUv).rgb, vec3(0.0));
+  vec4 cur4 = texture(uCurrent, vUv);
+  vec3 cur = max(cur4.rgb, vec3(0.0));
+  float react = uReactive > 0.5 ? clamp(1.0 - cur4.a, 0.0, 1.0) : 0.0;
   if (uHistoryValid < 0.5) { fragColor = vec4(cur, 1.0); return; }
   vec3 m1 = vec3(0.0);
   vec3 m2 = vec3(0.0);
@@ -91,7 +95,7 @@ void main() {
   hist = max(itm(fromYCoCg(hy)), vec3(0.0));
   float wc = uAlpha / (1.0 + luma(cur));
   float wh = (1.0 - uAlpha) / (1.0 + luma(hist));
-  fragColor = vec4((cur * wc + hist * wh) / (wc + wh), 1.0);
+  fragColor = vec4(mix((cur * wc + hist * wh) / (wc + wh), cur, react), 1.0);
 }
 `;
 
@@ -385,6 +389,8 @@ export class HdrPostPipeline {
   private frameIndex = 0;
   private readIndex = 0;
   private historyValid = false;
+  /** 反応マスク（ADR 0030）：true の間、シーンのアルファ a < 1 の画素は TAA の履歴を 1 − a だけ使わない（既定 false：アルファを見ない） */
+  reactiveAlpha = false;
   /** 今フレームのジッタ（NDC 単位） */
   readonly jitterNdc = new THREE.Vector2();
 
@@ -415,6 +421,7 @@ export class HdrPostPipeline {
       uTexel: { value: new THREE.Vector2() },
       uHistoryValid: { value: 0 },
       uAlpha: { value: 0.1 },
+      uReactive: { value: 0 },
     });
     this.downMat = makeMaterial(downFrag, {
       uSrc: { value: null },
@@ -529,6 +536,7 @@ export class HdrPostPipeline {
       (u.uTexel.value as THREE.Vector2).set(1 / this.width, 1 / this.height);
       u.uHistoryValid.value = this.historyValid ? 1 : 0;
       u.uAlpha.value = THREE.MathUtils.lerp(0.075, 0.55, THREE.MathUtils.clamp(motionFactor, 0, 1));
+      u.uReactive.value = this.reactiveAlpha ? 1 : 0;
       this.pass(renderer, this.taaMat, write);
       this.readIndex = 1 - this.readIndex;
       this.historyValid = true;

@@ -478,6 +478,37 @@ function standKind(row: SandboxBodyRow): 'sun' | 'rocky' | null {
   return null;
 }
 
+/** 流星（ADR 0030）：いま地球が通っている流星群と ZHR、数の倍率 */
+const METEOR_BOOSTS = [1, 10, 100, 1000] as const;
+function MeteorPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const info = typeof s.meteorInfo === 'string' ? s.meteorInfo : '';
+  if (!info) return null;
+  const showers = info
+    .split(';')
+    .map((x) => x.split(':'))
+    .filter((x) => x.length === 2);
+  const boost = num(s.meteorBoost) ?? 1;
+  return (
+    <>
+      <div className="mt-2 text-[11px] text-slate-400">{t('sandbox.meteor.title')}</div>
+      <ul className="mt-0.5 text-[11px] text-slate-300">
+        {showers.map(([id, zhr]) => (
+          <li key={id}>{t('sandbox.meteor.row', { name: t(`sandbox.meteor.name.${id}`), zhr })}</li>
+        ))}
+      </ul>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        <span className="text-[11px] text-slate-400">{t('sandbox.meteor.boost')}</span>
+        {METEOR_BOOSTS.map((k) => (
+          <ToggleButton key={k} active={boost === k} onClick={() => send('meteorBoost', k)}>
+            ×{k}
+          </ToggleButton>
+        ))}
+      </div>
+      <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.meteor.note')}</p>
+    </>
+  );
+}
+
 /**
  * 視点（ADR 0033）：宇宙から見るか、天体の上に立つか。立つときは天体・緯度・経度・高度を選ぶ。
  * 岩石惑星（衛星も同じ種類）と太陽に似た恒星に立てる
@@ -578,6 +609,7 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
                     ))}
                   </div>
                   <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.groundNote')}</p>
+                  <MeteorPanel s={s} t={t} send={send} />
                 </>
               )}
             </>
