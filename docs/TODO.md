@@ -277,7 +277,7 @@
     - [ ] 実機：恒星・BH・惑星に落とす操作で知らせが読めるか、時間を戻して戻るか
   - [x] 6D-2：2.5PN の放射反作用（シーンの `gravity.radiationReaction`、時間を戻すときは符号を反転）、BH の合体（5 GM/c²、残りの質量・スピン、`physics/bhMerger.ts`）、
     プリセット `bh-gw-chirp`（`scripts/genGwChirpPreset.ts`）。同等性テスト：合体までの時間が BinarySim と 2 GM/c³ 以内・残りの質量が一致。重力波のテレメトリ（f_GW・h・合体までの時間）
-    - [ ] 重力波の波形の帯とチャープ音（nbody-lab の部品）を sandbox に
+    - [x] チャープ音（nbody-lab の GwChirpAudio、重力のパネルで入り切り）。[ ] 重力波の波形の帯（nbody-lab は 3D の波の面）は未
     - [ ] 実機：合体の前後の見た目（2 つの BH の厳密描画の切り替わり）、fps
   - [ ] 6D-3：潮汐破壊、`tde-swift-j1644`（同等性テスト）
   - [ ] 6D-4：彗星の分裂と突入、comet-showcase 4 種（同等性テスト）

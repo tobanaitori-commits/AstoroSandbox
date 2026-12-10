@@ -2038,7 +2038,9 @@
       "planet_impact_small": "(rule: small body hitting a planet, mass ratio up to 0.1%; craters and entry flashes come in 6D-4)"
     },
     "radiationReaction": "Gravitational-wave emission (2.5PN)",
-    "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c²."
+    "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c².",
+    "gwAudio": "Gravitational-wave chirp sound",
+    "gwAudioNote": "The wave frequency and amplitude mapped to audible pitch and loudness (an illustration). It rises as the merger approaches and rings down afterwards. Sound does not travel through space."
   },
   "credits": {
     "title": "Data and image sources",

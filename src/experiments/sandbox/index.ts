@@ -1,4 +1,5 @@
-import { circularStrain, petersMergeTime } from '../../physics/bhMerger';
+import { GwChirpAudio } from '../../audio/gwChirpAudio';
+import { BH_MERGE_SEPARATION_GM, circularStrain, petersMergeTime } from '../../physics/bhMerger';
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
 import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
 import { DEFAULT_OVERLAY, SkyOverlay, type OverlayOptions } from '../../render/sandbox/skyOverlay';
@@ -615,7 +616,12 @@ class SandboxExperiment implements ExperimentModule {
     const idOf = (x: unknown) => (typeof x === 'number' && this.world.indexOf(x) >= 0 ? x : null);
     switch (command.name) {
       case 'preset':
+        this.gwAudio.setEnabled(false);
         if (isSandboxPresetId(v)) this.loadPreset(ctx, v);
+        return;
+      case 'gwAudio':
+        // 重力波のチャープ音（nbody-lab と同じ部品）。ユーザーの操作でだけ ON、撮影中は OFF
+        if (typeof v === 'boolean') this.gwAudio.setEnabled(v && !ctx.capture);
         return;
       case 'add': {
         // { class, x, y, z, nx, ny, nz, motion }
@@ -1078,10 +1084,13 @@ class SandboxExperiment implements ExperimentModule {
         this.snapshots.push('time.snapshot.contact', this.world.time, this.snap());
       }
       this.sampleTrails(adv.dT, T);
+      if (this.gwAudio.enabled && !ctx.capture) this.updateGwAudio();
       if (ob && this.obsRt && !this.reverse) this.obsRt = advanceObserver(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs, (adv.dT * C) / ob.rs);
     } else {
       this.compactness = this.world.maxCompactness();
+      this.gwAudio.silence();
     }
+    if (ctx.capture && this.gwAudio.enabled) this.gwAudio.setEnabled(false);
 
     // 天体に降りるアニメーション（ADR 0035）：立つ地点の真上（半径の 1.05 倍）まで寄り、着いたら地表に立つ
     if (this.landing) this.stepLanding(ctx, dt);
@@ -2370,6 +2379,7 @@ class SandboxExperiment implements ExperimentModule {
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
     if (w.gravityRadiationReaction) badges.push({ elementKey: 'badges.sbRadiationReaction', badge: 'APPROXIMATION' });
+    if (this.gwAudio.enabled) badges.push({ elementKey: 'badges.nbChirpSound', badge: 'ILLUSTRATIVE' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
     if (has('white_dwarf') || has('neutron_star')) badges.push({ elementKey: 'badges.sbDisplayTemp', badge: 'ILLUSTRATIVE' });
     if (has('planet')) badges.push({ elementKey: 'badges.sbPlanetShading', badge: 'ILLUSTRATIVE' });
@@ -2384,6 +2394,8 @@ class SandboxExperiment implements ExperimentModule {
       exaggerate: this.exaggerate,
       onePN: w.gravityOnePN,
       radiationReaction: w.gravityRadiationReaction,
+      gwAudio: this.gwAudio.enabled,
+      gwPair: this.gwPair() !== null,
       selectedId: this.selectedId ?? -1,
       focusId: this.focusId ?? -1,
       bodiesCount: bodies.length,
@@ -2513,11 +2525,36 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 厳密に描いている BH からのカメラの距離 [r_s] と、カメラの時計の進み dτ/dt（ADR 0021） */
+  /** 重力波のチャープ音（nbody-lab の GwChirpAudio）[ILLUSTRATIVE] */
+  private readonly gwAudio = new GwChirpAudio();
+  private gwMergeWallMs = -Infinity;
+  private gwMergeSerial = -1;
+
   /**
-   * 重力波（ADR 0044 §3）：BH・中性子星・白色矮星の組のうち Peters の合体時間が最も短い組の、f_GW = 2 f_orb [Hz]、
-   * カメラの位置での振幅 h = 4 G² m₁ m₂ /(c⁴ r D)（円軌道の四重極）、合体までの Peters の見積もり [時間]
+   * 音の高さは f_GW / f_ref（f_ref は間隔 5 GM/c² の円軌道のニュートンの周波数、nbody-lab の gwFrequencyNorm と同じ）、
+   * 大きさは 4η·5GM/c² / r（nbody-lab の strainNorm と同じ）。合体の後はリングダウン（実時間で減衰）
    */
-  private gwValues(): Record<string, TelemetryValue> {
+  private updateGwAudio(): void {
+    const w = this.world;
+    const last = w.events[w.events.length - 1];
+    if (last && last.outcome === 'merge' && w.eventSerial !== this.gwMergeSerial) {
+      this.gwMergeSerial = w.eventSerial;
+      this.gwMergeWallMs = performance.now();
+    }
+    const pair = this.gwPair();
+    if (!pair || (last?.outcome === 'merge' && performance.now() - this.gwMergeWallMs < 3000)) {
+      this.gwAudio.update(1, 1, true, (performance.now() - this.gwMergeWallMs) / 1000, 0.7);
+      return;
+    }
+    const M = pair.ma + pair.mb;
+    const rm = (BH_MERGE_SEPARATION_GM * M) / (C * C);
+    const fRef = Math.sqrt(M / rm ** 3) / Math.PI;
+    const eta = (pair.ma * pair.mb) / (M * M);
+    this.gwAudio.update(pair.fGw / fRef, Math.min(1, (4 * eta * rm) / pair.r), false, 0, 0.7);
+  }
+
+  /** 重力波が最も強く変わる組（Peters の合体時間が最も短い BH・中性子星・白色矮星の組）。f_GW は世界の時間の単位 */
+  private gwPair(): { a: number; b: number; ma: number; mb: number; r: number; fGw: number; T: number } | null {
     const w = this.world;
     const compact = w.bodies.filter((b) => b.spec.class === 'black_hole' || b.spec.class === 'neutron_star' || b.spec.class === 'white_dwarf');
     let best: { a: number; b: number; T: number } | null = null;
@@ -2525,12 +2562,11 @@ class SandboxExperiment implements ExperimentModule {
       for (let j = i + 1; j < compact.length; j++) {
         const a = compact[i].spec.id;
         const b = compact[j].spec.id;
-        const r = len(w.relative(a, b));
-        const T = petersMergeTime(1, C, compact[i].derived.mass, compact[j].derived.mass, r);
+        const T = petersMergeTime(1, C, compact[i].derived.mass, compact[j].derived.mass, len(w.relative(a, b)));
         if (Number.isFinite(T) && (!best || T < best.T)) best = { a, b, T };
       }
     }
-    if (!best || best.T > 1e10 * YEAR) return {};
+    if (!best || best.T > 1e10 * YEAR) return null;
     const ma = w.body(best.a)!.derived.mass;
     const mb = w.body(best.b)!.derived.mass;
     const rel = w.relative(best.b, best.a);
@@ -2539,15 +2575,25 @@ class SandboxExperiment implements ExperimentModule {
     const u: Vec3 = [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]];
     const r = len(rel);
     const hAng = len([rel[1] * u[2] - rel[2] * u[1], rel[2] * u[0] - rel[0] * u[2], rel[0] * u[1] - rel[1] * u[0]]);
-    const fGw = hAng / (r * r) / Math.PI / T0_SECONDS;
-    const pa = w.position(best.a);
-    const pb = w.position(best.b);
-    const com = [0, 1, 2].map((k) => (ma * pa[k] + mb * pb[k]) / (ma + mb));
+    return { ...best, ma, mb, r, fGw: hAng / (r * r) / Math.PI };
+  }
+
+  /**
+   * 重力波（ADR 0044 §3）：BH・中性子星・白色矮星の組のうち Peters の合体時間が最も短い組の、f_GW = 2 f_orb [Hz]、
+   * カメラの位置での振幅 h = 4 G² m₁ m₂ /(c⁴ r D)（円軌道の四重極）、合体までの Peters の見積もり [時間]
+   */
+  private gwValues(): Record<string, TelemetryValue> {
+    const p = this.gwPair();
+    if (!p) return {};
+    const w = this.world;
+    const pa = w.position(p.a);
+    const pb = w.position(p.b);
+    const com = [0, 1, 2].map((k) => (p.ma * pa[k] + p.mb * pb[k]) / (p.ma + p.mb));
     const D = Math.hypot(this.camPos[0] - com[0], this.camPos[1] - com[1], this.camPos[2] - com[2]);
     return {
-      sbGwFreqHz: fGw,
-      sbGwStrain: D > 0 ? circularStrain(1, C, ma, mb, r, D) : 0,
-      sbGwMergeH: (best.T * T0_SECONDS) / 3600,
+      sbGwFreqHz: p.fGw / T0_SECONDS,
+      sbGwStrain: D > 0 ? circularStrain(1, C, p.ma, p.mb, p.r, D) : 0,
+      sbGwMergeH: (p.T * T0_SECONDS) / 3600,
     };
   }
 
@@ -2594,6 +2640,7 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   dispose(): void {
+    this.gwAudio.dispose();
     this.overlay?.dispose();
     this.overlay = null;
     this.raster?.dispose();

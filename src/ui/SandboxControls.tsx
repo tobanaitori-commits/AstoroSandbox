@@ -819,6 +819,14 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         {onOff(t('sandbox.radiationReaction'), s.radiationReaction === true)}
       </ToggleButton>
       {note('sandbox.radiationReactionNote')}
+      {(s.gwPair === true || s.gwAudio === true) && (
+        <>
+          <ToggleButton active={s.gwAudio === true} onClick={() => send('gwAudio', s.gwAudio !== true)}>
+            {onOff(t('sandbox.gwAudio'), s.gwAudio === true)}
+          </ToggleButton>
+          {note('sandbox.gwAudioNote')}
+        </>
+      )}
 
       <SubHeading>{t('sandbox.placing')}</SubHeading>
       <div className="flex flex-wrap gap-1">
