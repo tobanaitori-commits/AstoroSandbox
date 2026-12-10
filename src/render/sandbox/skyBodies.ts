@@ -6,7 +6,7 @@ import type { CloseKind } from './closeRouting';
  * 全天のキューブマップ（0.18°/画素）ではなく画素ごとに円盤として描く。three.js 非依存。
  *
  * 選び方：見かけの半径 β = asin(R / d) が SKY_BODY_MIN_RAD（0.057°）以上の天体を大きい順に最大 SKY_BODY_MAX 個。
- * 見え方：地球型は NASA Blue Marble の画像（雲・大気の縁の青は演出 [ILLUSTRATIVE]）、大気のない天体は月と同じ
+ * 見え方：地球型は NASA Blue Marble の画像（雲・大気の縁の青は演出 [ILLUSTRATIVE]）、月は USGS の月の地図（ADR 0041）、大気のない天体は月と同じ
  *         Lommel–Seeliger の反射、ほかはランベルト反射。アルベドは気候の区分の目安 [APPROXIMATION]。
  * 照らす光：ランベルト球の照度 E/E☉ = (2/3) a Φ(α) sin²β、Φ(α) = (sin α + (π − α) cos α) / π [ESTABLISHED]。
  */
@@ -33,11 +33,13 @@ export function selectSkyBodies<T extends SkyBodyCandidate>(observer: readonly n
   return out.slice(0, SKY_BODY_MAX);
 }
 
-export type SkyBodyMode = 'earth' | 'lunar' | 'lambert';
+export type SkyBodyMode = 'earth' | 'moon' | 'lunar' | 'lambert';
 
 /** 見え方：反射の形と、輝度 1 あたりの色を掛けたアルベド（線形） */
-export function skyBodyLook(view: CloseKind | null, regime: PlanetRegime | null, earth: boolean): { mode: SkyBodyMode; albedo: [number, number, number] } {
+export function skyBodyLook(view: CloseKind | null, regime: PlanetRegime | null, earth: boolean, moon = false): { mode: SkyBodyMode; albedo: [number, number, number] } {
   if (earth) return { mode: 'earth', albedo: [0.3, 0.3, 0.3] };
+  // 月の地図（ADR 0041）。アルベドは照らす光の計算に使う平均の値
+  if (moon) return { mode: 'moon', albedo: [0.124, 0.12, 0.113] };
   if (view === 'gas_giant') return { mode: 'lambert', albedo: [0.55, 0.5, 0.42] };
   switch (regime) {
     case 'airless':

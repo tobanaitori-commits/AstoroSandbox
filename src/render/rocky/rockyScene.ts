@@ -8,6 +8,7 @@ import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 import { earthUniforms, loadEarthImages } from './earthTexture';
+import { loadMoonImages, moonUniforms } from './moonTexture';
 import { CLOUD_SITE_LAT_DEG, standSiteBody } from './cloudAmount';
 
 /**
@@ -46,12 +47,14 @@ export interface RockyBody {
   meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
   /** 小惑星の大気突入（ADR 0039）：火球の向きと放射照度の比（太陽 = 1）、痕の折れ線（半径の単位）と半幅・明るさ */
   impact?: { flashDir: readonly [number, number, number]; flash: number; trail: readonly (readonly [number, number, number])[]; halfWidth: number; dust: number; glow: number } | null;
+  /** 月の地図を貼るか（closeRouting.isMoonLike、ADR 0041） */
+  moon?: boolean;
   /** 彗星の核（ADR 0037）：大気なしの地表をアルベド約 0.04 に暗く */
   nucleus?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
   occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
   /** 空の近い天体（ADR 0036）：中心・半径（惑星の座標系、半径の単位）、画像の座標への回転、見え方 */
-  skyBodies?: readonly { pos: readonly [number, number, number]; radius: number; m: THREE.Matrix3; mode: 'earth' | 'lunar' | 'lambert'; albedo: readonly [number, number, number] }[];
+  skyBodies?: readonly { pos: readonly [number, number, number]; radius: number; m: THREE.Matrix3; mode: 'earth' | 'moon' | 'lunar' | 'lambert'; albedo: readonly [number, number, number] }[];
 }
 
 export class RockyScene {
@@ -100,6 +103,8 @@ export class RockyScene {
     uTrailN: { value: 0 },
     uTrailW: { value: new THREE.Vector4() },
     uEarth: { value: 0 },
+    ...moonUniforms,
+    uMoon: { value: 0 },
     ...earthUniforms,
   };
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
@@ -212,6 +217,8 @@ export class RockyScene {
     this.body.uEarth.value = b.earth ? 1 : 0;
     this.body.uNucleus.value = b.nucleus ? 1 : 0;
     if (b.earth || (b.skyBodies ?? []).some((c) => c.mode === 'earth')) void loadEarthImages();
+    this.body.uMoon.value = b.moon ? 1 : 0;
+    if (b.moon || (b.skyBodies ?? []).some((c) => c.mode === 'moon')) void loadMoonImages();
     this.body.uTss.value = b.substellarK;
     this.body.uStarT.value = b.starTeffK;
     this.body.uDilution.value = b.dilution;
@@ -224,7 +231,7 @@ export class RockyScene {
       const c = sb[i];
       this.body.uSkyB.value[i].set(c.pos[0], c.pos[1], c.pos[2], c.radius);
       this.body.uSkyBM.value[i].copy(c.m);
-      this.body.uSkyBAlb.value[i].set(c.albedo[0], c.albedo[1], c.albedo[2], c.mode === 'earth' ? 2 : c.mode === 'lunar' ? 1 : 0);
+      this.body.uSkyBAlb.value[i].set(c.albedo[0], c.albedo[1], c.albedo[2], c.mode === 'moon' ? 3 : c.mode === 'earth' ? 2 : c.mode === 'lunar' ? 1 : 0);
     }
     const met = b.meteors ?? [];
     const nm = Math.min(met.length, METEOR_MAX);

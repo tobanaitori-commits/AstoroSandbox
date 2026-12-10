@@ -19,6 +19,7 @@
  */
 import { SKY_BODY_MAX } from '../sandbox/skyBodies';
 import { GLSL_EARTH } from './earthTexture';
+import { GLSL_MOON } from './moonTexture';
 import { GLSL_CLOUD_AMOUNT } from './cloudAmount';
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { PlanetRegime } from '../../physics/planetClimate';
@@ -168,6 +169,17 @@ function surface(regime: PlanetRegime): string {
   float mare = smoothstep(0.5, 0.58, p1FbmRot(q * 0.35 + uSeed, 5));
   float base = mix(0.15, 0.07, mare) * (0.85 + 0.3 * p1FbmRot(q * 3.0 + uSeed, 3));
   vec3 albedo = vec3(base) * vec3(1.03, 1.0, 0.95) + vec3(0.12) * min(fresh, 1.0);
+  // 月（ADR 0041）：USGS の反射率（Clementine 750 nm）と地形（LOLA の傾き）。細かいクレーターは模様のまま重ねる（地図の 1 画素 約 2.7〜4.7 km より小さい所）
+  if (uMoon * uMoonOn > 0.5) {
+    vec4 ms = moonSample(q, -1.0);
+    float h2 = 0.0;
+    vec3 g2 = vec3(0.0);
+    float f2 = 0.0;
+    craterField(q, 61.0, 0.25, h2, g2, f2);
+    craterField(q, 190.0, 0.3, h2, g2, f2);
+    nb = bumpNormal(rotY(ms.yzw, uSpin), rotY(g2, uSpin), 1.0);
+    albedo = vec3(ms.x) * vec3(1.03, 1.0, 0.95) * (0.92 + 0.16 * p1FbmRot(q * 400.0 + uSeed, 2));
+  }
   // 彗星の核（ADR 0037）：幾何アルベド 0.04〜0.06（67P は 0.065、Ciarniello et al. 2015）で、わずかに赤い [APPROXIMATION]
   if (uNucleus > 0.5) albedo = vec3(base * 0.4) * vec3(1.08, 1.0, 0.9) + vec3(0.03) * min(fresh, 1.0);
   float mu0b = max(dot(nb, uSunDir), 0.0);
@@ -372,6 +384,7 @@ ${HEADER}
 ${atmo ? atmosphereGlsl(atmo, { eclipse: true }) : GLSL_ECLIPSE}
 ${atmo ? ATMO_HELPERS : ''}
 ${GLSL_EARTH}
+${GLSL_MOON}
 ${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
 ${shadeGlsl(regime)}
 `;
@@ -775,7 +788,23 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
     vec3 a = uSkyBAlb[i].rgb;
     float mode = uSkyBAlb[i].w;
     vec3 Li;
-    if (mode > 1.5) {
+    if (mode > 2.5) {
+      // 月（ADR 0041）：USGS の反射率と LOLA の地形（その天体の傾き・自転で回した座標）。Lommel–Seeliger と衝効果
+      vec3 tq = normalize(uSkyBM[i] * nm);
+      float m0 = max(mu0, 0.0);
+      if (uMoonOn > 0.5) {
+        float lod = clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0);
+        vec4 ms = moonSample(tq, lod);
+        a = vec3(ms.x) * vec3(1.03, 1.0, 0.95);
+        // 体固定の法線 → 立っている天体の座標系（uSkyBM は直交行列なので転置が逆）
+        vec3 nb = normalize(transpose(uSkyBM[i]) * ms.yzw);
+        m0 = max(dot(nb, uSunDir), 0.0) * smoothstep(-0.02, 0.02, mu0);
+        mu = max(dot(nb, -rd), 1e-3);
+      }
+      float ph = acos(clamp(dot(uSunDir, -c), -1.0, 1.0));
+      float Bo = 1.0 / (1.0 + tan(0.5 * ph) / 0.06);
+      Li = a * SUN_E * starColor() * 2.0 * m0 / (m0 + mu) * (1.0 + Bo) / 1.1;
+    } else if (mode > 1.5) {
       // 地球：Blue Marble（その天体の傾き・自転で回した座標）、雲の模様と大気の縁の青は演出 [ILLUSTRATIVE]
       vec3 tq = normalize(uSkyBM[i] * nm);
       if (uEarthOn > 0.5) {

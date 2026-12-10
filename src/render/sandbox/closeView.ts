@@ -164,6 +164,7 @@ export class CloseView {
         radiusKm: o.rocky?.radiusKm,
         landscape: o.rocky?.landscape,
         earth: k.earth,
+        moon: k.moon,
         nucleus: k.nucleus,
         occluders: (o.occluders ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);

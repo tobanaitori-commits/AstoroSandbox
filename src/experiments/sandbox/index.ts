@@ -1711,7 +1711,7 @@ class SandboxExperiment implements ExperimentModule {
     return selectSkyBodies([0, 0, 0], cands, exclude).map((c) => {
       const b = this.world.body(c.id)!;
       const prm = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(c.id));
-      const look = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false);
+      const look = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false);
       return {
         id: c.id,
         pos: [c.pos[0] / R, c.pos[1] / R, c.pos[2] / R],

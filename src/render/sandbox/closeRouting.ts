@@ -26,6 +26,13 @@ export function isEarthLike(d: DerivedBody, climate: PlanetClimate): boolean {
   return Math.abs(d.mass / EARTH_MASS - 1) < 0.05 && Math.abs(d.radius / EARTH_RADIUS - 1) < 0.05 && climate.regime === 'temperate';
 }
 
+/** 月の地図（ADR 0041）を貼る天体：月と同じ質量・半径（±5%）で大気のない天体 */
+export const MOON_MASS = 0.0123000371 * EARTH_MASS;
+export const MOON_RADIUS_KM = 1737.4;
+export function isMoonLike(d: DerivedBody, climate: PlanetClimate): boolean {
+  return Math.abs(d.mass / MOON_MASS - 1) < 0.05 && Math.abs(d.radius / KM / MOON_RADIUS_KM - 1) < 0.05 && climate.regime === 'airless';
+}
+
 /** 近接描画の種類：compact-objects の 3 種と、太陽（sun-showcase の SunScene、ADR 0025）、岩石惑星（RockyScene、ADR 0027 V4） */
 export type CloseKind = CompactSceneView | 'sun' | 'rocky';
 
@@ -89,7 +96,7 @@ export interface CloseViewParams {
   spinAxis: [number, number, number];
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
   /** earth：地球の実際の地表の画像（NASA Blue Marble）を貼るか（isEarthLike）。nucleus：彗星の核（暗い地表、ADR 0037） */
-  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number; earth: boolean; nucleus: boolean };
+  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number; earth: boolean; nucleus: boolean; moon: boolean };
 }
 
 /** 岩石惑星を照らす光：放射照度（地球 = 1）と、いちばん明るく照らす恒星の有効温度 [K] */
@@ -134,10 +141,12 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
       sunAngularRadius: light?.starAngularRadius ?? SUN_ANGULAR_RADIUS_1AU,
       earth: false,
       nucleus,
+      moon: false,
     };
     // 核は脱出速度が数 m/s で大気を持てない（planetClimate も airless になる）。念のため区分を固定する
     if (nucleus) out.rocky.climate = { ...out.rocky.climate, regime: 'airless' };
     out.rocky.earth = !nucleus && isEarthLike(d, out.rocky.climate);
+    out.rocky.moon = !nucleus && isMoonLike(d, out.rocky.climate);
     return out;
   }
   if (spec.class === 'planet') {

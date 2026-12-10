@@ -67,6 +67,14 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     files: ['earth-blackmarble-2016.jpg'],
   },
   {
+    id: 'usgsMoon',
+    attribution: 'USGS Astrogeology Science Center — Moon Clementine UVVIS 750 nm Global Mosaic 118 m v2 (DoD/NASA Clementine) and LRO LOLA Global LDEM 118 m (NASA/GSFC LOLA team)',
+    license: 'Public Domain (U.S. Government work)',
+    licenseUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
+    url: 'https://astrogeology.usgs.gov/search/map/moon_clementine_uvvis_750nm_global_mosaic_118m_v2',
+    files: ['moon-clementine-750.jpg', 'moon-lola-slope.png'],
+  },
+  {
     id: 'astronomyEngine',
     attribution: 'Astronomy Engine (Don Cross)',
     license: 'MIT License',
