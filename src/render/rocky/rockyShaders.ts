@@ -403,40 +403,126 @@ void main() {
  *   大気のない天体は空が黒く、星が昼でも見える。
  */
 /**
- * 地表から見上げる雲（地球型・凍結）：高さ CLOUD_H の層の底。雲の量は外からの描画と同じ cloudCover（大きな尺度）、
- * その中の積雲の形は細かい fBm（約 CLOUD_H、少しゆがめる）で、画素より細かい所は平均に寄せる。
- * 雲の底の明るさは 雲のアルベド × 雲の高さの照度 × (1 − 0.55 × 濃さ)（厚い雲ほど底が暗い）[ILLUSTRATIVE]。
- * 観測者と雲の間は大気遠近法（同じ表の単散乱 + 多重散乱、歩数は半分）
+ * 地表から見上げる雲（地球型・凍結）：積雲の層（雲底 1.5 km・雲頂 4.5 km）のボリュームのレイマーチ（Schneider 2015 の考え方）。
+ *   座標：観測者の局所座標（東・北 [km]）と、球の中心からの高度 [km]。地球の丸みは高度で入る。
+ *   密度：大きな尺度の雲の量は外からの描画と同じ cloudCover（晴れでも少し出るよう下限）、形は低周波の fBm を
+ *         高さの形（雲底は平ら・上は丸く）と雲の量で切り、高周波の fBm で縁を削る [ILLUSTRATIVE の形]。
+ *   光：消散係数 σ = 40 km⁻¹ × 密度（積雲の目安 20〜100 km⁻¹）、単散乱アルベド 1。恒星へ 3 歩の影の行進、
+ *       位相関数は前方 g = 0.8 と後方 g = −0.3 の HG の混合、多重散乱は Wrenninge (2013) のオクターブ近似（3 段）、
+ *       空からの光は天空照度の表。標本ごとの積分は Hillaire (2015) のエネルギー保存の形 [APPROXIMATION]。
+ *   観測者と雲の間は大気遠近法（雲の重みつき平均の距離までの散乱と透過率）。
  */
+const SURFACE_CLOUDS_GLSL = /* glsl */ `
+const float CL_BASE = 1.5;
+const float CL_TOP = 4.5;
+const float CL_SIGMA = 40.0;
+const float CL_MAXDIST = 70.0;
+
+float clHg(float c, float g) {
+  float g2 = g * g;
+  return (1.0 - g2) / (4.0 * 3.14159265 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5));
+}
+
+// 局所座標 lp（東 [km], 北 [km], 高度 [km]）の雲の密度（0〜1）。cover は大きな尺度の雲の量
+float clDensity(vec3 lp, float cover, bool detail) {
+  float h01 = (lp.z - CL_BASE) / (CL_TOP - CL_BASE);
+  if (h01 <= 0.0 || h01 >= 1.0) return 0.0;
+  // 雲底は平ら、上へ行くほど細る（積雲の形）
+  float hShape = smoothstep(0.0, 0.08, h01) * smoothstep(1.0, 0.45, h01);
+  vec3 w = lp + vec3(0.012, 0.004, 0.0) * uTime;
+  float shape = smoothstep(0.3, 0.72, p1Fbm(w * vec3(0.05, 0.05, 0.11) + uSeed * 0.1, 4));
+  float c = 0.3 + 0.5 * cover;
+  float d = clamp((shape * hShape - (1.0 - c)) / max(c, 1e-3), 0.0, 1.0);
+  if (detail && d > 0.0) {
+    // もこもこした縁：|2n − 1| を反転した「うねり」の雑音で削る
+    float e = 1.0 - abs(2.0 * p1Fbm(w * 0.28 + uSeed.yzx * 0.1, 2) - 1.0);
+    d = clamp(d - 0.45 * (1.0 - e) * (1.0 - d), 0.0, 1.0);
+  }
+  return d;
+}
+
+// 雲を重ねる。col は雲の後ろの空、戻り値は雲を重ねた色（帯域の変換は呼ぶ側）
+vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float cloudA) {
+  cloudA = 0.0;
+  float Rkm = 0.05 / uEyeH;
+  float rB = 1.0 + CL_BASE / Rkm;
+  float rT = 1.0 + CL_TOP / Rkm;
+  float b = dot(ro, rd);
+  float c0 = dot(ro, ro);
+  float DB = b * b - (c0 - rB * rB);
+  float DT = b * b - (c0 - rT * rT);
+  if (DT <= 0.0) return col;
+  float t0 = DB > 0.0 ? max(-b + sqrt(DB), 0.0) : 0.0;
+  float t1 = min(-b + sqrt(DT), CL_MAXDIST / Rkm);
+  if (t1 <= t0) return col;
+  // 雲の量（大きな尺度）は層の中ほどの点で 1 回
+  vec3 cm = normalize(ro + rd * (0.5 * (t0 + t1)));
+  float cover = cloudCover(cm);
+  int N = clamp(uAtmoSteps * 2, 12, 64);
+  float dt = (t1 - t0) / float(N);
+  // 標本の位置を画素ごとにずらし、フレームごとに黄金比で回す（TAA が平均する。一時停止中も収束する）
+  float jit = fract(p1Hash13(vec3(gl_FragCoord.xy, 3.7)) + 0.61803399 * mod(uFrame, 64.0));
+  float cth = dot(rd, uSunDir);
+  float ph[3];
+  for (int k = 0; k < 3; k++) {
+    float gk = pow(0.5, float(k));
+    ph[k] = mix(clHg(cth, -0.3 * gk), clHg(cth, 0.8 * gk), 0.7);
+  }
+  vec3 sunCol = SUN_E * AT_PI * starColor();
+  vec3 L = vec3(0.0);
+  float T = 1.0;
+  float tSum = 0.0;
+  float wSum = 0.0;
+  // 影の行進の向き（局所座標）
+  vec3 sunL = vec3(dot(uSunDir, east), dot(uSunDir, north), dot(uSunDir, normalize(ro)));
+  for (int i = 0; i < 64; i++) {
+    if (i >= N || T < 0.02) break;
+    float t = t0 + (float(i) + jit) * dt;
+    vec3 P = ro + rd * t;
+    vec3 off = rd * t * Rkm;
+    float alt = (length(P) - 1.0) * Rkm;
+    vec3 lp = vec3(dot(off, east), dot(off, north), alt);
+    float d = clDensity(lp, cover, true);
+    // 遠い雲は薄く消す（行進の上限の手前から）
+    d *= 1.0 - smoothstep(0.6, 1.0, t * Rkm / CL_MAXDIST);
+    if (d <= 0.0) continue;
+    float sig = CL_SIGMA * d;
+    // 恒星への影：0.3, 0.9, 1.8 km
+    float tauL = 0.0;
+    tauL += clDensity(lp + sunL * 0.3, cover, false) * 0.6;
+    tauL += clDensity(lp + sunL * 0.9, cover, false) * 0.6;
+    tauL += clDensity(lp + sunL * 1.8, cover, false) * 1.2;
+    tauL *= CL_SIGMA;
+    vec3 sunT = at_sunTransmittance(normalize(P) * (1.0 + alt / Rkm), uSunDir);
+    vec3 S = vec3(0.0);
+    for (int k = 0; k < 3; k++) {
+      float ak = pow(0.5, float(k));
+      S += ak * ph[k] * exp(-tauL * ak);
+    }
+    float h01 = clamp((alt - CL_BASE) / (CL_TOP - CL_BASE), 0.0, 1.0);
+    vec3 amb = at_skyIrradiance(dot(normalize(P), uSunDir)) * SUN_E * starColor() * mix(0.35, 1.0, h01);
+    vec3 Lin = sig * (sunT * sunCol * S + amb);
+    float tr = exp(-sig * dt * Rkm);
+    L += T * Lin * (1.0 - tr) / max(sig, 1e-4);
+    tSum += t * T * (1.0 - tr);
+    wSum += T * (1.0 - tr);
+    T *= tr;
+  }
+  cloudA = 1.0 - T;
+  if (wSum <= 0.0) return col;
+  // 大気遠近法：雲の重みつき平均の距離まで
+  vec3 tva;
+  vec3 insa = at_scatter(ro, rd, 0.0, tSum / wSum, uSunDir, max(uAtmoSteps / 2, 4), 2, tva);
+  return col * T + L * tva + insa * SUN_E * AT_PI * starColor() * cloudA;
+}
+`;
+
 const SURFACE_CLOUDS = /* glsl */ `
-    float bc = dot(ro, rd);
-    float cc = dot(ro, ro) - (1.0 + CLOUD_H) * (1.0 + CLOUD_H);
-    float Dc = bc * bc - cc;
-    if (Dc > 0.0 && cc < 0.0) {
-      float tc = -bc + sqrt(Dc);
-      vec3 cn = normalize(ro + rd * tc);
-      float cover = cloudCover(cn);
-      vec3 cq = rotY(cn, -(uSpin * 1.04 + 0.002 * uTime));
-      float kd = 1.3 / CLOUD_H;
-      float footC = tc * uPixelAngle * kd * 8.0 / max(dot(rd, cn), 0.03);
-      float fade = 1.0 - smoothstep(0.2, 0.8, footC);
-      vec3 cw = cq * kd + uSeed.zyx;
-      cw += 0.6 * (vec3(p1FbmRot(cw * 0.5, 3), p1FbmRot(cw * 0.5 + 7.1, 3), p1FbmRot(cw * 0.5 + 3.7, 3)) - 0.5);
-      float det = mix(0.5, p1FbmRot(cw, 5), fade);
-      float thr = 1.0 - (0.32 + 0.6 * cover);
-      float d = smoothstep(thr - 0.08, thr + 0.12, det);
-      if (d > 0.0) {
-        vec3 cloudCol = 0.77 * groundIllum(cn, cn, uSunDir) * SUN_E * starColor() * (1.0 - 0.55 * d);
-        // 薄い縁は太陽の光を前方へ散乱して光る（水滴の位相関数をヘニエイ–グリーンスタイン g = 0.6 で、等方を 1 とした比）[APPROXIMATION]
-        const float CG = 0.6;
-        float hgN = (1.0 - CG * CG) / pow(1.0 + CG * CG - 2.0 * CG * dot(rd, uSunDir), 1.5);
-        cloudCol += 0.77 * 0.35 * hgN * d * (1.0 - d) * 4.0 * at_sunTransmittance(cn * (1.0 + CLOUD_H), uSunDir) * max(dot(cn, uSunDir), 0.0) * SUN_E * starColor();
-        vec3 tvc;
-        vec3 insc = at_scatter(ro, rd, 0.0, tc, uSunDir, max(uAtmoSteps / 2, 4), 2, tvc);
-        cloudCol = cloudCol * tvc + insc * SUN_E * AT_PI * starColor();
-        cloudCol = uBand == 4 ? vec3(infrared(255.0)) : bandMix(cloudCol, vec4(0.5, 0.55, 0.0, 1.0));
-        col = mix(col, cloudCol, 0.95 * d);
-      }
+    if (uBand != 4) {
+      // 可視光はそのまま重ねる。ほかの帯域は雲の色を無彩色の強度にして雲の不透明度で重ねる（近似）
+      float ca;
+      vec3 withC = surfaceClouds(ro, rd, east, north, col, ca);
+      col = uBand == 0 ? withC : mix(col, bandMix(withC, vec4(0.5, 0.55, 0.0, 1.0)), ca);
     }`;
 
 export function rockySurfaceFragment(regime: PlanetRegime): string {
@@ -447,6 +533,8 @@ ${GLSL_SKYFIELD}
 uniform float uPixelAngle;
 uniform float uSkyGain;
 uniform float uEyeH;
+uniform float uFrame;
+${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS_GLSL : ''}
 in vec3 vDir;
 in vec3 vBody;
 

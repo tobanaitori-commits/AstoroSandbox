@@ -48,6 +48,8 @@ export interface SandboxFrame {
   /** 見やすく（画面上の最小の大きさを保つ）[ILLUSTRATIVE] */
   exaggerate: boolean;
   selectedId: number | null;
+  /** 位置の目印の輪（BH・時計・小さく見える天体）を描くか。省略時は描く。近接描画の背景（実際の空）では描かない */
+  markers?: boolean;
   /** 置く面の格子（中心・法線・目盛りの基準の長さ） */
   grid: { center: Float64Vec3; normal: Float64Vec3; step: number } | null;
   band: number;
@@ -343,7 +345,7 @@ export class SandboxScene {
       ru.uInner.value = 1 - (1.6 * pxWorld) / ringR;
       ru.uFill.value = 0;
       if (selected) (ru.uColor.value as THREE.Color).setRGB(1.4, 1.4, 1.4);
-      else if (b.cls === 'black_hole' || b.cls === 'probe' || small) {
+      else if (s.markers !== false && (b.cls === 'black_hole' || b.cls === 'probe' || small)) {
         const rc = ru.uColor.value as THREE.Color;
         if (b.teffK !== null && b.cls !== 'probe') rc.copy(chroma(b.teffK));
         else rc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!);

@@ -139,6 +139,7 @@ export class CloseView {
         atmoSteps: o.rocky?.atmoSteps ?? 12,
         eyeHeight: o.rocky?.eyeHeight ?? null,
       });
+      r.shared.uFrame.value = o.frame ?? 0;
       ({ scene, shared, sky, pixelAngle } = { scene: r.scene, shared: r.shared, sky: r.sky, pixelAngle: r.pixelAngle });
       // 大気の殻（金星で 1.01）の内側まで寄れるように
       cam.near = 0.002;

@@ -37,6 +37,8 @@ export class RockyScene {
     uBand: { value: 0 },
     uBandTheta: { value: 1 },
     uEncodeLdr: { value: 0 },
+    /** TAA のフレーム番号（地表から見上げる雲の標本のずらし） */
+    uFrame: { value: 0 },
   };
   readonly pixelAngle = { value: 0.001 };
   readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform; uSkyGain: THREE.IUniform };

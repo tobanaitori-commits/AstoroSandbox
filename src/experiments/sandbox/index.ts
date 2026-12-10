@@ -1209,6 +1209,8 @@ class SandboxExperiment implements ExperimentModule {
       pixelAngle: 2 / size,
       exaggerate: this.exaggerate,
       selectedId: null,
+      // 近接描画の背景は実際の空なので目印の輪を描かない（太陽のまわりの輪に見えた）。厳密な BH の背景では位置の目印として残す
+      markers: this.exactId !== null,
       grid: null,
       band: BAND_INDEX[this.band],
       bandTheta: BAND_THETA[this.band],

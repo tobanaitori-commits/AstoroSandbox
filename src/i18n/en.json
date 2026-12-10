@@ -1160,7 +1160,7 @@
     "sbRockyAtmosphere": "Rocky-planet atmospheres: single scattering plus multiple scattering from Hillaire's (2020) precomputed tables for Earth, Mars (dust absorbing blue) and Venus above its cloud tops; airless bodies use Lommel–Seeliger reflection with an opposition surge; lava glow from Planck ratios; light colour from the star's blackbody temperature",
     "sbRockySurface": "Rocky-planet patterns (continents, clouds, crater placement, polar caps, Venus's UV streaks), the thin/thick atmosphere boundary, per-class albedos and the infrared brightness normalization are illustrative",
     "sbRockyStandSky": "Sky seen from the surface: single + multiple scattering from the observer to the top of the atmosphere (Hillaire 2020 precomputed tables); the stellar disc has radiance E/Ω (capped for display). Stars appear at twilight through adaptation to the sky brightness",
-    "sbRockyStandGround": "Observer on the surface: 50 m high at 35° N (the cloud tops for Venus-like planets). The horizon hills, ground texture and cumulus shapes are illustrative",
+    "sbRockyStandGround": "Observer on the surface: 50 m high at 35° N (the cloud tops for Venus-like planets). The horizon hills, ground texture and cumulus shapes are illustrative (cloud lighting approximates volumetric scattering)",
     "sbSunModel": "Sun close-up: limb darkening (Neckel & Labs 1994) and interior temperature and density (standard solar model BS05), as in sun-showcase",
     "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move"
   },
