@@ -600,14 +600,19 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
                 <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.nucleusNote')}</p>
               ) : (
                 <>
-                  <div className="mt-2 text-[11px] text-slate-400">{t('sandbox.landscape.title')}</div>
-                  <div className="mt-0.5 flex flex-wrap gap-1">
-                    {LANDSCAPES.map((l) => (
-                      <ToggleButton key={l} active={(s.siteLandscape ?? 'plain') === l} onClick={() => send('landscape', l)}>
-                        {t(`sandbox.landscape.${l}`)}
-                      </ToggleButton>
-                    ))}
-                  </div>
+                  {/* 大気のない天体（月など）には風景を置かない（ADR 0034 追記） */}
+                  {s.rockyRegime !== 'airless' && (
+                    <>
+                      <div className="mt-2 text-[11px] text-slate-400">{t('sandbox.landscape.title')}</div>
+                      <div className="mt-0.5 flex flex-wrap gap-1">
+                        {LANDSCAPES.map((l) => (
+                          <ToggleButton key={l} active={(s.siteLandscape ?? 'plain') === l} onClick={() => send('landscape', l)}>
+                            {t(`sandbox.landscape.${l}`)}
+                          </ToggleButton>
+                        ))}
+                      </div>
+                    </>
+                  )}
                   <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.groundNote')}</p>
                   <MeteorPanel s={s} t={t} send={send} />
                 </>

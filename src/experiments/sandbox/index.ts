@@ -1533,8 +1533,8 @@ class SandboxExperiment implements ExperimentModule {
         cloudAmount: this.cloudAmount,
         site: standSiteBody(this.site.latDeg, this.site.lonDeg),
         radiusKm: b.derived.radius / KM,
-        // 彗星の核には風景（海・町など）を置かない（ADR 0037）
-        landscape: params.rocky?.nucleus ? 0 : landscapeIndex(this.site.landscape),
+        // 彗星の核・大気のない天体（月など）には風景（海・山並み・町）を置かない（ADR 0037、ADR 0034 追記）
+        landscape: params.rocky?.nucleus || params.rocky?.climate.regime === 'airless' ? 0 : landscapeIndex(this.site.landscape),
       },
       occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
       skyBodies: params.view === 'rocky' && this.standBody()?.id === id ? this.closeSkyBodies(id) : [],
