@@ -10,6 +10,7 @@ import solarOverview from '../../data/scenes/solar-overview.json';
 import photosphereHalpha from '../../data/scenes/photosphere-halpha.json';
 import solarInteriorWalk from '../../data/scenes/solar-interior-walk.json';
 import bhPrecession from '../../data/scenes/bh-precession.json';
+import bhGwChirp from '../../data/scenes/bh-gw-chirp.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
 import innerSolarSystem from '../../data/scenes/inner-solar-system.json';
@@ -52,6 +53,8 @@ import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem
  *       G(M+m)/(a c²) = 1/81（= (v/c)² の目安）、離心率 0.5 の軌道に置く（a ≈ 714 R☉ ≈ 3.32 au、周期 ≈ 26 時間）。
  *       初期値はニュートンのケプラー軌道の遠点（nbody-lab と同じ）。近点で GM/(rc²) ≈ 0.025 なので 1PN の範囲内。
  *       近点が 1 周あたり 6πGM/(a(1−e²)c²) ≈ 17.8° 進む（nbody-lab と同じ無次元の条件）。恒星の潮汐破壊半径（約 160 R☉）は近点（約 357 R☉）より内側。
+ *     - bh-gw-chirp（ADR 0044 §3）：nbody-lab の binary-bh-gw-chirp（質量比 0.82、全質量 10⁶ M☉、間隔 14 GM/c² の 1PN の円軌道＋Peters の動径速度、
+ *       2.5PN の放射反作用、合体の距離 5 GM/c²）。scripts/genGwChirpPreset.ts で作った。合体まで約 3,000 GM/c³（約 4 時間）。
  *     - kerr-high-spin-shadow・kerr-relativistic-jet：kerr-bh の同名のプリセット（質量 10⁸ M☉、カメラは ZAMO）を、
  *       BH 1 個とシーンの視点（距離 = kerr-bh の r_g 単位の距離 × GM/c²、方位角・仰角・視野角は同じ値）で作ったもの（ADR 0021 §6）。
  *     - kerr-extreme-time-dilation：kerr-bh の同名（χ = 0.998、1.3 r_g = 0.65 r_s の順行の円軌道の観測者、ADR 0022）。速さは kerr-bh の 1.5 r_g/c 毎秒。
@@ -90,6 +93,7 @@ export const SANDBOX_PRESET_IDS = [
   'figure-eight',
   'pythagorean',
   'bh-precession',
+  'bh-gw-chirp',
   'bh-companion',
   'neutron-star-binary',
   'kerr-high-spin-shadow',
@@ -124,7 +128,7 @@ export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly Sandbox
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
     id: 'blackHole',
-    ids: ['bh-precession', 'bh-companion', 'bh-infall', 'bh-hover-vs-fall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-high-spin-shadow', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
+    ids: ['bh-precession', 'bh-gw-chirp', 'bh-companion', 'bh-infall', 'bh-hover-vs-fall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-high-spin-shadow', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
   },
   { id: 'compact', ids: ['neutron-star-binary', 'pulsar-lensing', 'white-dwarf', 'brown-dwarf', 'gas-giant-ring'] },
   { id: 'other', ids: ['empty'] },
@@ -138,6 +142,7 @@ const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'sun-earth': sunEarth,
   'bh-companion': bhCompanion,
   'bh-precession': bhPrecession,
+  'bh-gw-chirp': bhGwChirp,
   'neutron-star-binary': nsBinary,
   'inner-solar-system': innerSolarSystem,
   'figure-eight': figureEight,

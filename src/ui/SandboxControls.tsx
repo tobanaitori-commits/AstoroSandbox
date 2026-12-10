@@ -815,6 +815,10 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         {onOff(t('sandbox.onePN'), s.onePN !== false)}
       </ToggleButton>
       {note('sandbox.onePNNote')}
+      <ToggleButton active={s.radiationReaction === true} onClick={() => send('radiationReaction', s.radiationReaction !== true)}>
+        {onOff(t('sandbox.radiationReaction'), s.radiationReaction === true)}
+      </ToggleButton>
+      {note('sandbox.radiationReactionNote')}
 
       <SubHeading>{t('sandbox.placing')}</SubHeading>
       <div className="flex flex-wrap gap-1">

@@ -1,3 +1,4 @@
+import { circularStrain, petersMergeTime } from '../../physics/bhMerger';
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
 import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
 import { DEFAULT_OVERLAY, SkyOverlay, type OverlayOptions } from '../../render/sandbox/skyOverlay';
@@ -737,6 +738,12 @@ class SandboxExperiment implements ExperimentModule {
       case 'onePN':
         if (typeof v === 'boolean') {
           this.world.setOnePN(v);
+          this.preset = null;
+        }
+        return;
+      case 'radiationReaction':
+        if (typeof v === 'boolean') {
+          this.world.setRadiationReaction(v);
           this.preset = null;
         }
         return;
@@ -2362,6 +2369,7 @@ class SandboxExperiment implements ExperimentModule {
       badges.push({ elementKey: 'badges.sbCloseSurface', badge: 'ILLUSTRATIVE' });
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
+    if (w.gravityRadiationReaction) badges.push({ elementKey: 'badges.sbRadiationReaction', badge: 'APPROXIMATION' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
     if (has('white_dwarf') || has('neutron_star')) badges.push({ elementKey: 'badges.sbDisplayTemp', badge: 'ILLUSTRATIVE' });
     if (has('planet')) badges.push({ elementKey: 'badges.sbPlanetShading', badge: 'ILLUSTRATIVE' });
@@ -2375,6 +2383,7 @@ class SandboxExperiment implements ExperimentModule {
       plane: this.plane,
       exaggerate: this.exaggerate,
       onePN: w.gravityOnePN,
+      radiationReaction: w.gravityRadiationReaction,
       selectedId: this.selectedId ?? -1,
       focusId: this.focusId ?? -1,
       bodiesCount: bodies.length,
@@ -2458,6 +2467,7 @@ class SandboxExperiment implements ExperimentModule {
         sbCameraObserver: `@sandbox.cameraObservers.${this.exactKind ?? (this.closeId !== null ? 'close' : 'distant')}`,
         ...this.exactValues(),
         ...this.observerValues(),
+        ...this.gwValues(),
       },
       badges,
       state,
@@ -2503,6 +2513,44 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 厳密に描いている BH からのカメラの距離 [r_s] と、カメラの時計の進み dτ/dt（ADR 0021） */
+  /**
+   * 重力波（ADR 0044 §3）：BH・中性子星・白色矮星の組のうち Peters の合体時間が最も短い組の、f_GW = 2 f_orb [Hz]、
+   * カメラの位置での振幅 h = 4 G² m₁ m₂ /(c⁴ r D)（円軌道の四重極）、合体までの Peters の見積もり [時間]
+   */
+  private gwValues(): Record<string, TelemetryValue> {
+    const w = this.world;
+    const compact = w.bodies.filter((b) => b.spec.class === 'black_hole' || b.spec.class === 'neutron_star' || b.spec.class === 'white_dwarf');
+    let best: { a: number; b: number; T: number } | null = null;
+    for (let i = 0; i < compact.length; i++) {
+      for (let j = i + 1; j < compact.length; j++) {
+        const a = compact[i].spec.id;
+        const b = compact[j].spec.id;
+        const r = len(w.relative(a, b));
+        const T = petersMergeTime(1, C, compact[i].derived.mass, compact[j].derived.mass, r);
+        if (Number.isFinite(T) && (!best || T < best.T)) best = { a, b, T };
+      }
+    }
+    if (!best || best.T > 1e10 * YEAR) return {};
+    const ma = w.body(best.a)!.derived.mass;
+    const mb = w.body(best.b)!.derived.mass;
+    const rel = w.relative(best.b, best.a);
+    const va = w.velocity(best.a);
+    const vb = w.velocity(best.b);
+    const u: Vec3 = [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]];
+    const r = len(rel);
+    const hAng = len([rel[1] * u[2] - rel[2] * u[1], rel[2] * u[0] - rel[0] * u[2], rel[0] * u[1] - rel[1] * u[0]]);
+    const fGw = hAng / (r * r) / Math.PI / T0_SECONDS;
+    const pa = w.position(best.a);
+    const pb = w.position(best.b);
+    const com = [0, 1, 2].map((k) => (ma * pa[k] + mb * pb[k]) / (ma + mb));
+    const D = Math.hypot(this.camPos[0] - com[0], this.camPos[1] - com[1], this.camPos[2] - com[2]);
+    return {
+      sbGwFreqHz: fGw,
+      sbGwStrain: D > 0 ? circularStrain(1, C, ma, mb, r, D) : 0,
+      sbGwMergeH: (best.T * T0_SECONDS) / 3600,
+    };
+  }
+
   private exactValues(): Record<string, TelemetryValue> {
     if (this.exactId === null || this.world.indexOf(this.exactId) < 0) return {};
     const b = this.world.body(this.exactId)!;

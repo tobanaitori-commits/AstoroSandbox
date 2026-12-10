@@ -16,6 +16,7 @@
  *   巻き戻し（snapshot / restore）は時刻と運動の状態だけで、配置は変えない（ADR 0014 §2.3）。
  */
 import { EditHistory } from '../core/editHistory';
+import { BH_MERGE_SEPARATION_GM, remnantMass, remnantSpin } from '../physics/bhMerger';
 import { contactOutcome, type InteractionOutcome } from '../physics/interactionRules';
 import { DormandPrince45Integrator, createState, type NBodyState } from '../physics/nbodyIntegrators';
 import { PostNewtonianGravity } from '../physics/postNewtonian';
@@ -93,6 +94,7 @@ interface ActiveRail {
 interface EditState {
   bodies: EditBody[];
   onePN: boolean;
+  radiationReaction: boolean;
   /**
    * この状態を当てはめるときに、保存した位置・速度へ戻す天体（ドラッグ・円軌道にするで運動を変えた天体、ADR 0017 §2.2）。
    * それ以外の今もある天体は運動を続ける
@@ -129,7 +131,12 @@ export class World {
   private railSign = 1;
   private railT0 = 0;
   private onePN: boolean;
+  /** 2.5PN の放射反作用（ADR 0044 §3） */
+  private rr: boolean;
+  private force!: PostNewtonianGravity;
   private integrator!: DormandPrince45Integrator;
+  /** 組ごとの接触の距離（i * n + j、i < j）。ふつうは半径の和、BH どうしは合体の距離 5 G(M₁+M₂)/c² */
+  private contactDist = new Float64Array(0);
   private nextId = 1;
   private readonly history = new EditHistory<EditState>({ limit: 100, coalesceMs: 800 });
   /** 接触して止まっているとき（編集・元に戻す・巻き戻しで消える） */
@@ -143,14 +150,15 @@ export class World {
   /** 時間を戻している間（規則を当てはめない） */
   private reversing = false;
 
-  constructor(options: { onePN?: boolean } = {}) {
+  constructor(options: { onePN?: boolean; radiationReaction?: boolean } = {}) {
     this.onePN = options.onePN ?? true;
+    this.rr = options.radiationReaction ?? false;
     this.makeIntegrator();
   }
 
   private makeIntegrator(): void {
-    const force = new PostNewtonianGravity({ G: 1, c: C, onePN: this.onePN, radiationReaction: false });
-    this.integrator = new DormandPrince45Integrator(force, { rtol: 1e-10, atol: 1e-12, maxSteps: 200_000 });
+    this.force = new PostNewtonianGravity({ G: 1, c: C, onePN: this.onePN, radiationReaction: this.rr });
+    this.integrator = new DormandPrince45Integrator(this.force, { rtol: 1e-10, atol: 1e-12, maxSteps: 200_000 });
   }
 
   // ── 読み取り ──────────────────────────────────────────────
@@ -170,6 +178,10 @@ export class World {
 
   get gravityOnePN(): boolean {
     return this.onePN;
+  }
+
+  get gravityRadiationReaction(): boolean {
+    return this.rr;
   }
 
   get canUndo(): boolean {
@@ -319,6 +331,7 @@ export class World {
   private capture(restoreMotion: readonly number[] = []): EditState {
     return {
       onePN: this.onePN,
+      radiationReaction: this.rr,
       restoreMotion: [...restoreMotion],
       bodies: this.specs.map((spec, i) => ({
         spec,
@@ -338,6 +351,17 @@ export class World {
     this.s.time = time;
     this.tau = Float64Array.from(list, (b) => b.tau);
     this.railRefs = list.map((b) => b.rail);
+    const n = list.length;
+    this.contactDist = new Float64Array(n * n);
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let d = this.derived[i].radius + this.derived[j].radius;
+        if (this.specs[i].class === 'black_hole' && this.specs[j].class === 'black_hole') {
+          d = Math.max(d, (BH_MERGE_SEPARATION_GM * (this.derived[i].mass + this.derived[j].mass)) / (C * C));
+        }
+        this.contactDist[i * n + j] = d;
+      }
+    }
     this.active = [];
     const railIds = new Set(list.filter((b) => b.rail).map((b) => b.spec.id));
     list.forEach((b, i) => {
@@ -361,8 +385,9 @@ export class World {
   private applyEdit(target: EditState): void {
     this.eventLog = [];
     const now = new Map(this.capture().bodies.map((b) => [b.spec.id, b]));
-    if (target.onePN !== this.onePN) {
+    if (target.onePN !== this.onePN || target.radiationReaction !== this.rr) {
       this.onePN = target.onePN;
+      this.rr = target.radiationReaction;
       this.makeIntegrator();
     }
     this.rebuild(
@@ -452,6 +477,15 @@ export class World {
     return null;
   }
 
+  /** 2.5PN の放射反作用（重力波）の入り切り。元に戻すの記録に入る */
+  setRadiationReaction(on: boolean): void {
+    if (on === this.rr) return;
+    this.history.record(this.capture());
+    this.rr = on;
+    this.makeIntegrator();
+    this.version++;
+  }
+
   setOnePN(on: boolean): void {
     if (on === this.onePN) return;
     this.history.record(this.capture());
@@ -478,9 +512,10 @@ export class World {
 
   private contactPair(): [number, number] | null {
     const s = this.s;
-    for (let i = 0; i < s.count; i++) {
-      for (let j = i + 1; j < s.count; j++) {
-        const rr = this.derived[i].radius + this.derived[j].radius;
+    const n = s.count;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const rr = this.contactDist[i * n + j];
         if (rr <= 0) continue;
         const d = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
         if (d < rr) return [i, j];
@@ -549,12 +584,14 @@ export class World {
     this.railSign = -1;
     this.railT0 = t0;
     this.reversing = true;
+    this.force.rrSign = -1;
     let r: WorldAdvance;
     try {
       r = this.advanceForward(d);
     } finally {
       this.railSign = 1;
       this.reversing = false;
+      this.force.rrSign = 1;
     }
     this.flipVelocities();
     this.integrator.reset();
@@ -703,15 +740,17 @@ export class World {
     return { cls: this.specs[i].class, mass: this.derived[i].mass, radius: this.derived[i].radius };
   }
 
-  /** 接触の規則で、いま適用できる結果か（swallow だけ。merge などは 6D-2 以降） */
+  /** 接触の規則で、いま適用できる結果か（swallow・merge。潮汐破壊などは 6D-3 以降） */
   private ruleApplies(i: number, j: number): boolean {
-    return contactOutcome(this.pairBody(i), this.pairBody(j)).outcome === 'swallow';
+    const o = contactOutcome(this.pairBody(i), this.pairBody(j)).outcome;
+    return o === 'swallow' || o === 'merge';
   }
 
   /** 吸い込み：小さい方を消し、大きい方に質量（質量を持つ種類だけ）と運動量を足す。位置は大きい方のまま [APPROXIMATION] */
   private applyContactRule(i: number, j: number): void {
     const res = contactOutcome(this.pairBody(i), this.pairBody(j));
-    const big = res.absorber === 0 ? i : j;
+    // 合体は重い方の id を残す
+    const big = res.outcome === 'merge' ? (this.derived[i].mass >= this.derived[j].mass ? i : j) : res.absorber === 0 ? i : j;
     const small = big === i ? j : i;
     const list = this.capture().bodies;
     const before = [list[big], list[small]].map((b) => ({ ...b, pos: [...b.pos] as Vec3, vel: [...b.vel] as Vec3 }));
@@ -724,8 +763,15 @@ export class World {
       vel = [0, 1, 2].map((k) => (mb * vel[k] + ms * vs[k]) / (mb + ms)) as Vec3;
     }
     const spec = list[big].spec;
-    const nextSpec = 'mass' in spec && ms > 0 ? clampSpec({ ...spec, mass: spec.mass + ms } as BodySpec) : spec;
-    list[big] = { ...list[big], spec: nextSpec, vel };
+    let nextSpec = 'mass' in spec && ms > 0 ? clampSpec({ ...spec, mass: spec.mass + ms } as BodySpec) : spec;
+    let pos = list[big].pos;
+    if (res.outcome === 'merge' && spec.class === 'black_hole') {
+      // BH の合体（ADR 0044 §3）：重心に、放射した分を引いた質量と、合体のスピン。反跳は入れない [APPROXIMATION]
+      const ps = list[small].pos;
+      pos = [0, 1, 2].map((k) => (mb * pos[k] + ms * ps[k]) / (mb + ms)) as Vec3;
+      nextSpec = clampSpec({ ...spec, mass: remnantMass(mb, ms), spin: remnantSpin(mb, ms) });
+    }
+    list[big] = { ...list[big], spec: nextSpec, vel, pos };
     const idBig = this.specs[big].id;
     const idSmall = this.specs[small].id;
     this.rebuild(list.filter((_, k) => k !== small));
@@ -775,6 +821,7 @@ export class World {
   toScene(): SceneDoc {
     const doc = emptyScene();
     doc.gravity.onePN = this.onePN;
+    if (this.rr) doc.gravity.radiationReaction = true;
     const list = this.capture().bodies;
     doc.bodies = list.map((b) => ({ spec: { ...b.spec }, position: b.pos, velocity: b.vel }));
     const rails = list.filter((b) => b.rail).map((b) => ({ id: b.spec.id, key: b.rail!.key, parent: b.rail!.parent }));
@@ -785,6 +832,7 @@ export class World {
   /** シーンを読み込む（時刻 0、元に戻すの履歴は消す） */
   load(doc: SceneDoc): void {
     this.onePN = doc.gravity.onePN;
+    this.rr = doc.gravity.radiationReaction === true;
     this.makeIntegrator();
     this.s = createState([]);
     const ep = doc.epoch ? parseEpoch(doc.epoch) : null;

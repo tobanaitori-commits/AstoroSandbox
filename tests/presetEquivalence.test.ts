@@ -506,3 +506,54 @@ describe('sun-showcase の 3 種を sandbox で（ADR 0025）', () => {
     });
   }
 });
+
+describe('nbody-lab binary-bh-gw-chirp → sandbox bh-gw-chirp（ADR 0044 §3）', () => {
+  it('合体までの時間（GM/c³）・残る質量が BinarySim と一致する', async () => {
+    const { BinarySim } = await import('../src/experiments/nbody-lab/scenario');
+    const sim = new BinarySim({ massRatio: 0.82, onePN: true });
+    let tNb = Number.NaN;
+    for (let k = 0; k < 200000 && !sim.merged; k++) {
+      const before = sim.time;
+      sim.advance(0.002);
+      if (sim.merged) tNb = before;
+    }
+    expect(sim.merged).toBe(true);
+
+    const doc = sandboxPresetScene('bh-gw-chirp');
+    expect(doc.gravity.radiationReaction).toBe(true);
+    const w = new World();
+    w.load(doc);
+    const M = doc.bodies.reduce((s, b) => s + (b.spec as { mass: number }).mass, 0);
+    const unit = M / C ** 3;
+    for (let k = 0; k < 20000 && w.events.length === 0; k++) w.advance(1 * unit);
+    expect(w.contact).toBeNull();
+    expect(w.events).toHaveLength(1);
+    const ev = w.events[0];
+    expect(ev.outcome).toBe('merge');
+    const tSb = ev.time / unit;
+    // nbody-lab は表示の刻み（約 0.2 GM/c³）単位で合体を見つける
+    expect(Math.abs(tSb - tNb)).toBeLessThan(2);
+    expect(tSb).toBeGreaterThan(1000);
+    const rem = w.bodies[0];
+    expect(w.bodies).toHaveLength(1);
+    expect(rem.derived.mass / M).toBeCloseTo(sim.remnantMass, 9);
+    // 質量比 0.82（η = 0.2476）のスピンのない合体：χ_f ≈ 0.681（等質量なら 0.687）
+    expect((rem.spec as { spin: number }).spin).toBeCloseTo(0.681, 3);
+  });
+
+  it('時間を戻すと合体の前の 2 つの BH に戻り、離れていく（放射反作用の符号を反転）', () => {
+    const doc = sandboxPresetScene('bh-gw-chirp');
+    const w = new World();
+    w.load(doc);
+    const M = doc.bodies.reduce((s, b) => s + (b.spec as { mass: number }).mass, 0);
+    const unit = M / C ** 3;
+    const r0 = Math.hypot(...w.relative(1, 2));
+    for (let k = 0; k < 20000 && w.events.length === 0; k++) w.advance(10 * unit);
+    expect(w.bodies).toHaveLength(1);
+    w.advance(-w.time);
+    expect(w.bodies).toHaveLength(2);
+    expect(w.time).toBeCloseTo(0, 6);
+    // 出発点の間隔に戻る（散逸のある運動を逆に積分したので許容差は大きめ）
+    expect(Math.hypot(...w.relative(1, 2)) / r0).toBeCloseTo(1, 3);
+  });
+});

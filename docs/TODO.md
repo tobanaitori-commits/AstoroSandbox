@@ -275,7 +275,10 @@
   - [x] 6D の事前 ADR（[`adr/0044`](./adr/0044-interaction-rules.md)：規則表・合体・潮汐破壊・彗星の分裂と突入）← 現在の作業対象
   - [x] 6D-1：規則表（`src/data/interactionRules.json`・`physics/interactionRules.ts`）・ワールドへの適用（swallow・uncomputed）、出来事の知らせ（8 秒）、時間を戻す・巻き戻しで元の天体に戻る
     - [ ] 実機：恒星・BH・惑星に落とす操作で知らせが読めるか、時間を戻して戻るか
-  - [ ] 6D-2：2.5PN と BH の合体、`binary-bh-gw-chirp`（同等性テスト）
+  - [x] 6D-2：2.5PN の放射反作用（シーンの `gravity.radiationReaction`、時間を戻すときは符号を反転）、BH の合体（5 GM/c²、残りの質量・スピン、`physics/bhMerger.ts`）、
+    プリセット `bh-gw-chirp`（`scripts/genGwChirpPreset.ts`）。同等性テスト：合体までの時間が BinarySim と 2 GM/c³ 以内・残りの質量が一致。重力波のテレメトリ（f_GW・h・合体までの時間）
+    - [ ] 重力波の波形の帯とチャープ音（nbody-lab の部品）を sandbox に
+    - [ ] 実機：合体の前後の見た目（2 つの BH の厳密描画の切り替わり）、fps
   - [ ] 6D-3：潮汐破壊、`tde-swift-j1644`（同等性テスト）
   - [ ] 6D-4：彗星の分裂と突入、comet-showcase 4 種（同等性テスト）
   - [ ] 6D-5：目標シーン（大彗星の地球接近）

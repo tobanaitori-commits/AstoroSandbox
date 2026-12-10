@@ -109,6 +109,8 @@ export function encodeSceneCode(doc: SceneDoc): string {
     ];
   });
   const short: Record<string, unknown> = { v: 6, p: doc.gravity.onePN ? 1 : 0, b };
+  // 2.5PN の放射反作用（ADR 0044 §3）
+  if (doc.gravity.radiationReaction) short.rr = 1;
   if (doc.view) {
     short.f = doc.view.focus;
     short.d = r10(doc.view.distance);
@@ -167,7 +169,7 @@ export function decodeSceneCode(code: string): SceneDoc | null {
     body.velocity = e.slice(o + 3, o + 6);
     bodies.push(body);
   }
-  const full: Record<string, unknown> = { format: 'astrosandbox-scene', version: 1, bodies, gravity: { onePN: r.p !== 0 } };
+  const full: Record<string, unknown> = { format: 'astrosandbox-scene', version: 1, bodies, gravity: { onePN: r.p !== 0, ...(r.rr === 1 ? { radiationReaction: true } : {}) } };
   if (typeof r.d === 'number') full.view = { focus: r.f ?? null, distance: r.d, yawDeg: r.y, elevationDeg: r.e, fovDeg: r.o };
   if (typeof r.t === 'number') full.time = { log10Rate: r.t };
   if (typeof r.ds === 'object' && r.ds !== null) full.display = r.ds;

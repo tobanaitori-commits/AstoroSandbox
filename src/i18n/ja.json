@@ -1166,7 +1166,8 @@
     "sbEclipseSky": "日食の空：大気の各点で太陽の見えている割合を単散乱に掛ける。多重散乱・天空照度は点ごとの割合で弱め、本影の中は下限 0.3%（周りから回り込む光の近似）。コロナの明るさは Baumbach (1937) の分布",
     "sbEclipseCorona": "日食の演出：コロナの筋・紅炎の模様、月の地球照、目の順応（見えている割合 v に対して v^−0.6 倍、最大約 8 倍）",
     "sbSunModel": "太陽の近接描画：周縁減光（Neckel & Labs 1994）・内部の温度と密度（標準太陽モデル BS05）は sun-showcase と同じ",
-    "sbSunAnyAge": "初期質量 1 M☉ の主系列の恒星は、年齢によらず今の太陽（4.6 Gyr）の模型で描く。光球に立つ観測者は動かない"
+    "sbSunAnyAge": "初期質量 1 M☉ の主系列の恒星は、年齢によらず今の太陽（4.6 Gyr）の模型で描く。光球に立つ観測者は動かない",
+    "sbRadiationReaction": "重力波の放射反作用は 2.5PN（Peters の平均と同じ散逸）。BH の合体は間隔 5 GM/c² で、残る質量（放射 4.8%×(4η)²）とスピン（Buonanno et al. 2008）は数値相対論の当てはめ、反跳は入れない"
   },
   "telemetry": {
     "spikeMode": "モード",
@@ -1442,7 +1443,10 @@
     "sbObserverProperTimeS": "観測者の固有時間 [s]",
     "sbObserverClockRate": "観測者の時計の進み dτ/dt",
     "sbObserverHorizon": "地平面",
-    "sbObserverHoverProperTimeS": "分割の左（ホバリング）の固有時間 [s]"
+    "sbObserverHoverProperTimeS": "分割の左（ホバリング）の固有時間 [s]",
+    "sbGwFreqHz": "重力波の周波数 f_GW [Hz]",
+    "sbGwStrain": "重力波の振幅 h（カメラの位置）",
+    "sbGwMergeH": "合体まで（Peters の見積もり）[時間]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1669,6 +1673,10 @@
       "bh-precession": {
         "title": "ブラックホールのまわりの近点移動（nbody-lab の水星型から）",
         "desc": "いて座 A* と同じ重さの BH のまわりを、恒星が楕円軌道で約 26 時間かけて回ります。重力が強いので、1PN の効果で近点が 1 周に約 18° ずつ進み、軌道がバラの花の形を描きます（水星では 1 周に 0.1 秒角）。"
+      },
+      "bh-gw-chirp": {
+        "title": "BH の連星の合体と重力波（nbody-lab から）",
+        "desc": "合わせて 100 万 M☉ の 2 つの BH（質量比 0.82）が、重力波でエネルギーを失いながら近づき（2.5PN）、約 4 時間で合体します。回る速さと重力波の周波数がしだいに上がり（チャープ）、合体の後は放射した分（約 4.8%）だけ軽く、スピン約 0.69 の 1 つの BH になります。"
       },
       "bh-companion": {
         "title": "ブラックホールと伴星（はくちょう座 X-1 に近い組）",
@@ -2028,7 +2036,9 @@
       "star_engulf": "（規則：恒星に落ちる惑星・小天体。質量の比 2% まで）",
       "bd_swallow_small": "（規則：褐色矮星に落ちる小天体）",
       "planet_impact_small": "（規則：惑星に落ちる小天体。質量の比 0.1% まで、衝突の跡・突入の光は 6D-4 で）"
-    }
+    },
+    "radiationReaction": "重力波の放射（2.5PN）",
+    "radiationReactionNote": "ON にすると、連星が重力波でエネルギーと角運動量を失って近づきます（Peters 1964 と同じ）。BH どうしは間隔 5 GM/c² で合体します。"
   },
   "credits": {
     "title": "データと画像の出典",

@@ -29,7 +29,8 @@ export interface SceneDoc {
   format: 'astrosandbox-scene';
   version: 1;
   bodies: SceneBody[];
-  gravity: { onePN: boolean };
+  /** radiationReaction：2.5PN の放射反作用（重力波でエネルギーを失う、ADR 0044 §3）。書いていなければ切 */
+  gravity: { onePN: boolean; radiationReaction?: boolean };
   /** 開いたときのカメラ（任意） */
   view?: SceneView;
   /** 開いたときの時間の速さ（任意。書けば手動：1 実秒あたり基準の時計が 10^log10Rate 秒、ADR 0021 §6） */
@@ -255,6 +256,7 @@ export function parseScene(raw: unknown): SceneDoc {
     }
   }
   if (isRecord(raw.gravity) && typeof raw.gravity.onePN === 'boolean') doc.gravity.onePN = raw.gravity.onePN;
+  if (isRecord(raw.gravity) && raw.gravity.radiationReaction === true) doc.gravity.radiationReaction = true;
   if (isRecord(raw.view) && finite(raw.view.distance) && raw.view.distance > 0) {
     const f = raw.view.focus;
     const view: SceneView = { focus: finite(f) && seen.has(f) ? f : null, distance: raw.view.distance };

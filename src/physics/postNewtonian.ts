@@ -38,6 +38,11 @@ export class PostNewtonianGravity implements ForceModel {
   private ny = new Float64Array(0);
   private nz = new Float64Array(0);
   private potential = new Float64Array(0);
+  /**
+   * 放射反作用の符号。時間を戻すとき（速度を反転して前へ積分する、ADR 0033）は −1：
+   * 2.5PN の加速度は速度の奇関数なので、反転した速度で求めた値の符号を変えると正しい過去の運動になる（ADR 0044 §3）
+   */
+  rrSign = 1;
 
   constructor(private readonly options: PostNewtonianOptions) {
     this.velocityDependent = options.onePN || options.radiationReaction;
@@ -117,7 +122,7 @@ export class PostNewtonianGravity implements ForceModel {
         const v2 = ux * ux + uy * uy + uz * uz;
         const rdot = (dx * ux + dy * uy + dz * uz) / r;
         const eta = (s.mass[i] * s.mass[j]) / (M * M);
-        const pre = (8 * G * G * M * M * eta) / (5 * c ** 5 * r2 * r);
+        const pre = (this.rrSign * 8 * G * G * M * M * eta) / (5 * c ** 5 * r2 * r);
         const alongN = (pre * (3 * v2 + (17 * G * M) / (3 * r)) * rdot) / r;
         const alongV = -pre * (v2 + (3 * G * M) / r);
         const rx = alongN * dx + alongV * ux;

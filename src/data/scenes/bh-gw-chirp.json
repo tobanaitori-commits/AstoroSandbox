@@ -1,0 +1,59 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "class": "black_hole",
+      "mass": 549450.5494505495,
+      "spin": 0,
+      "disk": 0,
+      "diskTiltDeg": 0,
+      "jet": 0,
+      "id": 1,
+      "name": "",
+      "position": [
+        -13.388093136578869,
+        0,
+        0
+      ],
+      "velocity": [
+        0.35712091939086604,
+        0,
+        74.08313839754176
+      ]
+    },
+    {
+      "class": "black_hole",
+      "mass": 450549.45054945047,
+      "spin": 0,
+      "disk": 0,
+      "diskTiltDeg": 0,
+      "jet": 0,
+      "id": 2,
+      "name": "",
+      "position": [
+        16.32694284948643,
+        0,
+        0
+      ],
+      "velocity": [
+        -0.4355133163303246,
+        0,
+        -90.3452907287095
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true,
+    "radiationReaction": true
+  },
+  "view": {
+    "focus": null,
+    "distance": 116.73764137382796,
+    "yawDeg": 0,
+    "elevationDeg": 34
+  },
+  "time": {
+    "log10Rate": 2.7359766765810147
+  }
+}

@@ -1166,7 +1166,8 @@
     "sbEclipseSky": "Eclipse sky: single scattering at each point in the atmosphere is scaled by the visible fraction of the Sun. Multiple scattering and sky irradiance use the local fraction with a 0.3% floor inside the umbra (approximating light from outside). Corona brightness follows Baumbach (1937)",
     "sbEclipseCorona": "Eclipse illustration: corona streamers and prominence patterns, earthshine on the Moon, and eye adaptation (v^−0.6 for visible fraction v, up to about 8×)",
     "sbSunModel": "Sun close-up: limb darkening (Neckel & Labs 1994) and interior temperature and density (standard solar model BS05), as in sun-showcase",
-    "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move"
+    "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move",
+    "sbRadiationReaction": "Radiation reaction is 2.5PN (same dissipation as Peters). Black holes merge at 5 GM/c²; remnant mass (4.8%×(4η)² radiated) and spin (Buonanno et al. 2008) are fits to numerical relativity, no recoil kick"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1442,7 +1443,10 @@
     "sbObserverProperTimeS": "Observer proper time [s]",
     "sbObserverClockRate": "Observer clock rate dτ/dt",
     "sbObserverHorizon": "Horizon",
-    "sbObserverHoverProperTimeS": "Proper time of the hovering observer (left half) [s]"
+    "sbObserverHoverProperTimeS": "Proper time of the hovering observer (left half) [s]",
+    "sbGwFreqHz": "GW frequency f_GW [Hz]",
+    "sbGwStrain": "GW strain h (at the camera)",
+    "sbGwMergeH": "Time to merger (Peters estimate) [h]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1669,6 +1673,10 @@
       "bh-precession": {
         "title": "Periapsis precession around a black hole (from nbody-lab's Mercury-like orbit)",
         "desc": "A star circles a black hole as heavy as Sgr A* on an elliptical orbit every ~26 hours. Gravity is so strong that the 1PN effect advances the periapsis by about 18° per orbit, tracing a rosette (for Mercury it is 0.1 arcsec per orbit)."
+      },
+      "bh-gw-chirp": {
+        "title": "Binary black hole merger and gravitational waves (from nbody-lab)",
+        "desc": "Two black holes totalling one million solar masses (mass ratio 0.82) lose energy to gravitational waves (2.5PN) and spiral together, merging in about 4 hours. The orbit and the wave frequency speed up (a chirp); afterwards a single black hole remains, lighter by the radiated ~4.8% and spinning at about 0.69."
       },
       "bh-companion": {
         "title": "Black hole and companion (like Cygnus X-1)",
@@ -2028,7 +2036,9 @@
       "star_engulf": "(rule: planet or small body falling into a star, mass ratio up to 2%)",
       "bd_swallow_small": "(rule: small body falling onto a brown dwarf)",
       "planet_impact_small": "(rule: small body hitting a planet, mass ratio up to 0.1%; craters and entry flashes come in 6D-4)"
-    }
+    },
+    "radiationReaction": "Gravitational-wave emission (2.5PN)",
+    "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c²."
   },
   "credits": {
     "title": "Data and image sources",
