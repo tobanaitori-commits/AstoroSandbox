@@ -6,7 +6,33 @@ export interface StandSite {
   latDeg: number;
   lonDeg: number;
   altitudeM: number;
+  /** 地上の風景（ADR 0034）。書かなければ平原 */
+  landscape?: Landscape;
 }
+
+/**
+ * 地上の風景（ADR 0034）：平原（なだらかな丘）・海（水平線と海面の反射）・山頂（眼下の山並み）・町（建物の並びと光害）。
+ * 番号はシェーダーの uLandscape
+ */
+export const LANDSCAPES = ['plain', 'sea', 'mountain', 'town'] as const;
+export type Landscape = (typeof LANDSCAPES)[number];
+
+export function landscapeIndex(l: Landscape | undefined): number {
+  return l ? LANDSCAPES.indexOf(l) : 0;
+}
+
+/** 山頂を選んだときの高度の下限 [m]（眼下に山並みが見える高さ。富士山 3,776 m・森林限界の上） */
+export const MOUNTAIN_MIN_ALT_M = 3000;
+
+/** 風景を替える。山頂はそれより低い高度を MOUNTAIN_MIN_ALT_M に上げる。平原は書かない */
+export function withLandscape(s: StandSite, l: Landscape): StandSite {
+  const { landscape: _old, ...rest } = s;
+  if (l === 'plain') return rest;
+  const altitudeM = l === 'mountain' ? Math.max(s.altitudeM, MOUNTAIN_MIN_ALT_M) : s.altitudeM;
+  return { ...rest, altitudeM, landscape: l };
+}
+
+const isLandscape = (x: unknown): x is Landscape => typeof x === 'string' && (LANDSCAPES as readonly string[]).includes(x);
 
 /**
  * 高度の範囲：10 m（float32 の位置の分解能は地球の半径 × 1.2e−7 ≈ 0.8 m なので、その十分上）〜 30 km（成層圏の気球。
@@ -35,6 +61,7 @@ export function clampStandSite(s: StandSite): StandSite {
     latDeg: Math.max(la0, Math.min(la1, s.latDeg)),
     lonDeg: lon,
     altitudeM: Math.max(h0, Math.min(h1, s.altitudeM)),
+    ...(s.landscape && s.landscape !== 'plain' ? { landscape: s.landscape } : {}),
   };
 }
 
@@ -45,5 +72,6 @@ export function parseStandSite(raw: unknown): StandSite | undefined {
     latDeg: finite(r.latDeg) ? r.latDeg : DEFAULT_STAND_SITE.latDeg,
     lonDeg: finite(r.lonDeg) ? r.lonDeg : DEFAULT_STAND_SITE.lonDeg,
     altitudeM: finite(r.altitudeM) ? r.altitudeM : DEFAULT_STAND_SITE.altitudeM,
+    ...(isLandscape(r.landscape) ? { landscape: r.landscape } : {}),
   });
 }

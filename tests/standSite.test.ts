@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STAND_SITE, STAND_SITE_RANGES, clampStandSite, parseStandSite } from '../src/world/standSite';
+import { DEFAULT_STAND_SITE, LANDSCAPES, MOUNTAIN_MIN_ALT_M, STAND_SITE_RANGES, clampStandSite, landscapeIndex, parseStandSite, withLandscape } from '../src/world/standSite';
 import { rockyEyeHeight, rockyStandPose, ROCKY_EYE_M, ROCKY_STAND_LAT_DEG } from '../src/render/sandbox/closeRouting';
 import { standSiteBody } from '../src/render/rocky/cloudAmount';
 import { parseScene } from '../src/world/scene';
@@ -74,5 +74,39 @@ describe('シーンに地点を書く', () => {
   it('書かなければ undefined（既定の地点）', () => {
     const { site: _s, ...rest } = raw;
     expect(parseScene(rest)!.site).toBeUndefined();
+  });
+});
+
+describe('地上の風景（平原・海・山頂・町）', () => {
+  it('風景の一覧と、シェーダーへ渡す番号', () => {
+    expect(LANDSCAPES).toEqual(['plain', 'sea', 'mountain', 'town']);
+    expect(landscapeIndex(undefined)).toBe(0);
+    expect(landscapeIndex('town')).toBe(3);
+  });
+  it('読み込み：知らない風景は書かない（平原）、知っている風景は残す', () => {
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'sea' })!.landscape).toBe('sea');
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'lava' })!.landscape).toBeUndefined();
+    expect(clampStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'town' }).landscape).toBe('town');
+  });
+  it('山頂を選ぶと、それより低い高度は 3,000 m に上げる（高い所はそのまま）。ほかの風景は高度を変えない', () => {
+    const s = { latDeg: 35, lonDeg: 0, altitudeM: 50 };
+    expect(withLandscape(s, 'mountain')).toEqual({ ...s, altitudeM: MOUNTAIN_MIN_ALT_M, landscape: 'mountain' });
+    expect(withLandscape({ ...s, altitudeM: 5000 }, 'mountain').altitudeM).toBe(5000);
+    expect(withLandscape(s, 'sea')).toEqual({ ...s, landscape: 'sea' });
+    expect(withLandscape({ ...s, landscape: 'sea' }, 'plain').landscape).toBeUndefined();
+  });
+  it('JSON と共有コードで残る（平原は書かない）', () => {
+    const raw = {
+      format: 'astrosandbox-scene',
+      version: 1,
+      gravity: { onePN: false },
+      bodies: [{ id: 1, class: 'star', initialMass: 1, ageYr: 4.6e9, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      site: { latDeg: 10, lonDeg: 20, altitudeM: 3000, landscape: 'mountain' },
+    };
+    const doc = parseScene(raw)!;
+    expect(doc.site!.landscape).toBe('mountain');
+    expect(decodeSceneCode(encodeSceneCode(doc))!.site).toEqual(doc.site);
+    const plain = parseScene({ ...raw, site: { latDeg: 10, lonDeg: 20, altitudeM: 50 } })!;
+    expect(decodeSceneCode(encodeSceneCode(plain))!.site).toEqual({ latDeg: 10, lonDeg: 20, altitudeM: 50 });
   });
 });

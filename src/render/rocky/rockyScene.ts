@@ -36,6 +36,8 @@ export interface RockyBody {
   site?: readonly [number, number, number];
   /** 惑星の半径 [km]（地表に立つときの雲・大気光の高さの尺度） */
   radiusKm?: number;
+  /** 地上の風景（ADR 0034）：0 平原・1 海・2 山頂・3 町 */
+  landscape?: number;
   /** 地球の実際の地表の画像を貼るか（closeRouting.isEarthLike） */
   earth?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
@@ -72,6 +74,7 @@ export class RockyScene {
     uCloudAmount: { value: 0.5 },
     uStandSite: { value: new THREE.Vector3(...standSiteBody(CLOUD_SITE_LAT_DEG)) },
     uRadiusKm: { value: 6371 },
+    uLandscape: { value: 0 },
     uOcc: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uOccN: { value: 0 },
     uEarth: { value: 0 },
@@ -183,6 +186,7 @@ export class RockyScene {
     const site = b.site ?? standSiteBody(CLOUD_SITE_LAT_DEG);
     this.body.uStandSite.value.set(site[0], site[1], site[2]);
     this.body.uRadiusKm.value = b.radiusKm ?? 6371;
+    this.body.uLandscape.value = b.landscape ?? 0;
     this.body.uEarth.value = b.earth ? 1 : 0;
     if (b.earth) void loadEarthImages();
     this.body.uTss.value = b.substellarK;

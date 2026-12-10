@@ -9,7 +9,7 @@
     "controlsHintSurface": "Drag: look around / Wheel: field of view / H: toggle HUD",
     "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover.",
     "controlsHintClocks": "Drag: look around / Wheel: field of view / Right-click: place & actions / Click: select / Space: pause / Ctrl+Z: undo / H: HUD",
-    "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom towards the cursor / Ctrl+Wheel: field of view (magnifies the background) / Shift+Drag: pan / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
+    "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom towards the cursor / Ctrl+Wheel: field of view (magnifies the background) / Shift+Drag: pan / Right-click: place & actions / Click: select / Double-click: zoom to a body, then double-click its surface to land there / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
   },
   "hud": {
     "autoExposure": {
@@ -1633,7 +1633,7 @@
     "cameraClock": "Camera: distant observer at rest in the inertial frame (coordinate time t)",
     "bodies": "Bodies",
     "emptyHint": "Nothing here yet. Right-click empty space and choose “Place here”, or use “Add ▾” above.",
-    "addHint": "Right-click: place & actions / Click: select / Drag the selected body (◆): move it (Shift: one axis, Ctrl: snap to grid) / F: follow / Delete: remove",
+    "addHint": "Right-click: place & actions / Click: select / Double-click: zoom, then double-click the surface to land / Drag the selected body (◆): move it (Shift: one axis, Ctrl: snap to grid) / F: follow / Delete: remove",
     "following": "following",
     "gravity": "Gravity",
     "onePN": "1PN (first general-relativistic correction)",
@@ -1875,6 +1875,13 @@
     "dragBlocked": "A body cannot be moved inside another body.",
     "dragging": "Moving (time is paused until you release)",
     "view": "Sandbox",
+    "landscape": {
+      "title": "Landscape",
+      "plain": "Plain",
+      "sea": "Sea",
+      "mountain": "Mountaintop",
+      "town": "Town"
+    },
     "viewpoint": {
       "title": "Viewpoint",
       "space": "View from space",
@@ -1885,7 +1892,7 @@
       "alt": "Altitude (above ground)",
       "meters": "{v} m",
       "noStandable": "No body to stand on (rocky planets/moons or Sun-like stars). Right-click to place one.",
-      "groundNote": "Day and night follow the body's rotation. Drag to look around (azimuth 0 = north), wheel for field of view. Altitude from 10 m (ground) to 30 km (stratospheric balloon); use “View from space” for higher. Longitude 0 is the reference meridian set by the body's spin phase parameter. The sky comes from precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative."
+      "groundNote": "Day and night follow the body's rotation. Drag to look around (azimuth 0 = north), wheel for field of view. Altitude from 10 m (ground) to 30 km (stratospheric balloon); use “View from space” for higher. Longitude 0 is the reference meridian set by the body's spin phase parameter. The sky comes from precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative. Landscapes: the sea reflects the sky (Fresnel) with sun glitter (Cox & Munk wave slopes); the mountaintop shows ranges below (paler and bluer with distance) and a snow line (choosing it raises the altitude to at least 3,000 m); the town has buildings, lit windows at night and light pollution (about 19.5 mag/arcsec² at the zenith, which hides the faint Milky Way and stars). The shapes of buildings and mountains are illustrative."
     },
     "cameraObservers": {
       "distant": "Observer ignoring gravity (raster view)",

@@ -1,7 +1,7 @@
 /**
  * シーンのパーマリンク用の符号（ADR 0017 §2.5）。three.js 非依存。
  *
- * 短い形の JSON：{"v":3,"p":onePN(0|1),"f":focus,"d":distance,"y":yawDeg,"e":elevationDeg,"o":fovDeg,"t":log10Rate,"ob":[mode,body,radiusRs,yawDeg,elevationDeg,split(0|1),phaseDeg,surface(0|1)],"ds":{band,toneMapping,grid},"ck":[[kind,body,radiusRs,yawDeg,elevationDeg],…],"so":standOn,"b":[[id,"略号",name,…パラメータ,x,y,z,vx,vy,vz],…]}
+ * 短い形の JSON：{"v":3,"p":onePN(0|1),"f":focus,"d":distance,"y":yawDeg,"e":elevationDeg,"o":fovDeg,"t":log10Rate,"ob":[mode,body,radiusRs,yawDeg,elevationDeg,split(0|1),phaseDeg,surface(0|1)],"ds":{band,toneMapping,grid},"ck":[[kind,body,radiusRs,yawDeg,elevationDeg],…],"so":standOn,"si":[lat,lon,alt,landscape?],"b":[[id,"略号",name,…パラメータ,x,y,z,vx,vy,vz],…]}
  * v2（6C、ADR 0021 §5）で BH に disk・diskTiltDeg・jet、中性子星に spinHz・magneticTiltDeg を足した。
  * v3（6C、ADR 0024 §2.1）で白色矮星に radiusKm・teffK、褐色矮星（bd）、惑星に flattening・rotationHours・ring を足した。
  * v4（ADR 0027 V4）で惑星に obliquityDeg（自転軸の傾き）を足した。
@@ -115,7 +115,11 @@ export function encodeSceneCode(doc: SceneDoc): string {
   if (doc.clocks) short.ck = doc.clocks.map((c) => [c.kind, c.body, r10(c.radiusRs), r10(c.yawDeg), r10(c.elevationDeg)]);
   if (doc.standOn !== undefined) short.so = doc.standOn;
   // 立つ地点（ADR 0033）：[緯度, 経度, 高度 m]
-  if (doc.site) short.si = [r10(doc.site.latDeg), r10(doc.site.lonDeg), r10(doc.site.altitudeM)];
+  if (doc.site) {
+    const si: (number | string)[] = [r10(doc.site.latDeg), r10(doc.site.lonDeg), r10(doc.site.altitudeM)];
+    if (doc.site.landscape) si.push(doc.site.landscape);
+    short.si = si;
+  }
   if (doc.observer) {
     const o = doc.observer;
     short.ob = [o.mode, o.body, r10(o.radiusRs), r10(o.yawDeg), r10(o.elevationDeg), o.split ? 1 : 0, r10(o.phaseDeg ?? 0), o.surface ? 1 : 0];
@@ -157,8 +161,8 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   if (typeof r.ds === 'object' && r.ds !== null) full.display = r.ds;
   if (typeof r.so === 'number') full.standOn = r.so;
   if (Array.isArray(r.si)) {
-    const [latDeg, lonDeg, altitudeM] = r.si as unknown[];
-    full.site = { latDeg, lonDeg, altitudeM };
+    const [latDeg, lonDeg, altitudeM, landscape] = r.si as unknown[];
+    full.site = { latDeg, lonDeg, altitudeM, landscape };
   }
   if (Array.isArray(r.ck)) {
     full.clocks = r.ck.map((c: unknown) => {

@@ -490,9 +490,16 @@ void main() {
 export const rockySurfaceVertex = /* glsl */ `
 out vec3 vDir;
 out vec3 vBody;
+// 惑星の座標系 → 天球の向き（海に映る空をキューブマップから引く、ADR 0034）
+flat out vec3 vM0;
+flat out vec3 vM1;
+flat out vec3 vM2;
 void main() {
   vDir = position;
   vBody = mat3(modelMatrix) * position;
+  vM0 = modelMatrix[0].xyz;
+  vM1 = modelMatrix[1].xyz;
+  vM2 = modelMatrix[2].xyz;
   gl_Position = projectionMatrix * viewMatrix * vec4(vBody + cameraPosition, 1.0);
 }
 `;
@@ -650,9 +657,14 @@ uniform float uEyeH;
 // 惑星の半径 [km]（雲の層・大気光の高さの尺度。ADR 0033 で高度を選べるようになるまでは 0.05 / uEyeH だった）
 uniform float uRadiusKm;
 uniform float uFrame;
+// 地上の風景（ADR 0034）：0 平原・1 海・2 山頂・3 町
+uniform float uLandscape;
 ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS_GLSL : ''}
 in vec3 vDir;
 in vec3 vBody;
+flat in vec3 vM0;
+flat in vec3 vM1;
+flat in vec3 vM2;
 
 // 恒星の円盤の放射輝度の上限（表示の単位。TAA・ブルームが飽和しすぎないように）
 const float SUN_DISC_MAX = 400.0;
@@ -672,6 +684,8 @@ const float AIRGLOW_H_KM = 90.0;
 // 夜の地面の反射率（星明かりと夜光の照度 × 平均の反射率、無彩色）[ILLUSTRATIVE]
 const float NIGHT_GROUND_ALBEDO = 0.15;
 float nightGainAt(vec3 up) {
+  // 町（ADR 0034）では街の明かりで目が暗順応しきらない
+  if (uLandscape > 2.5) return 1.0;
   float sunEl = dot(up, uSunDir);
   return mix(1.0, NIGHT_GAIN, 1.0 - smoothstep(-0.309, -0.105, sunEl));
 }
@@ -698,6 +712,110 @@ vec2 sf_unitSphere(vec3 ro, vec3 rd) {
 
 ${GLSL_SURFACE_ECLIPSE}
 
+// ── 地上の風景（ADR 0034）──────────────────────────────
+float ls_hash(float x) { return fract(sin(x * 127.1 + 311.7) * 43758.5453); }
+float ls_hash2(vec2 x) { return fract(sin(dot(x, vec2(127.1, 311.7))) * 43758.5453); }
+float ls_lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// 光害（町）：天頂 約 19.5 mag/″²（郊外、Bortle 6。自然の夜空 22 mag/″² の約 10 倍、Falchi et al. 2016 の郊外の値）、
+// 地平線に近いほど明るい（街の光の散乱、約 3 倍）。色はナトリウム灯と白色 LED の混ざった橙 [APPROXIMATION]
+const float LP_ZENITH = AIRGLOW_ZENITH * 10.0;
+const vec3 LP_COLOR = vec3(1.0, 0.78, 0.55);
+// 窓の明かり（表示の単位）[ILLUSTRATIVE]
+const float WINDOW_L = 0.3;
+// 1 階の高さ [km]
+const float FLOOR_KM = 0.0032;
+
+// 町の建物（[ILLUSTRATIVE]）：方位 az [rad] の建物。row 0 = 近くの列（120〜370 m、高さ 8〜100 m）、1 = 遠くの列（0.8〜2.3 km）。
+// 戻り値：x = 上端の仰角（建物がなければ −10）、y = 距離 [km]、z = 建物の番号、w = 建物の中の横の位置 0〜1
+vec4 townBuilding(float az, float hKm, int row) {
+  float w = row == 0 ? 0.06 : 0.02;
+  float u = az / w + (row == 0 ? 0.0 : 0.37);
+  float i = floor(u);
+  float f = fract(u);
+  float id = i + float(row) * 1000.0;
+  float h = ls_hash(id);
+  float edge = 0.06 + 0.1 * ls_hash(id + 7.0);
+  bool present = h > (row == 0 ? 0.25 : 0.1) && f > edge && f < 1.0 - edge;
+  float dist = row == 0 ? 0.12 + 0.25 * ls_hash(id + 3.0) : 0.8 + 1.5 * ls_hash(id + 3.0);
+  float H = row == 0 ? 0.008 + 0.09 * pow(ls_hash(id + 5.0), 2.5) : 0.01 + 0.06 * pow(ls_hash(id + 5.0), 2.0);
+  return vec4(present ? (H - hKm) / dist : -10.0, dist, id, (f - edge) / (1.0 - 2.0 * edge));
+}
+
+// 山頂から見る山並み（[ILLUSTRATIVE]）：距離 MT_D[i] [km] の 4 列の稜線の仰角。峰の高さは max(h, 3 km) × (0.45 + 0.55 × 尾根のノイズ²)、
+// 地球の丸みで d²/(2R) 下がる。近い列ほど大きな山（方位の模様が粗い）
+const float MT_D[4] = float[4](8.0, 22.0, 55.0, 130.0);
+const float MT_K[4] = float[4](0.6, 1.1, 1.9, 3.2);
+float mountainRidge(vec2 hz, int i, float hKm, out float peakKm) {
+  float n = p1FbmRot(vec3(hz * MT_K[i], 11.0 + 7.0 * float(i)) + uSeed, 3);
+  // 尾根のノイズ（1 − |2n − 1|）を少し丸めて、斜面 20〜30° の目安に
+  float rn = smoothstep(0.0, 1.0, 1.0 - abs(2.0 * n - 1.0));
+  peakKm = max(hKm, 3.0) * (0.6 + 0.4 * rn) * (1.0 - 0.06 * float(i));
+  return (peakKm - hKm) / MT_D[i] - MT_D[i] / (2.0 * uRadiusKm);
+}
+
+// 建物の壁（アルベド 0.22、壁の向き nb で太陽を受ける）
+vec3 ls_facade(vec3 n, vec3 nb, vec3 wp, vec3 V) {
+  ${atmo ? `return aerial(0.22 * groundIllum(n, nb, uSunDir) * SUN_E * starColor(), wp, V);`
+         : `return 0.22 * max(dot(nb, uSunDir), 0.0) * clamp(dot(n, uSunDir) * 50.0 + 0.5, 0.0, 1.0) * SUN_E * starColor();`}
+}
+${atmo ? `
+// 海面：フレネル反射（水 n = 1.33、Schlick）で空を映し、太陽のきらめきは Cox & Munk (1954) の波の傾きの分布（風速 5 m/s）、
+// 水の中から戻る光（深い海のアルベド約 0.02、青緑）。近くの波は波長 4〜40 m の 4 つの深水波（ω = √(g k)）で、画素より細かい波は消す
+// （その傾きはきらめきの分布が受け持つ）。近くの波は風上の向きのまわりに散らした 7 つの波（波長 2〜35 m）。空・天の川・彗星の映り込みはキューブマップから [APPROXIMATION]
+const float SEA_SIGMA2 = 0.003 + 0.00512 * 5.0;
+vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north) {
+  float Rm = uRadiusKm * 1000.0;
+  vec3 dw = rd * t;
+  vec2 p = vec2(dot(dw, east), dot(dw, north)) * Rm;
+  float foot = t * Rm * uPixelAngle / max(-dot(rd, n), 0.02);
+  vec2 grad = vec2(0.0);
+  // 風上の向きのまわり ±70° に散らした 7 つの波（波長 2〜35 m、位相も散らす）
+  for (int i = 0; i < 7; i++) {
+    float fi = float(i);
+    float lambda = 35.0 * pow(0.62, fi);
+    float k = 6.2831853 / lambda;
+    float ang = 0.6 + 1.22 * (ls_hash(fi * 3.1) - 0.5) * 2.0;
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float fade = 1.0 - smoothstep(0.25, 1.0, foot * 3.0 / lambda);
+    grad += dir * (0.035 * cos(dot(dir, p) * k - sqrt(9.81 * k) * uTime + 6.2831853 * ls_hash(fi + 0.5))) * fade;
+  }
+  // 画素より細かい波の傾き：Cox & Munk のガウス分布から画素ごと・フレームごとに引く（TAA が平均して、空と彗星の映り込みが
+  // 波で縦に伸びた光の柱になる）
+  float fr = mod(uFrame, 64.0);
+  float h1 = fract(sin(dot(gl_FragCoord.xy + 17.0 * fr, vec2(12.9898, 78.233))) * 43758.5453);
+  float h2 = fract(sin(dot(gl_FragCoord.xy + 31.0 * fr, vec2(39.3468, 11.135))) * 24634.6345);
+  grad += sqrt(-2.0 * log(max(h1, 1e-6))) * vec2(cos(6.2831853 * h2), sin(6.2831853 * h2)) * sqrt(0.5 * SEA_SIGMA2);
+  vec3 nw = normalize(n - east * grad.x - north * grad.y);
+  vec3 V = -rd;
+  // 斜めに見る遠くの海はこちらを向いた波の面を見るので、反射率は 1 まで上がらない
+  float mu = max(dot(nw, V), 0.12);
+  float F = 0.02 + 0.98 * pow(1.0 - mu, 5.0);
+  vec3 R = reflect(rd, nw);
+  R = normalize(R + n * max(0.0, 0.03 - dot(R, n)));
+  vec3 wpl = n * 1.000002;
+  vec2 top = at_sphere(wpl, R, AT_TOP);
+  vec3 tvR;
+  vec3 sky = at_scatter(wpl, R, 0.0, max(top.y, 0.0), uSunDir, uAtmoSteps, 1, tvR) * SUN_E * AT_PI * starColor();
+  sky += AIRGLOW_ZENITH * uSkyGain * 1.5 * AIRGLOW_COLOR;
+  // 星空・天の川・彗星（キューブマップに焼いたもの。星表の明るい星の点は入らない）を反射の向きで
+  vec4 cb0 = texture(uSkyCube, vec3(dot(vM0, R), dot(vM1, R), dot(vM2, R)));
+  if (uSkyCubeLdr > 0.5) cb0.rgb = cb0.rgb / max(1.0 - cb0.rgb, vec3(1e-3));
+  sky += cb0.rgb * uSkyGain * tvR;
+  vec3 col = F * sky;
+  // 太陽のきらめき：L = E F p(tan β) / (4 μv cos⁴β)、E = π SUN_E（太陽に垂直な照度）
+  vec3 H = normalize(uSunDir + V);
+  float cb = max(dot(H, n), 1e-3);
+  float tan2 = (1.0 - cb * cb) / (cb * cb);
+  float pr = exp(-tan2 / SEA_SIGMA2) / (3.14159265 * SEA_SIGMA2);
+  float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+  vec3 sunAt = at_sunTransmittance(wpl, uSunDir);
+  col += min(AT_PI * SUN_E * Fs * pr / (4.0 * max(dot(n, V), 0.02) * cb * cb * cb * cb), SUN_DISC_MAX) * sunAt * starColor()
+      * smoothstep(-0.01, 0.01, dot(n, uSunDir));
+  col += (1.0 - F) * vec3(0.004, 0.014, 0.02) * groundIllum(n, n, uSunDir) * SUN_E * starColor();
+  return aerial(col, wp, V);
+}` : ''}
+
 void main() {
   vec3 rd = normalize(vBody);
   // この画素の天球上の角幅 [rad]（画面の微分。分岐の外で求める）。直線投影では画面の端ほど 1 画素の角が小さい
@@ -720,6 +838,53 @@ void main() {
       + 0.2 * p1FbmRot(vec3(hz * 9.0, 3.0) + uSeed, 3));
   vec2 g = sf_unitSphere(ro, rd);
   bool onSphere = g.x < g.y && g.y > 0.0;
+  // 地上の風景（ADR 0034）。feat：0 球の地面（海）・1 地平線の丘・2 建物・3 山並み・4 足元の山頂
+  int land = int(uLandscape + 0.5);
+  float hKm = uEyeH * uRadiusKm;
+  float nightF = 1.0 - smoothstep(-0.105, 0.05, dot(up, uSunDir));
+  int feat = 0;
+  float tF = 1e9;
+  float shadeF = 1.0;
+  vec4 bld = vec4(0.0);
+  bool nearRow = false;
+  if (land == 1) ridge = 0.0;
+  if (land == 3) {
+    float az = atan(hz.x, hz.y);
+    vec4 b0 = townBuilding(az, hKm, 0);
+    vec4 b1 = townBuilding(az, hKm, 1);
+    if (el < b0.x && el > -hKm / b0.y) {
+      feat = 2; bld = b0; nearRow = true;
+    } else if (el < b1.x && el > -hKm / b1.y) {
+      feat = 2; bld = b1;
+    }
+    if (feat == 2) tF = bld.y / uRadiusKm;
+    ridge *= 0.3;
+  }
+  float mtZ = 0.0;
+  if (land == 2) {
+    // 足元の山頂（真下に近い向き）
+    float edge = -0.38 + 0.12 * p1FbmRot(vec3(hz * 3.0, 5.0) + uSeed, 3);
+    if (el < edge) {
+      feat = 4;
+      tF = 0.05 / uRadiusKm / max(-sin(el), 0.05);
+    } else {
+      for (int i = 0; i < 4; i++) {
+        float pk;
+        float e = mountainRidge(hz, i, hKm, pk);
+        if (el < e) {
+          feat = 3;
+          tF = MT_D[i] / uRadiusKm;
+          // 岩肌のむら（方位と高さの模様）
+          shadeF = 0.55 + 0.6 * p1FbmRot(vec3(hz * 40.0 / float(i + 1), el * 160.0 / float(i + 1)) + uSeed.zxy, 4);
+          // その点の海抜 [km]
+          mtZ = hKm + el * MT_D[i] + MT_D[i] * MT_D[i] / (2.0 * uRadiusKm);
+          break;
+        }
+      }
+    }
+  }
+  if (feat == 0 && !onSphere && el < ridge - dip) feat = 1;
+  if (onSphere && feat >= 2 && max(g.x, 0.0) < tF) feat = 0;
   vec3 col;
   float T = 0.0;
   // 日食のときの目の順応（ADR 0029）：観測者から見えている円盤の割合 v で全体を明るく見せる。g = max(v, 0.03)^-0.6（最大約 8 倍）[ILLUSTRATIVE]。
@@ -727,11 +892,11 @@ void main() {
   float eyeGain = uOccN > 0 ? pow(max(at_eclipse(ro, uSunDir, uSunRadius), 0.03), -0.6) : 1.0;
   gEyeGain = eyeGain;
   gSurfaceView = 1.0;
-  if (onSphere || el < ridge - dip) {
-    // 地面：球との交点、または地平線の丘（地平線までの距離の点で塗る）
-    float t = onSphere ? max(g.x, 0.0) : sqrt(max(r * r - 1.0, 0.0));
+  if (onSphere || feat != 0) {
+    // 地面：球との交点、地平線の丘（地平線までの距離の点で塗る）、風景の建物・山並み（その距離の点）
+    float t = feat == 1 ? sqrt(max(r * r - 1.0, 0.0)) : feat >= 2 ? tF : max(g.x, 0.0);
     vec3 n = normalize(ro + rd * t);
-    vec3 wp = onSphere ? ro + rd * t : n;
+    vec3 wp = feat == 1 ? n : ro + rd * t;
     vec4 gains;
     // 足元のむら（約 2 × 目の高さと 30 倍の大きさ）。画素より細かくなる遠くでは消す [ILLUSTRATIVE]
     float k = 0.5 / uEyeH;
@@ -741,14 +906,47 @@ void main() {
     // 溶岩の割れ目は目の高さの約 8 倍の大きさ
     gCrackK = 0.12 / uEyeH;
     gCrackW = 1.0 - smoothstep(0.15, 0.6, foot * gCrackK * 4.0);
-    col = shadeGround(n, -rd, wp, T, gains);
+    ${atmo ? `if (land == 1 && feat == 0) {
+      col = seaShade(n, rd, wp, t, east, north);
+      T = 290.0;
+      gains = vec4(0.1, 0.3, 0.0, 1.0);
+    } else` : ''} if (feat == 2) {
+      // 建物の壁：視線に向き合う鉛直の面
+      vec3 hor = rd - up * dot(rd, up);
+      col = ls_facade(n, -normalize(hor), wp, -rd);
+      T = 288.0;
+      gains = vec4(0.5, 0.55, 0.0, 1.0);
+    } else {
+      col = shadeGround(n, -rd, wp, T, gains);
+    }
+    ${regime === 'temperate' ? `// 山の雪（雪線は緯度で 0.5 + 4.5 cos² φ km：赤道 5 km・35° で 3.5 km・アルプス 2.7 km の目安）[ILLUSTRATIVE]
+    if (feat == 3) {
+      float sl = 0.5 + 4.5 * (1.0 - uStandSite.y * uStandSite.y);
+      col *= mix(1.0, 3.2, smoothstep(sl - 0.15, sl + 0.25, mtZ + 0.4 * (p1FbmRot(vec3(hz * 40.0, el * 300.0), 3) - 0.5)));
+    }` : ''}
+    col *= shadeF;
+    ${atmo ? `// 町の夜の地面・壁は街灯で照らされる [ILLUSTRATIVE]
+    if (land == 3) col += (feat == 2 ? 0.03 : 0.12) * LP_ZENITH * uSkyGain * 3.0 * LP_COLOR * nightF;` : ''}
     ${atmo ? `// 夜の地面：夜光と星明かりの照度（夜光の天頂の明るさ × π の半分くらい）で薄く照らす
     col += NIGHT_GROUND_ALBEDO * AIRGLOW_ZENITH * uSkyGain * 2.0 * AIRGLOW_COLOR;` : ''}
     col *= nightGainAt(up);
     vec3 q = rotY(n, -uSpin);
     col *= mix(1.0, 0.7 + 0.6 * p1FbmRot(q * k + uSeed, 4), near * 0.8) * mix(1.0, 0.75 + 0.5 * p1FbmRot(q * (k / 30.0) + uSeed.zxy, 4), mid * 0.6);
     // 丘は少し暗く（斜面の陰影の平均）
-    if (!onSphere) col *= 0.8;
+    if (feat == 1) col *= 0.8;
+    // 窓の明かり（夜）。1 階が 3 画素より小さいときは平均の明るさ（灯る割合 0.3 × 窓の面積 0.3）
+    if (feat == 2) {
+      float nc = floor(3.0 + 5.0 * ls_hash(bld.z + 11.0));
+      vec2 cw = vec2(bld.w * nc, (hKm + el * bld.y) / FLOOR_KM);
+      vec2 ci = floor(cw);
+      vec2 cf = fract(cw);
+      float inWin = step(0.2, cf.x) * step(cf.x, 0.8) * step(0.3, cf.y) * step(cf.y, 0.8);
+      float lit = step(ls_hash2(ci + bld.z * 0.123), 0.3);
+      float px = (FLOOR_KM / bld.y) / uPixelAngle;
+      float wl = nearRow ? mix(0.09, inWin * lit, smoothstep(2.0, 4.0, px)) : 0.09;
+      vec3 wc = ls_hash2(ci + bld.z * 0.71) < 0.3 ? vec3(0.85, 0.9, 1.0) : vec3(1.0, 0.75, 0.45);
+      col += WINDOW_L * wl * wc * nightF;
+    }
     if (uBand == 4) col = vec3(infrared(max(T, 0.25 * uTss)));
     col = bandMix(col, gains) * eyeGain;
   } else {
@@ -779,6 +977,12 @@ void main() {
     float skyY = dot(scat, vec3(0.2126, 0.7152, 0.0722));
     float adapt = 1.0 / (1.0 + skyY * skyY / (STAR_ADAPT_Y * STAR_ADAPT_Y));
     col = uBand == 4 ? vec3(0.0) : bandMix(col, vec4(0.2, 1.1, 0.02, 0.0)) * eyeGain;
+    // 光害（町、ADR 0034）
+    vec3 lp = vec3(0.0);
+    ${atmo ? `if (land == 3 && uBand == 0) {
+      lp = LP_ZENITH * uSkyGain * (1.0 + 2.0 * exp(-max(el, 0.0) / 0.12)) * LP_COLOR;
+      col += lp;
+    }` : ''}
     // 星空・ほかの天体（帯域の扱いはキューブマップの側）
     float ng = nightGainAt(up);
     // 星の瞬き（大気のある天体、可視光）：エアマス X の瞬きの強さ（Young 1967 の X^1.75 則、BH の地表視点と同じ scintillation.ts）[APPROXIMATION]
@@ -792,6 +996,8 @@ void main() {
     // 暗順応の増幅は暗い光（天の川・暗い星）にだけ効かせる：L + (g − 1) L / (1 + L / L_k)、L_k = 0.05。
     // 明るい星まで 4 倍にするとブルームで大きな玉ににじんだ [ILLUSTRATIVE]
     skyL += (ng - 1.0) * skyL / (1.0 + skyL / 0.05);
+    // 光害の空では、背景との明るさの比（コントラスト）が小さい淡い光（天の川・暗い星）が見えなくなる。明るい星の点は残る [APPROXIMATION]
+    if (land == 3) skyL *= smoothstep(0.1, 1.0, ls_lum(skyL) / max(ls_lum(lp), 1e-9));
     col += skyL * tv * adapt * (1.0 - occ);
     ${atmo ? `{
       // 大気光：高さ H の層を見上げる道のりの比 1/√(1 − (R/(R+H))² cos² el)

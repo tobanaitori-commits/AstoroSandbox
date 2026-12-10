@@ -9,7 +9,7 @@ import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '
 import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from '../world/units';
 import { ValueSlider } from './CometControls';
 import { GAS_GIANT_MIN_MASS } from '../render/sandbox/closeRouting';
-import { DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
+import { LANDSCAPES, DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
 import { formatNumber } from './format';
 import { Panel, SubHeading, ToggleButton } from './primitives';
 import { CLASS_ICON, bodyLabel, formatLength, formatMass, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
@@ -557,6 +557,14 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
                 format={(v) => t('sandbox.viewpoint.meters', { v })}
                 onChange={(v) => send('siteAlt', v)}
               />
+              <div className="mt-2 text-[11px] text-slate-400">{t('sandbox.landscape.title')}</div>
+              <div className="mt-0.5 flex flex-wrap gap-1">
+                {LANDSCAPES.map((l) => (
+                  <ToggleButton key={l} active={(s.siteLandscape ?? 'plain') === l} onClick={() => send('landscape', l)}>
+                    {t(`sandbox.landscape.${l}`)}
+                  </ToggleButton>
+                ))}
+              </div>
               <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.groundNote')}</p>
             </>
           ) : (
