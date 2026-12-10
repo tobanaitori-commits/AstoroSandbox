@@ -17,6 +17,7 @@
  *   - 光源の色：恒星の有効温度の黒体の色（太陽 5772 K で白）[APPROXIMATION]
  *   - 地形・海陸・雲の模様：fBm の演出 [ILLUSTRATIVE]。惑星ごとに uSeed でずらす
  */
+import { GLSL_EARTH } from './earthTexture';
 import { GLSL_CLOUD_AMOUNT } from './cloudAmount';
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { PlanetRegime } from '../../physics/planetClimate';
@@ -207,6 +208,16 @@ function surface(regime: PlanetRegime): string {
   vec3 ocean = mix(vec3(0.012, 0.075, 0.13), vec3(0.004, 0.018, 0.065), smoothstep(0.0, 0.07, -elev));
   vec3 albedo = mix(ocean, ground, land);
   ${
+    regime === 'temperate'
+      ? `// 地球（isEarthLike）：実際の地表の画像。海は水の色（反射率 1〜4%）、青さの多くは大気のレイリー散乱（aerial）で出る
+  if (uEarth * uEarthOn > 0.5) {
+    vec4 es = earthSample(q);
+    land = 1.0 - es.a;
+    albedo = mix(es.rgb * 0.85, vec3(0.008, 0.02, 0.042), es.a);
+  }`
+      : ''
+  }
+  ${
     regime === 'icy'
       ? `// 全球凍結：海は氷（青白い氷河の氷と雪）、陸の一部だけ岩が出る
   float snow = smoothstep(0.35, 0.65, p1FbmRot(q * 2.3 + uSeed, 4));
@@ -215,6 +226,8 @@ function surface(regime: PlanetRegime): string {
   float water = 0.0;`
       : `float ice = smoothstep(0.86, 0.91, lat + 0.25 * (p1FbmRot(q * 1.3 + uSeed, 4) - 0.5));
   albedo = mix(albedo, vec3(0.75, 0.80, 0.86), ice);
+  // 海氷：海の上だけ（画像の陸の氷（南極・グリーンランド）はそのまま）
+  if (uEarth * uEarthOn > 0.5) ice *= 1.0 - land;
   float water = (1.0 - land) * (1.0 - ice);`
   }
   float cloud = cloudCover(n) * (1.0 - gSurfaceView);
@@ -233,7 +246,9 @@ function surface(regime: PlanetRegime): string {
   float fres = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
   float glint = slope * fres / (4.0 * max(mu, 0.05)) * max(dot(n, uSunDir), 0.0);
   col += at_sunTransmittance(n * 1.00002, uSunDir) * SUN_E * starColor() * glint * water;
-  col = mix(col, vec3(0.77) * illum + 0.002, cloud * 0.92);
+  // 雲頂のむら：厚い雲（アルベド約 0.8）と薄い雲・切れ目（下が透ける）[ILLUSTRATIVE の模様]
+  float ctex = p1FbmRot(rotY(n, -(uSpin * 1.04 + 0.002 * uTime)) * 7.0 + uSeed.yzx, 4);
+  col = mix(col, vec3(0.8) * illum * (0.82 + 0.3 * ctex) + 0.002, cloud * mix(0.7, 0.96, smoothstep(0.35, 0.65, ctex)));
   col = aerial(col, vWorld, V);
   float T = ${regime === 'icy' ? '230.0' : '288.0'} - 40.0 * lat * lat - 25.0 * cloud;
   vec4 gains = vec4(0.5, 0.55, 0.0, 1.0);
@@ -264,12 +279,29 @@ function cloudGlsl(regime: PlanetRegime): string {
   return /* glsl */ `
 ${GLSL_CLOUD_AMOUNT}
 const float CLOUD_H = 0.0016;
-// 雲の量：気候の模様を、雲の量のスライダー（uCloudAmount、既定 0.5 = そのまま）で動かす
-float cloudCover(vec3 n) {
+// 雲の量：気候の模様（渦を巻く 2 段の歪み・細かい切れ目・緯度ごとの多さ）を、観測地のまわりだけ雲の量のスライダー（uCloudAmount、既定 0.5 = そのまま）で動かす
+float cloudPattern(vec3 n) {
   vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
-  float warp = p1FbmRot(cq * 0.9 + uSeed.yzx, 4) - 0.5;
-  float c = p1FbmRot(vec3(cq.x, cq.y * 1.9, cq.z) * 0.55 + warp * 0.45 + uSeed, 6);
-  return cloudAmountCover(smoothstep(${regime === 'icy' ? '0.58, 0.74' : '0.49, 0.68'}, c + 0.05 * sin(9.0 * n.y)));
+  vec2 w = vec2(p1FbmRot(cq * 0.9 + uSeed.yzx, 4), p1FbmRot(cq * 0.9 + uSeed.zxy + 5.2, 4)) - 0.5;
+  vec3 wq = cq + vec3(w.x, 0.5 * (w.x + w.y), w.y) * 0.55;
+  float c = p1FbmRot(vec3(wq.x, wq.y * 1.9, wq.z) * 0.55 + uSeed, 6);
+  c += 0.1 * (p1FbmRot(wq * 3.2 + uSeed.zxy, 4) - 0.5);
+  return c + cloudLatitudeBias(asin(clamp(n.y, -1.0, 1.0)));
+}
+float cloudCover(vec3 n) {
+  float pat = cloudPattern(n);
+  ${
+    regime === 'temperate'
+      ? `// 地球の画像があれば、明るい乾燥地（砂漠：サハラの雲量は 10〜20%）で雲を減らす [APPROXIMATION]
+  if (uEarth * uEarthOn > 0.5) {
+    vec4 es = earthSampleLod(rotY(n, -uSpin), 3.0);
+    float desert = (1.0 - es.a) * smoothstep(0.12, 0.3, dot(es.rgb, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(0.85, 1.2, es.r / max(es.b, 1e-3) * 0.5);
+    pat -= 0.16 * desert;
+  }`
+      : ''
+  }
+  float c = smoothstep(${regime === 'icy' ? '0.56, 0.74' : '0.45, 0.64'}, pat);
+  return cloudAmountLocal(c, rotY(n, -uSpin));
 }
 `;
 }
@@ -329,6 +361,7 @@ function fragmentPrelude(regime: PlanetRegime): string {
 ${HEADER}
 ${atmo ? atmosphereGlsl(atmo, { eclipse: true }) : GLSL_ECLIPSE}
 ${atmo ? ATMO_HELPERS : ''}
+${GLSL_EARTH}
 ${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
 ${shadeGlsl(regime)}
 `;

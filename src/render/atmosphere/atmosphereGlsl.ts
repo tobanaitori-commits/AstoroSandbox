@@ -10,7 +10,7 @@
 import { IRR_LUT_W, MS_LUT_SIZE, TRANS_LUT_H, TRANS_LUT_W } from '../../physics/atmosphereLuts';
 import type { AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { QualityPreset } from '../../core/types';
-import { ECLIPSE_MAX_OCCLUDERS } from '../../physics/eclipse';
+import { ECLIPSE_MAX_OCCLUDERS, SUN_LIMB_DARKENING_U } from '../../physics/eclipse';
 
 /** 視線に沿った標本の数（品質ごと。撮影は offline） */
 export const ATMOSPHERE_STEPS: Record<QualityPreset | 'offline', number> = { low: 8, medium: 12, high: 16, ultra: 24, offline: 32 };
@@ -23,7 +23,7 @@ export const MAX_OCCLUDERS = ECLIPSE_MAX_OCCLUDERS;
 
 /**
  * 日食の遮蔽（ADR 0029）：点 p から見た恒星の円盤のうち、遮蔽天体（uOcc[i].xyz 中心・.w 半径、惑星の半径の単位）に
- * 隠されずに見えている割合。円盤の重なりは src/physics/eclipse.ts の discOverlapFraction と同じ式（小角の平面近似）。
+ * 隠されずに見えている明るさの割合。周縁減光を入れた src/physics/eclipse.ts の limbDarkenedVisibility と同じ積分（小角の平面近似）。
  * 恒星は無限遠（向き sunDir・見かけの半径 uAtSunRadius）とみなす。
  */
 export const GLSL_ECLIPSE = /* glsl */ `
@@ -39,6 +39,35 @@ float ecl_overlap(float a, float b, float d) {
   float k = sqrt(max(0.0, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b)));
   return clamp((a2 * acos(ca) + b2 * acos(cb) - 0.5 * k) / (3.14159265 * a2), 0.0, 1.0);
 }
+// 周縁減光（u = 0.6）を入れた見えている明るさの割合。src/physics/eclipse.ts の limbDarkenedVisibility と同じ積分
+float ecl_cov(float x, float a, float b, float d) {
+  float rho = x * a;
+  if (d < 1e-7 * a || rho <= 0.0) return rho < b ? 1.0 : 0.0;
+  return acos(clamp((rho * rho + d * d - b * b) / (2.0 * rho * d), -1.0, 1.0)) / 3.14159265;
+}
+float ecl_visLD(float a, float b, float d) {
+  if (d >= a + b) return 1.0;
+  if (d <= b - a) return 0.0;
+  const float U = ${SUN_LIMB_DARKENING_U.toFixed(2)};
+  const vec4 GX = vec4(-0.86113631, -0.33998104, 0.33998104, 0.86113631);
+  const vec4 GW = vec4(0.34785485, 0.65214515, 0.65214515, 0.34785485);
+  float c1 = min(1.0, abs(b - d) / a);
+  float c2 = min(1.0, (b + d) / a);
+  vec4 cuts = vec4(0.0, min(c1, c2), max(c1, c2), 1.0);
+  float num = 0.0;
+  for (int k = 0; k < 3; k++) {
+    float m0 = sqrt(max(0.0, 1.0 - cuts[k] * cuts[k]));
+    float m1 = sqrt(max(0.0, 1.0 - cuts[k + 1] * cuts[k + 1]));
+    float h = 0.5 * (m0 - m1);
+    if (h <= 0.0) continue;
+    for (int j = 0; j < 4; j++) {
+      float mu = m1 + h * (1.0 + GX[j]);
+      float x = sqrt(max(0.0, 1.0 - mu * mu));
+      num += GW[j] * h * (1.0 - U * (1.0 - mu)) * (1.0 - ecl_cov(x, a, b, d)) * mu;
+    }
+  }
+  return clamp(num / ((1.0 - U) * 0.5 + U / 3.0), 0.0, 1.0);
+}
 float at_eclipse(vec3 p, vec3 sunDir, float sunRadius) {
   float vis = 1.0;
   for (int i = 0; i < ${MAX_OCCLUDERS}; i++) {
@@ -50,7 +79,7 @@ float at_eclipse(vec3 p, vec3 sunDir, float sunRadius) {
     float beta = asin(min(1.0, uOcc[i].w / l));
     // 離角は atan2 で（acos は 1 の近くで float の精度が足りない）
     float theta = atan(length(cross(d, sunDir)), along);
-    vis *= 1.0 - ecl_overlap(sunRadius, beta, theta);
+    vis *= ecl_visLD(sunRadius, beta, theta);
   }
   return vis;
 }

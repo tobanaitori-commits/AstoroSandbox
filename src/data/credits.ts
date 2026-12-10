@@ -50,4 +50,12 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     files: ['dso-atlas.jpg', 'dso-atlas.json', 'LICENSE-SKY-IMAGES.txt'],
     details: dsoAtlas.patches.map((p) => `${p.name} (${p.eso}): ${p.credit}`),
   },
+  {
+    id: 'nasaBlueMarble',
+    attribution: 'NASA Earth Observatory — Blue Marble Next Generation, July 2004 (R. Stöckli et al.)',
+    license: 'Public Domain (NASA imagery, not copyrighted)',
+    licenseUrl: 'https://www.nasa.gov/nasa-brand-center/images-and-media/',
+    url: 'https://visibleearth.nasa.gov/images/74092/july-blue-marble-next-generation',
+    files: ['earth-bmng-july.jpg', 'earth-water.png'],
+  },
 ];

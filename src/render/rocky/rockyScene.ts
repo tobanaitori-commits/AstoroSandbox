@@ -5,6 +5,7 @@ import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
 import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
+import { earthUniforms, loadEarthImages } from './earthTexture';
 
 /**
  * sandbox の岩石惑星の近接描画（ADR 0027 V4）。座標系・単位系は rockyShaders.ts のとおり（惑星の半径 = 1）。
@@ -30,6 +31,8 @@ export interface RockyBody {
   eyeHeight?: number | null;
   /** 雲の量のスライダー（0〜1、既定 0.5 = 気候のまま） */
   cloudAmount?: number;
+  /** 地球の実際の地表の画像を貼るか（closeRouting.isEarthLike） */
+  earth?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
   occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
 }
@@ -64,6 +67,8 @@ export class RockyScene {
     uCloudAmount: { value: 0.5 },
     uOcc: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uOccN: { value: 0 },
+    uEarth: { value: 0 },
+    ...earthUniforms,
   };
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
   /** 地表に立つときの全天（区分ごと、最初に使うときに作る） */
@@ -168,6 +173,8 @@ export class RockyScene {
     this.body.uSeed.value.set(((Math.sin(s) * 43758.5453) % 1) * 17, ((Math.sin(s * 1.7) * 23421.631) % 1) * 17, ((Math.sin(s * 2.3) * 12345.678) % 1) * 17);
     this.body.uAtmoSteps.value = b.atmoSteps;
     this.body.uCloudAmount.value = b.cloudAmount ?? 0.5;
+    this.body.uEarth.value = b.earth ? 1 : 0;
+    if (b.earth) void loadEarthImages();
     this.body.uTss.value = b.substellarK;
     this.body.uStarT.value = b.starTeffK;
     this.body.uDilution.value = b.dilution;

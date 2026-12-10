@@ -3,7 +3,7 @@
  *
  * - discOverlapFraction：角半径 α の太陽円盤のうち、角半径 β・中心離角 θ の月円盤に隠される面積の割合。
  *   小角近似の平面円 2 つの交わり（レンズ形）の面積公式。[ESTABLISHED]
- * - eclipseVisibility：観測点から見た太陽円盤の見えている割合（周辺減光は無視）。
+ * - eclipseVisibility：観測点から見た太陽円盤の見えている割合（周辺減光は無視）。limbDarkenedVisibility は周縁減光を入れた明るさの割合。
  * - umbraRadiusAt：月の後方 x の位置での本影の半径（負なら本影が届かない＝金環）。相似三角形。[ESTABLISHED]
  * - baumbachCorona：K+F コロナの面輝度（太陽円盤中心に対する比）。r は太陽半径単位の天球面上の距離。
  *   出典 Baumbach (1937), Astron. Nachr. 263, 121：B(r)/B☉ = 1e-6 (0.0532 r^-2.5 + 1.425 r^-7 + 2.565 r^-17)。
@@ -28,6 +28,49 @@ export function discOverlapFraction(alpha: number, beta: number, theta: number):
   const k = Math.sqrt(Math.max(0, (-d + alpha + beta) * (d + alpha - beta) * (d - alpha + beta) * (d + alpha + beta)));
   const area = a2 * Math.acos(ca) + b2 * Math.acos(cb) - 0.5 * k;
   return Math.min(1, Math.max(0, area / (Math.PI * a2)));
+}
+
+/** 太陽の周縁減光の係数（線形則 I(μ) = 1 − u(1 − μ)、可視光 550 nm で u ≈ 0.6。Neckel & Labs 1994, Sol. Phys. 153, 91 の目安）[APPROXIMATION] */
+export const SUN_LIMB_DARKENING_U = 0.6;
+
+// 4 点のガウス・ルジャンドル（[−1, 1]）
+const GL4_X = [-0.8611363115940526, -0.3399810435848563, 0.3399810435848563, 0.8611363115940526];
+const GL4_W = [0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.3478548451374538];
+
+/**
+ * 周縁減光のある太陽円盤（α）のうち、月円盤（β、離角 θ）に隠されずに見えている明るさの割合 0..1（小角の平面近似）。
+ * 太陽の中心から x = ρ/α の輪のうち月に隠される弧の割合 c(x) = acos((ρ² + θ² − β²)/(2ρθ))/π を、
+ * ∫ I(x)(1 − c(x)) x dx / ∫ I(x) x dx で積分する。c の折れ目 x = |β − θ|/α・(β + θ)/α で区間を分け、
+ * 各区間を μ = √(1 − x²) で 4 点のガウス・ルジャンドル（縁の √ の急な変化を避ける）。皆既の直前に残る細い縁は暗いので、
+ * 面積の割合（discOverlapFraction）より暗くなる。
+ */
+export function limbDarkenedVisibility(alpha: number, beta: number, theta: number, u = SUN_LIMB_DARKENING_U): number {
+  if (!(alpha > 0)) return 1;
+  const d = Math.abs(theta);
+  if (d >= alpha + beta) return 1;
+  if (d <= beta - alpha) return 0;
+  const cov = (x: number) => {
+    const rho = x * alpha;
+    if (d < 1e-12 * alpha || rho <= 0) return rho < beta ? 1 : 0;
+    const X = (rho * rho + d * d - beta * beta) / (2 * rho * d);
+    return Math.acos(Math.min(1, Math.max(-1, X))) / Math.PI;
+  };
+  const cuts = [0, Math.min(1, Math.abs(beta - d) / alpha), Math.min(1, (beta + d) / alpha), 1].sort((p, q) => p - q);
+  let num = 0;
+  for (let k = 0; k < 3; k++) {
+    // x ∈ [x0, x1] → μ ∈ [μ1, μ0]、x dx = −μ dμ
+    const m0 = Math.sqrt(1 - cuts[k] * cuts[k]);
+    const m1 = Math.sqrt(1 - cuts[k + 1] * cuts[k + 1]);
+    const half = (m0 - m1) / 2;
+    if (half <= 0) continue;
+    for (let j = 0; j < 4; j++) {
+      const mu = m1 + half * (1 + GL4_X[j]);
+      const x = Math.sqrt(Math.max(0, 1 - mu * mu));
+      num += GL4_W[j] * half * (1 - u * (1 - mu)) * (1 - cov(x)) * mu;
+    }
+  }
+  const den = (1 - u) / 2 + u / 3;
+  return Math.min(1, Math.max(0, num / den));
 }
 
 function sub(a: Vec3, b: Vec3): [number, number, number] {

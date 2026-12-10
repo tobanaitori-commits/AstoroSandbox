@@ -8,7 +8,7 @@ import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBo
 import { GAS_GIANT_TIME_SCALE } from '../src/render/compact/compactScene';
 import { equatorialFromSandbox, mat3MulVec } from '../src/physics/starCatalog';
 import { clampSpec, deriveBody, type BodySpec } from '../src/world/bodies';
-import { EARTH_MASS, JUPITER_MASS, KM } from '../src/world/units';
+import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, KM } from '../src/world/units';
 
 const wd = clampSpec({ id: 1, name: '', class: 'white_dwarf', mass: WHITE_DWARF.massSolar, radiusKm: WHITE_DWARF.radiusKm, teffK: WHITE_DWARF.tempK });
 const bd = clampSpec({
@@ -182,5 +182,19 @@ describe('立てる天体（ADR 0025・0027 V4）', () => {
   });
   it('目の高さ 50 m を地球の半径の単位で', () => {
     expect(rockyEyeHeight(deriveBody(earth))).toBeCloseTo(50 / 6.371e6, 10);
+  });
+});
+
+describe('地球の実際の地表の画像を貼る惑星（ADR 0027 追記）', () => {
+  const earthSpec = { id: 2, name: '', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 23.9345, ring: 0, obliquityDeg: 23.44 };
+  const light = { insolation: 1, starTeffK: 5772, starAngularRadius: 0.00465 };
+  it('地球と同じ質量・半径（±5%）で温暖な気候なら貼る', () => {
+    expect(closeViewParams(earthSpec, deriveBody(earthSpec), 0, light).rocky!.earth).toBe(true);
+  });
+  it('大きさが違う・寒冷な惑星には貼らない（模様は作ったもの）', () => {
+    const big = { ...earthSpec, radius: 1.3 * EARTH_RADIUS };
+    expect(closeViewParams(big, deriveBody(big), 0, light).rocky!.earth).toBe(false);
+    const cold = { insolation: 0.2, starTeffK: 5772, starAngularRadius: 0.00465 };
+    expect(closeViewParams(earthSpec, deriveBody(earthSpec), 0, cold).rocky!.earth).toBe(false);
   });
 });

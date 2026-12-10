@@ -18,6 +18,14 @@ export const CLOSE_LEAVE_RADII = 40;
 /** これ以上の質量の惑星をガス惑星として描く（約 10 地球質量：コア降着でガスをまとい始める目安、Pollack et al. 1996）[APPROXIMATION] */
 export const GAS_GIANT_MIN_MASS = 10 * EARTH_MASS;
 
+/**
+ * 地球の実際の地表の画像（NASA Blue Marble、2004 年 7 月）を貼る惑星：地球と同じ質量・赤道半径（±5%）で温暖な気候。
+ * ほかの岩石惑星の模様は作ったもの [ILLUSTRATIVE] のまま。画像の経度 0 は観測地の経度（rockyStandPose）と同じ
+ */
+export function isEarthLike(d: DerivedBody, climate: PlanetClimate): boolean {
+  return Math.abs(d.mass / EARTH_MASS - 1) < 0.05 && Math.abs(d.radius / EARTH_RADIUS - 1) < 0.05 && climate.regime === 'temperate';
+}
+
 /** 近接描画の種類：compact-objects の 3 種と、太陽（sun-showcase の SunScene、ADR 0025）、岩石惑星（RockyScene、ADR 0027 V4） */
 export type CloseKind = CompactSceneView | 'sun' | 'rocky';
 
@@ -75,7 +83,8 @@ export interface CloseViewParams {
   /** 自転軸（慣性系、単位ベクトル）。惑星は (0, cos ε, −sin ε)（黄道 J2000 の座標系で、地球の ε で天の北極、ADR 0028）、ほかは +y */
   spinAxis: [number, number, number];
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
-  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number };
+  /** earth：地球の実際の地表の画像（NASA Blue Marble）を貼るか（isEarthLike） */
+  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number; earth: boolean };
 }
 
 /** 岩石惑星を照らす光：放射照度（地球 = 1）と、いちばん明るく照らす恒星の有効温度 [K] */
@@ -119,7 +128,9 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
       starTeffK,
       dilution: s > 0 ? (s * SOLAR_CONSTANT) / (SIGMA * starTeffK ** 4) : 0,
       sunAngularRadius: light?.starAngularRadius ?? SUN_ANGULAR_RADIUS_1AU,
+      earth: false,
     };
+    out.rocky.earth = isEarthLike(d, out.rocky.climate);
     return out;
   }
   if (spec.class === 'planet') {

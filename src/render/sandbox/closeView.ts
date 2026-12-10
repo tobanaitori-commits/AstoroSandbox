@@ -142,6 +142,7 @@ export class CloseView {
         atmoSteps: o.rocky?.atmoSteps ?? 12,
         eyeHeight: o.rocky?.eyeHeight ?? null,
         cloudAmount: o.rocky?.cloudAmount ?? 0.5,
+        earth: k.earth,
         occluders: (o.occluders ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
           return { pos: [v.x, v.y, v.z] as const, radius: c.radius };

@@ -1903,7 +1903,7 @@
     },
     "presetCustom": "(your own arrangement)",
     "cloudAmount": "Cloud amount",
-    "cloudAmountNote": "0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. Cloud shapes are illustrative."
+    "cloudAmountNote": "0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. It changes only the weather around the observing site (about 1,500 km); seen from space, the rest of the planet keeps its climate clouds (latitude bands and clear deserts follow real cloud cover). Cloud shapes are illustrative."
   },
   "credits": {
     "title": "Data and image sources",
@@ -1914,7 +1914,8 @@
       "hygStars": "Star catalog (119,000 stars: positions, magnitudes, colors), bundled in a converted format",
       "hygDso": "Positions, sizes and brightness of 592 deep-sky objects (galaxies, nebulae, clusters)",
       "esoMilkyWay": "Milky Way background. Stars removed with StarNet2 (PixInsight), sky background subtracted and downscaled to 4096×2048 (stars are drawn from the catalog)",
-      "esoDso": "Images of 93 nebulae, galaxies and globular clusters, including all 81 Messier objects other than open clusters and asterisms (open clusters are drawn from the star catalogue): 14 from ESO, 9 from ESA/Hubble, 58 from NOIRLab and 12 Legacy Surveys cutouts, aligned to the sky with their AVM coordinates, with stars removed by StarNet2 (globular clusters keep their stars; only catalogue stars were painted over)"
+      "esoDso": "Images of 93 nebulae, galaxies and globular clusters, including all 81 Messier objects other than open clusters and asterisms (open clusters are drawn from the star catalogue): 14 from ESO, 9 from ESA/Hubble, 58 from NOIRLab and 12 Legacy Surveys cutouts, aligned to the sky with their AVM coordinates, with stars removed by StarNet2 (globular clusters keep their stars; only catalogue stars were painted over)",
+      "nasaBlueMarble": "Cloud-free image of Earth's surface (July 2004). Used on a temperate planet with Earth's mass and size. The land/water mask was derived from the image colours."
     }
   }
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   baumbachCorona,
   discOverlapFraction,
+  limbDarkenedVisibility,
   eclipseOccluders,
   eclipseVisibility,
   umbraRadiusAt,
@@ -118,5 +119,54 @@ describe('eclipseOccluders（近接描画の惑星に影を落としうる天体
     expect(occ).toHaveLength(2);
     expect(occ[0].radius).toBeCloseTo(1737.4 / 6371, 9);
     expect(occ[1].radius).toBeCloseTo(1500 / 6371, 9);
+  });
+});
+
+describe('limbDarkenedVisibility（周縁減光 I = 1 − u(1 − cos) の太陽の見えている明るさの割合）', () => {
+  const a = 0.00465;
+  it('隠されていなければ 1、皆既なら 0', () => {
+    expect(limbDarkenedVisibility(a, 0.9 * a, 3 * a)).toBeCloseTo(1, 12);
+    expect(limbDarkenedVisibility(a, 1.05 * a, 0)).toBe(0);
+  });
+  it('同心の金環（β = 0.9α）：残る縁は暗いので面積の割合 0.19 より小さい（解析の積分と一致）', () => {
+    const u = 0.6;
+    const I = (x: number) => 1 - u * (1 - Math.sqrt(1 - x * x));
+    let num = 0;
+    let den = 0;
+    const N = 200000;
+    for (let i = 0; i < N; i++) {
+      const x = (i + 0.5) / N;
+      den += I(x) * x;
+      if (x > 0.9) num += I(x) * x;
+    }
+    const v = limbDarkenedVisibility(a, 0.9 * a, 0, u);
+    expect(v).toBeLessThan(0.19);
+    expect(v / (num / den)).toBeCloseTo(1, 2);
+  });
+  it('ずれた部分食でもモンテカルロと 1% 以内で一致', () => {
+    const u = 0.6;
+    const b = 1.02 * a;
+    const th = 0.6 * a;
+    let num = 0;
+    let den = 0;
+    let s = 12345;
+    const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let i = 0; i < 400000; i++) {
+      const x = (2 * rnd() - 1) * a;
+      const y = (2 * rnd() - 1) * a;
+      const r2 = (x * x + y * y) / (a * a);
+      if (r2 > 1) continue;
+      const I = 1 - u * (1 - Math.sqrt(1 - r2));
+      den += I;
+      if ((x - th) ** 2 + y * y > b * b) num += I;
+    }
+    expect(limbDarkenedVisibility(a, b, th, u) / (num / den)).toBeCloseTo(1, 1);
+    expect(Math.abs(limbDarkenedVisibility(a, b, th, u) - num / den)).toBeLessThan(0.01 * (num / den) + 2e-4);
+  });
+  it('皆既の直前（面積で 99% 隠れる）では面積の割合より暗い', () => {
+    const b = 1.03 * a;
+    let th = 0;
+    for (let t = 0; t < 2 * a; t += a / 2000) if (discOverlapFraction(a, b, t) >= 0.99) th = t;
+    expect(limbDarkenedVisibility(a, b, th)).toBeLessThan(0.75 * (1 - discOverlapFraction(a, b, th)));
   });
 });
