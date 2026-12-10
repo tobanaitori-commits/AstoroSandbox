@@ -27,9 +27,9 @@ const gg = clampSpec({
   radius: GAS_GIANT.equatorialRadiusKm * KM,
   flattening: GAS_GIANT.flattening,
   rotationHours: GAS_GIANT.rotationPeriodS / 3600,
-  ring: 1, obliquityDeg: 0, spinPhaseDeg: 0,
+  ring: 1, obliquityDeg: 0, spinPhaseDeg: 0, poleLonDeg: 90,
 });
-const earth = clampSpec({ id: 4, name: '', class: 'planet', mass: EARTH_MASS, radius: 6371 * KM, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0, spinPhaseDeg: 0});
+const earth = clampSpec({ id: 4, name: '', class: 'planet', mass: EARTH_MASS, radius: 6371 * KM, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0, spinPhaseDeg: 0, poleLonDeg: 90 });
 
 describe('closeKindOf', () => {
   it('白色矮星・褐色矮星・10 地球質量以上の惑星はガス惑星、それより軽い惑星は岩石惑星（ADR 0027 V4）', () => {
@@ -186,7 +186,7 @@ describe('立てる天体（ADR 0025・0027 V4）', () => {
 });
 
 describe('地球の実際の地表の画像を貼る惑星（ADR 0027 追記）', () => {
-  const earthSpec = { id: 2, name: '', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 23.9345, ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0 };
+  const earthSpec = { id: 2, name: '', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 23.9345, ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0, poleLonDeg: 90 };
   const light = { insolation: 1, starTeffK: 5772, starAngularRadius: 0.00465 };
   it('地球と同じ質量・半径（±5%）で温暖な気候なら貼る', () => {
     expect(closeViewParams(earthSpec, deriveBody(earthSpec), 0, light).rocky!.earth).toBe(true);

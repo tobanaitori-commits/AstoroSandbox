@@ -1,0 +1,191 @@
+/**
+ * 日時を指定した太陽系（ADR 0040）。three.js 非依存。
+ *
+ * - 位置・速度：Astronomy Engine（Don Cross、MIT。惑星は VSOP87、月は ELP 系の簡約、冥王星は数値積分、ガリレオ衛星は L1.2）の
+ *   太陽系の重心に対する値（BaryState。ガリレオ衛星は JupiterMoons の木星中心の値に木星を足す）[ESTABLISHED：天体暦、角度で約 1′]。
+ *   赤道 J2000（EQJ）→ 黄道 J2000（Rotation_EQJ_ECL）→ sandbox の座標 (X, Z, −Y)、単位は R☉ と R☉/t₀。
+ * - 質量：GM [km³/s²] の太陽との比（JPL DE440 の値。土星・天王星・海王星・冥王星は衛星を含む系の値。木星はガリレオ衛星を別に置くので本体だけ）。
+ * - 半径・扁平率：IAU WGCCRE 2015（岩石の天体は平均半径、扁平率 0。ガス惑星は赤道半径と扁平率）。地球はほかのプリセットと同じ 6,371 km。
+ * - 自転：周期は恒星時の自転周期。自転軸と自転角は IAU WGCCRE 2015（Astronomy Engine の RotationAxis）。
+ *   地球だけは日付の天の北極（歳差・章動、Rotation_EQD_EQJ）とグリニッジの向き（ObserverVector：グリニッジ恒星時、ΔT を含む）から決める。
+ *   逆行の自転（金星・天王星・冥王星）は、右ねじの向きの北極（IAU の北極の反対）を自転軸にして正の向きに回す。
+ *   ガリレオ衛星は木星の自転軸、経度 0 が木星を向く（潮汐固定）[APPROXIMATION]。
+ *   自転軸は時刻 0 の向きに固定（歳差は日付を選び直せば入る）[APPROXIMATION]。
+ * - 土星の環あり。太陽は 1 M☉・46 億年の恒星（MIST）。
+ */
+import * as A from 'astronomy-engine';
+import { siteFromDirection } from '../render/sandbox/closeRouting';
+import type { SceneView } from './scene';
+import { AU, KM, T0_SECONDS } from './units';
+
+/** 天体の並び（ID = 添え字 + 1） */
+export const SOLAR_SYSTEM_IDS = ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'jupiter', 'io', 'europa', 'ganymede', 'callisto', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
+export type SolarBodyKey = (typeof SOLAR_SYSTEM_IDS)[number];
+
+/** 太陽の GM [km³/s²]（DE440） */
+const GM_SUN = 132712440041.279;
+
+type JovianMoon = 'io' | 'europa' | 'ganymede' | 'callisto';
+
+interface PlanetDef {
+  name: string;
+  /** Astronomy Engine の天体（ガリレオ衛星は undefined） */
+  body?: A.Body;
+  gm: number;
+  radiusKm: number;
+  flattening: number;
+  /** 恒星時の自転周期 [h]（逆行も正の値） */
+  rotationHours: number;
+  ring: 0 | 1;
+  retrograde?: boolean;
+}
+
+/** 惑星・衛星の諸元（GM：DE440、半径：IAU WGCCRE 2015、自転周期：同、ガリレオ衛星は公転周期と同じ） */
+const PLANETS: Record<Exclude<SolarBodyKey, 'sun'>, PlanetDef> = {
+  mercury: { name: 'Mercury', body: A.Body.Mercury, gm: 22031.868551, radiusKm: 2439.4, flattening: 0, rotationHours: 1407.509, ring: 0 },
+  venus: { name: 'Venus', body: A.Body.Venus, gm: 324858.592, radiusKm: 6051.8, flattening: 0, rotationHours: 5832.444, ring: 0, retrograde: true },
+  earth: { name: 'Earth', body: A.Body.Earth, gm: 398600.435507, radiusKm: 6371, flattening: 0, rotationHours: 23.9345, ring: 0 },
+  moon: { name: 'Moon', body: A.Body.Moon, gm: 4902.800118, radiusKm: 1737.4, flattening: 0, rotationHours: 655.72, ring: 0 },
+  mars: { name: 'Mars', body: A.Body.Mars, gm: 42828.375214, radiusKm: 3389.5, flattening: 0, rotationHours: 24.6229, ring: 0 },
+  jupiter: { name: 'Jupiter', body: A.Body.Jupiter, gm: 126686531.9, radiusKm: 71492, flattening: 0.06487, rotationHours: 9.925, ring: 0 },
+  io: { name: 'Io', gm: 5959.9155, radiusKm: 1821.5, flattening: 0, rotationHours: 42.4561, ring: 0 },
+  europa: { name: 'Europa', gm: 3202.7121, radiusKm: 1560.8, flattening: 0, rotationHours: 85.2288, ring: 0 },
+  ganymede: { name: 'Ganymede', gm: 9887.8328, radiusKm: 2631.2, flattening: 0, rotationHours: 171.7092, ring: 0 },
+  callisto: { name: 'Callisto', gm: 7179.2834, radiusKm: 2410.3, flattening: 0, rotationHours: 400.5364, ring: 0 },
+  saturn: { name: 'Saturn', body: A.Body.Saturn, gm: 37940584.8418, radiusKm: 60268, flattening: 0.09796, rotationHours: 10.6562, ring: 1 },
+  uranus: { name: 'Uranus', body: A.Body.Uranus, gm: 5794556.4, radiusKm: 25559, flattening: 0.02293, rotationHours: 17.24, ring: 0, retrograde: true },
+  neptune: { name: 'Neptune', body: A.Body.Neptune, gm: 6836527.10058, radiusKm: 24764, flattening: 0.01708, rotationHours: 16.11, ring: 0 },
+  pluto: { name: 'Pluto', body: A.Body.Pluto, gm: 975.5, radiusKm: 1188.3, flattening: 0, rotationHours: 153.2928, ring: 0, retrograde: true },
+};
+
+type V = [number, number, number];
+
+const ECL = A.Rotation_EQJ_ECL();
+/** 赤道 J2000 → 黄道 J2000（標準の向き） */
+const eqjToEcl = (x: number, y: number, z: number, t: A.AstroTime): V => {
+  const v = A.RotateVector(ECL, new A.Vector(x, y, z, t));
+  return [v.x, v.y, v.z];
+};
+/** 黄道 J2000（標準）→ sandbox の座標 */
+const toSandbox = (v: V, k = 1): V => [v[0] * k, v[2] * k, -v[1] * k];
+const POS_K = AU;
+const VEL_K = (AU * T0_SECONDS) / 86400;
+
+/** 自転軸（黄道 J2000 の標準の向きの単位ベクトル）→ 傾き [deg] と黄経 [deg] */
+function axisAngles(n: V): { obliquityDeg: number; poleLonDeg: number } {
+  const l = Math.hypot(n[0], n[1], n[2]);
+  return {
+    obliquityDeg: (Math.acos(Math.max(-1, Math.min(1, n[2] / l))) * 180) / Math.PI,
+    poleLonDeg: (((Math.atan2(n[1], n[0]) * 180) / Math.PI) % 360 + 360) % 360,
+  };
+}
+
+/** 赤道 J2000 の北極 N と自転角 W [deg] から本初子午線の向き（IAU：N の赤道と ICRF の赤道の昇交点 Q から W） */
+function primeMeridian(n: A.Vector, wDeg: number): V {
+  let qx = -n.y;
+  let qy = n.x;
+  const ql = Math.hypot(qx, qy) || 1;
+  qx /= ql;
+  qy /= ql;
+  // N × Q（Q の z は 0）
+  const px = -n.z * qy;
+  const py = n.z * qx;
+  const pz = n.x * qy - n.y * qx;
+  const w = (wDeg * Math.PI) / 180;
+  return [Math.cos(w) * qx + Math.sin(w) * px, Math.cos(w) * qy + Math.sin(w) * py, Math.sin(w) * pz];
+}
+
+export interface SolarSystemExtra {
+  view?: SceneView;
+  standOn?: number;
+  site?: { latDeg: number; lonDeg: number; altitudeM: number; landscape?: string };
+  display?: Record<string, unknown>;
+  time?: { log10Rate: number };
+}
+
+/** 日時 date（UTC）の太陽系のシーン（parseScene に渡す生の JSON） */
+export function solarSystemScene(date: Date, extra: SolarSystemExtra = {}): Record<string, unknown> {
+  const t = A.MakeTime(date);
+  const state = new Map<SolarBodyKey, { p: V; v: V }>();
+  const bary = (k: SolarBodyKey, b: A.Body) => {
+    const s = A.BaryState(b, t);
+    state.set(k, { p: eqjToEcl(s.x, s.y, s.z, t), v: eqjToEcl(s.vx, s.vy, s.vz, t) });
+  };
+  bary('sun', A.Body.Sun);
+  for (const k of SOLAR_SYSTEM_IDS) {
+    if (k === 'sun') continue;
+    const b = PLANETS[k].body;
+    if (b !== undefined) bary(k, b);
+  }
+  const jm = A.JupiterMoons(t);
+  const jup = state.get('jupiter')!;
+  for (const k of ['io', 'europa', 'ganymede', 'callisto'] as JovianMoon[]) {
+    const s = jm[k];
+    const p = eqjToEcl(s.x, s.y, s.z, t);
+    const v = eqjToEcl(s.vx, s.vy, s.vz, t);
+    state.set(k, { p: [jup.p[0] + p[0], jup.p[1] + p[1], jup.p[2] + p[2]], v: [jup.v[0] + v[0], jup.v[1] + v[1], jup.v[2] + v[2]] });
+  }
+
+  const jupAxis = A.RotationAxis(A.Body.Jupiter, t).north;
+  const bodies: Record<string, unknown>[] = [];
+  SOLAR_SYSTEM_IDS.forEach((k, i) => {
+    const st = state.get(k)!;
+    const position = toSandbox(st.p, POS_K);
+    const velocity = toSandbox(st.v, VEL_K);
+    if (k === 'sun') {
+      bodies.push({ id: 1, name: 'Sun', class: 'star', initialMass: 1, ageYr: 4.6e9, position, velocity });
+      return;
+    }
+    const d = PLANETS[k];
+    // 自転軸（右ねじの北）と本初子午線（どちらも赤道 J2000）
+    let north: V;
+    let pm: V;
+    if (k === 'earth') {
+      const n = A.RotateVector(A.Rotation_EQD_EQJ(t), new A.Vector(0, 0, 1, t));
+      north = [n.x, n.y, n.z];
+      const g = A.ObserverVector(t, new A.Observer(0, 0, 0), false);
+      pm = [g.x, g.y, g.z];
+    } else if (d.body !== undefined) {
+      const ax = A.RotationAxis(d.body, t);
+      north = [ax.north.x, ax.north.y, ax.north.z];
+      pm = primeMeridian(ax.north, ax.spin);
+      if (d.retrograde) north = [-north[0], -north[1], -north[2]];
+    } else {
+      // ガリレオ衛星：木星の自転軸、経度 0 が木星を向く
+      north = [jupAxis.x, jupAxis.y, jupAxis.z];
+      const rel = A.JupiterMoons(t)[k as JovianMoon];
+      pm = [-rel.x, -rel.y, -rel.z];
+    }
+    const nEcl = eqjToEcl(north[0], north[1], north[2], t);
+    const { obliquityDeg, poleLonDeg } = axisAngles(nEcl);
+    const pmEcl = eqjToEcl(pm[0], pm[1], pm[2], t);
+    // 時刻 0 に経度 0 の地点が本初子午線の向きにある自転角
+    const spin0 = siteFromDirection(obliquityDeg, 0, toSandbox(pmEcl), poleLonDeg).lonDeg;
+    bodies.push({
+      id: i + 1,
+      name: d.name,
+      class: 'planet',
+      mass: d.gm / GM_SUN,
+      radius: d.radiusKm * KM,
+      flattening: d.flattening,
+      rotationHours: d.rotationHours,
+      ring: d.ring,
+      obliquityDeg: +obliquityDeg.toFixed(6),
+      poleLonDeg: +poleLonDeg.toFixed(6),
+      spinPhaseDeg: +(((spin0 % 360) + 360) % 360).toFixed(6),
+      position,
+      velocity,
+    });
+  });
+  return {
+    format: 'astrosandbox-scene',
+    version: 1,
+    bodies,
+    gravity: { onePN: true },
+    epoch: date.toISOString(),
+    ...extra,
+  };
+}
+
+/** シーンの ID（地球・月など） */
+export const solarBodyId = (k: SolarBodyKey): number => SOLAR_SYSTEM_IDS.indexOf(k) + 1;

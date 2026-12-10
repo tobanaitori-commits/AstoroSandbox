@@ -1,5 +1,5 @@
 /**
- * アプリに同梱した外部のデータ・画像の出典と使用許諾（右のパネルの「クレジット」タブ）。
+ * アプリに同梱した外部のデータ・画像・ライブラリ（計算に使う天体暦）の出典と使用許諾（右のパネルの「クレジット」タブ）。
  * 説明は src/i18n/{ja,en}.json の credits.items.<id>。files は public/data/ の下のファイル。
  */
 import dsoAtlas from '../../public/data/dso-atlas.json';
@@ -57,5 +57,13 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     licenseUrl: 'https://www.nasa.gov/nasa-brand-center/images-and-media/',
     url: 'https://visibleearth.nasa.gov/images/74092/july-blue-marble-next-generation',
     files: ['earth-bmng-july.jpg', 'earth-water.png'],
+  },
+  {
+    id: 'astronomyEngine',
+    attribution: 'Astronomy Engine (Don Cross)',
+    license: 'MIT License',
+    licenseUrl: 'https://github.com/cosinekitty/astronomy/blob/master/LICENSE',
+    url: 'https://github.com/cosinekitty/astronomy',
+    files: [],
   },
 ];

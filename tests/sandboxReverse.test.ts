@@ -10,7 +10,7 @@ describe('World：時間を逆に進める', () => {
     it(`進めて同じだけ戻すと元の状態・時刻・固有時間（1PN ${onePN ? 'あり' : 'なし'}）`, () => {
       const w = new World({ onePN });
       const sun = w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
-      const earth = w.add({ class: 'planet', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0 }, { point: [AU, 0, 0], normal: Y_UP }, 'circular');
+      const earth = w.add({ class: 'planet', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0, poleLonDeg: 90 }, { point: [AU, 0, 0], normal: Y_UP }, 'circular');
       if (!sun.ok || !earth.ok) throw new Error('place failed');
       const p0 = [...w.position(earth.id)];
       const v0 = [...w.velocity(earth.id)];
@@ -30,7 +30,7 @@ describe('World：時間を逆に進める', () => {
     const mk = () => {
       const w = new World({ onePN: false });
       w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
-      const e = w.add({ class: 'planet', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0 }, { point: [AU, 0, 0], normal: Y_UP }, 'circular');
+      const e = w.add({ class: 'planet', mass: 3.003e-6, radius: 0.009158, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0, poleLonDeg: 90 }, { point: [AU, 0, 0], normal: Y_UP }, 'circular');
       if (!e.ok) throw new Error('place failed');
       return { w, id: e.id };
     };

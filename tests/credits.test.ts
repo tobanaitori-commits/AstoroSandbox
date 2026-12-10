@@ -13,7 +13,7 @@ describe('DATA_CREDITS', () => {
     expect(DATA_CREDITS.length).toBeGreaterThan(0);
     for (const c of DATA_CREDITS) {
       expect(c.attribution.length).toBeGreaterThan(0);
-      expect(c.license).toMatch(/^CC|Public Domain/);
+      expect(c.license).toMatch(/^CC|Public Domain|MIT License/);
       expect(c.url).toMatch(/^https:\/\//);
       for (const f of c.files) expect(PUBLIC_FILES, f).toContain(f);
     }

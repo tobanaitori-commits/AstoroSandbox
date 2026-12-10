@@ -119,10 +119,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     displayTime: null,
     spinAxis: [0, 1, 0],
   };
-  if (spec.class === 'planet' && spec.obliquityDeg !== 0) {
-    const e = (spec.obliquityDeg * Math.PI) / 180;
-    out.spinAxis = [0, Math.cos(e), -Math.sin(e)];
-  }
+  if (spec.class === 'planet' && spec.obliquityDeg !== 0) out.spinAxis = spinAxisOf(spec.obliquityDeg, spec.poleLonDeg);
   if (view === 'rocky' && (spec.class === 'planet' || spec.class === 'comet')) {
     const s = light?.insolation ?? 0;
     const starTeffK = light?.starTeffK ?? 5772;
@@ -174,18 +171,47 @@ export interface StandPose {
 }
 
 /**
+ * 自転軸の傾き：+y を自転軸へ向ける回転（ADR 0027 V4・0040）。ε = obliquityDeg は黄道の北極からの角度、
+ * poleLonDeg は自転軸の北の黄経（90° なら x 軸まわりに −ε で (0, cos ε, −sin ε)：黄道 J2000 の地球の天の北極）。
+ * 一般の向きは「黄道の北極（+y）まわりに θ = poleLonDeg − 90° 回した座標で x 軸まわりに −ε」、つまり Ry(θ) Rx(−ε) Ry(−θ)。
+ * これは +y を自転軸へ向けるいちばん小さい回転で、closeView の tilt（setFromUnitVectors）と同じ。
+ * sandbox の座標は (X, Z, −Y)（X が春分点、黄経は +x から −z の向きに増える）なので Ry(θ) は黄経を θ 増やす。
+ */
+function tiltFn(obliquityDeg: number, poleLonDeg: number, inverse: boolean): (v: readonly number[]) => [number, number, number] {
+  const e = ((inverse ? -obliquityDeg : obliquityDeg) * Math.PI) / 180;
+  const ce = Math.cos(e);
+  const se = Math.sin(e);
+  const th = ((poleLonDeg - 90) * Math.PI) / 180;
+  const ct = Math.cos(th);
+  const st = Math.sin(th);
+  return (v) => {
+    // Ry(−θ)
+    const x0 = ct * v[0] - st * v[2];
+    const z0 = st * v[0] + ct * v[2];
+    // Rx(−ε)（逆は Rx(+ε)）
+    const y1 = ce * v[1] + se * z0;
+    const z1 = -se * v[1] + ce * z0;
+    // Ry(θ)
+    return [ct * x0 + st * z1, y1, -st * x0 + ct * z1];
+  };
+}
+
+/** 自転軸（慣性系の単位ベクトル） */
+export function spinAxisOf(obliquityDeg: number, poleLonDeg = 90): [number, number, number] {
+  return tiltFn(obliquityDeg, poleLonDeg, false)([0, 1, 0]);
+}
+
+/**
  * 岩石惑星の地表（経度 0、緯度 latDeg）に立つ観測者の姿勢（ADR 0027 V4）。
  * 天体の座標系は自転軸 +y、自転角 spin で岩石のシェーダーと同じ向きに回る（rockyShaders の rotY(n, −uSpin) の逆）：
  * 体固定の点 q = (cos φ, sin φ, …) は n = (cos φ sin s, sin φ, cos φ cos s)。
  * 自転軸の傾き ε は +y を (0, cos ε, −sin ε) へ向ける回転（closeView の tilt と同じ、x 軸まわりに −ε）。
  * h は半径に対する目の高さ。経度 lonDeg（東が正、ADR 0033）は体固定の点を自転軸まわりに回すので、自転角に足すのと同じ。
+ * poleLonDeg は自転軸の黄経（spinAxisOf、ADR 0040）。
  */
-export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: number, radius: number, h: number, lonDeg = 0): StandPose {
+export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: number, radius: number, h: number, lonDeg = 0, poleLonDeg = 90): StandPose {
   spin += (lonDeg * Math.PI) / 180;
-  const e = (obliquityDeg * Math.PI) / 180;
-  const ce = Math.cos(e);
-  const se = Math.sin(e);
-  const tilt = (v: [number, number, number]): [number, number, number] => [v[0], ce * v[1] + se * v[2], -se * v[1] + ce * v[2]];
+  const tilt = tiltFn(obliquityDeg, poleLonDeg, false);
   const phi = (latDeg * Math.PI) / 180;
   const cp = Math.cos(phi);
   const sp = Math.sin(phi);
@@ -199,13 +225,10 @@ export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: numbe
 }
 
 /** rockyStandPose の逆：慣性系の向き dir（天体の中心から）が上向きになる地点の緯度・経度 [deg]（ダブルクリックで降りる地点、ADR 0035） */
-export function siteFromDirection(obliquityDeg: number, spin: number, dir: readonly number[]): { latDeg: number; lonDeg: number } {
+export function siteFromDirection(obliquityDeg: number, spin: number, dir: readonly number[], poleLonDeg = 90): { latDeg: number; lonDeg: number } {
   const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
-  const e = (obliquityDeg * Math.PI) / 180;
-  const ce = Math.cos(e);
-  const se = Math.sin(e);
-  // tilt の逆（x 軸のまわりに −ε）
-  const v = [dir[0] / l, (ce * dir[1] - se * dir[2]) / l, (se * dir[1] + ce * dir[2]) / l];
+  // tilt の逆
+  const v = tiltFn(obliquityDeg, poleLonDeg, true)([dir[0] / l, dir[1] / l, dir[2] / l]);
   const lat = Math.asin(Math.max(-1, Math.min(1, v[1])));
   let lon = Math.atan2(v[0], v[2]) - spin;
   lon = Math.atan2(Math.sin(lon), Math.cos(lon));

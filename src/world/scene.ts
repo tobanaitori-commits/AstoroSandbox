@@ -38,6 +38,22 @@ export interface SceneDoc {
   site?: StandSite;
   /** 小惑星の大気突入の場面（任意、ADR 0039）：立つ天体の観測者から見る火球 */
   impact?: SceneImpact;
+  /** 時刻 0 の日時（任意、UTC の ISO 8601。日時を指定した太陽系、ADR 0040）。表示の日時 = epoch + 世界の時刻 */
+  epoch?: string;
+}
+
+/** シーンの日時として受け付ける範囲（年）。Astronomy Engine（VSOP87）の精度が保てるおよそ ±数千年のうち、使う範囲に絞った */
+export const EPOCH_YEAR_RANGE = { min: 1000, max: 3000 } as const;
+
+/** 日時の文字列 → 正規化した ISO 8601（範囲外・壊れた値は null） */
+export function parseEpoch(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > 40) return null;
+  const t = Date.parse(v);
+  if (!Number.isFinite(t)) return null;
+  const d = new Date(t);
+  const y = d.getUTCFullYear();
+  if (y < EPOCH_YEAR_RANGE.min || y > EPOCH_YEAR_RANGE.max) return null;
+  return d.toISOString();
 }
 
 /** ADR 0039：physics/fireball.ts の ImpactScenario と同じ項目（scene は物理に依存しないので形だけ写す） */
@@ -179,6 +195,7 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
         ring: flagOf(r.ring),
         obliquityDeg: num(r.obliquityDeg),
         spinPhaseDeg: num(r.spinPhaseDeg),
+        poleLonDeg: num(r.poleLonDeg),
       };
       break;
     case 'comet':
@@ -247,6 +264,8 @@ export function parseScene(raw: unknown): SceneDoc {
   if (site) doc.site = site;
   const impact = parseImpact(raw.impact, seen);
   if (impact) doc.impact = impact;
+  const epoch = parseEpoch(raw.epoch);
+  if (epoch) doc.epoch = epoch;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
     doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
@@ -268,5 +287,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.standOn !== undefined ? { standOn: doc.standOn } : {}),
     ...(doc.site ? { site: { ...doc.site } } : {}),
     ...(doc.impact ? { impact: { ...doc.impact } } : {}),
+    ...(doc.epoch ? { epoch: doc.epoch } : {}),
   };
 }

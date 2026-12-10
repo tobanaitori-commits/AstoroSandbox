@@ -37,9 +37,10 @@ export type BodySpec =
   /**
    * 惑星：radius は赤道半径、flattening は扁平率 (a − c)/a、rotationHours は自転周期、ring は 0／1（土星の環の比、ADR 0024 §2.1）、
    * obliquityDeg は自転軸の傾き [deg]（x 軸まわりに −ε：自転軸 = (0, cos ε, −sin ε)。地球なら黄道座標の天の北極、ADR 0027 V4）、
-   * spinPhaseDeg は時刻 0 の自転角 [deg]（観測地の地方恒星時を決める。書いていなければ 0）
+   * spinPhaseDeg は時刻 0 の自転角 [deg]（観測地の地方恒星時を決める。書いていなければ 0）、
+   * poleLonDeg は自転軸の北の黄経 [deg]（書いていなければ 90°：地球と同じ向き。ADR 0040）
    */
-  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number; obliquityDeg: number; spinPhaseDeg: number })
+  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number; obliquityDeg: number; spinPhaseDeg: number; poleLonDeg: number })
   /**
    * 彗星（ADR 0032）：radiusKm は核の半径 [km]、absMag は全光度の絶対等級 H（r = Δ = 1 au）、activityN は活動の指数 n
    * （m = H + 5 log Δ + 2.5 n log r）、dust は塵の割合（0 = ガスだけ・青いイオン尾、1 = 塵だけ・黄白色の塵の尾）
@@ -110,14 +111,15 @@ export const BODY_RANGES = {
     teffK: { min: 250, max: 3000, default: 1300 },
   },
   planet: {
-    // 月程度〜重水素燃焼の境目（約 13 木星質量）
-    mass: { min: 3.7e-8, max: 0.0124, default: EARTH_MASS },
+    // 冥王星・エウロパ程度〜重水素燃焼の境目（約 13 木星質量）。ADR 0040 で月から冥王星まで下げた
+    mass: { min: 5e-9, max: 0.0124, default: EARTH_MASS },
     radius: { min: 1000 * KM, max: 2.2 * JUPITER_RADIUS, default: EARTH_RADIUS },
     flattening: { min: 0, max: 0.2, default: 0 },
     rotationHours: { min: 0.1, max: 10000, default: 24 },
     // 0〜180°（90° を超えると逆行の自転：金星 177°）
     obliquityDeg: { min: 0, max: 180, default: 0 },
     spinPhaseDeg: { min: 0, max: 360, default: 0 },
+    poleLonDeg: { min: 0, max: 360, default: 90 },
   },
   comet: {
     // 核の半径：小さい彗星 0.1 km 〜 ヘール・ボップ彗星の約 30 km・C/2014 UN271 の約 60 km
@@ -191,6 +193,7 @@ export function clampSpec(s: BodySpec): BodySpec {
         ring: flag(s.ring),
         obliquityDeg: clamp(s.obliquityDeg, r.obliquityDeg),
         spinPhaseDeg: Number.isFinite(s.spinPhaseDeg) ? ((s.spinPhaseDeg % 360) + 360) % 360 : 0,
+        poleLonDeg: Number.isFinite(s.poleLonDeg) ? ((s.poleLonDeg % 360) + 360) % 360 : 90,
       };
     }
     case 'comet': {
@@ -225,7 +228,7 @@ export function defaultSpec(cls: BodyClass): NewBodySpec {
     }
     case 'planet': {
       const r = BODY_RANGES.planet;
-      return { class: cls, mass: r.mass.default, radius: r.radius.default, flattening: 0, rotationHours: r.rotationHours.default, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0 };
+      return { class: cls, mass: r.mass.default, radius: r.radius.default, flattening: 0, rotationHours: r.rotationHours.default, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0, poleLonDeg: 90 };
     }
     case 'comet': {
       const r = BODY_RANGES.comet;

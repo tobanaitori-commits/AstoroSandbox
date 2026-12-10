@@ -1738,6 +1738,10 @@
         "title": "Empty",
         "desc": "Empty space. Right-click to place any body."
       },
+      "solar-system": {
+        "title": "Solar System (now)",
+        "desc": "The real Solar System at the moment you open it: the Sun, the eight planets, the Moon, the Galilean moons (Io, Europa, Ganymede, Callisto) and Pluto. Positions and velocities come from an ephemeris (Astronomy Engine), with the real eccentric and inclined orbits, and gravity (1PN) moves them from there. Spin axes and rotation phases are real too, so standing on Earth shows the actual sky at this time. Use \"Date and time\" above to pick another date."
+      },
       "inner-solar-system": {
         "title": "Inner Solar System (Mercury to Jupiter)",
         "desc": "Sun, Mercury, Venus, Earth, Mars and Jupiter. Orbits are approximated as coplanar circles (the real ones are slightly elliptical and inclined). Jupiter's pull slowly perturbs the inner planets."
@@ -1887,11 +1891,20 @@
     "dragBlocked": "A body cannot be moved inside another body.",
     "dragging": "Moving (time is paused until you release)",
     "view": "Sandbox",
+    "date": {
+      "title": "Date and time",
+      "local": "{date} (this device's time)",
+      "utc": "{date} (UTC)",
+      "input": "Date and time (this device's time)",
+      "apply": "Solar System at this time",
+      "now": "Now",
+      "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 1000–3000."
+    },
     "meteor": {
       "title": "Meteors (Earth-like planet, Sun-like star)",
       "row": "{name}: ZHR {zhr}",
       "boost": "Count ×",
-      "note": "Radiants and speeds are computed from the parent bodies' orbits (109P/Swift–Tuttle, Phaethon, 55P/Tempel–Tuttle) and Earth's orbital velocity; activity follows the solar longitude (ZHR is the hourly count with the radiant at the zenith under a 6.5-mag sky). Brightness follows the population-index power law; colour follows speed (slow: yellow-orange, fast: greenish blue-white). ×1 is the real rate; ×10 and above are illustrative (the 1966 Leonid storm reached a ZHR of about 150,000). Watch at 1× speed: meteors last 0.1–1 s. Persistent trains are not drawn.",
+      "note": "Radiants and speeds are computed from the parent bodies' orbits (109P/Swift–Tuttle, Phaethon, 55P/Tempel–Tuttle) and Earth's orbital velocity; activity is set by Earth's distance from the meteoroid stream around the parent's orbit — the real Earth peaks on the calendar date, and an Earth moved to another orbit sees no shower (ZHR is the hourly count with the radiant at the zenith under a 6.5-mag sky). Brightness follows the population-index power law; colour follows speed (slow: yellow-orange, fast: greenish blue-white). ×1 is the real rate; ×10 and above are illustrative (the 1966 Leonid storm reached a ZHR of about 150,000). Watch at 1× speed: meteors last 0.1–1 s. Persistent trains are not drawn.",
       "name": {
         "perseids": "Perseids",
         "geminids": "Geminids",
@@ -2002,7 +2015,8 @@
       "hygDso": "Positions, sizes and brightness of 592 deep-sky objects (galaxies, nebulae, clusters)",
       "esoMilkyWay": "Milky Way background. Stars removed with StarNet2 (PixInsight), sky background subtracted and downscaled to 4096×2048 (stars are drawn from the catalog)",
       "esoDso": "Images of 93 nebulae, galaxies and globular clusters, including all 81 Messier objects other than open clusters and asterisms (open clusters are drawn from the star catalogue): 14 from ESO, 9 from ESA/Hubble, 58 from NOIRLab and 12 Legacy Surveys cutouts, aligned to the sky with their AVM coordinates, with stars removed by StarNet2 (globular clusters keep their stars; only catalogue stars were painted over)",
-      "nasaBlueMarble": "Cloud-free image of Earth's surface (July 2004). Used on a temperate planet with Earth's mass and size. The land/water mask was derived from the image colours."
+      "nasaBlueMarble": "Cloud-free image of Earth's surface (July 2004). Used on a temperate planet with Earth's mass and size. The land/water mask was derived from the image colours.",
+      "astronomyEngine": "Ephemeris for the dated Solar System (VSOP87 planets; positions and velocities of the Moon, Pluto and the Galilean moons; spin axes; Greenwich sidereal time). Used unmodified via the npm package astronomy-engine."
     }
   },
   "constellations": {

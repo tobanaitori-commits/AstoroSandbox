@@ -184,10 +184,15 @@ export class SkyOverlay {
 
     // ── 天体の名前 ──
     if (o.bodyNames) {
+      // 並びの先（重い天体）を優先し、画面で 12 px より近い天体は描かない（遠くから見た地球と月・木星と衛星。近づけば分かれる）
+      const placed: [number, number][] = [];
+      const near = 12 * dpr;
       for (const b of f.bodies) {
         if (L && b.dir[0] * L.up[0] + b.dir[1] * L.up[1] + b.dir[2] * L.up[2] < -0.02) continue;
         const s = proj(b.dir);
         if (!s) continue;
+        if (placed.some((q) => Math.hypot(q[0] - s[0], q[1] - s[1]) < near)) continue;
+        placed.push([s[0], s[1]]);
         g.strokeStyle = b.color;
         g.lineWidth = 1.2 * dpr;
         g.beginPath();

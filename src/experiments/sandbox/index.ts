@@ -62,7 +62,8 @@ import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter
 import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
 import { AU_KM } from '../../physics/cometImpact';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
-import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, type SceneDisplay, type SceneImpact, type SceneDoc, type Vec3 } from '../../world/scene';
+import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, parseEpoch, parseScene, serializeScene, type SceneDisplay, type SceneImpact, type SceneDoc, type Vec3 } from '../../world/scene';
+import { solarSystemScene } from '../../world/solarSystem';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import {
   advanceObserver,
@@ -104,6 +105,7 @@ import {
   PLANE_NORMAL,
   isSandboxPresetId,
   sandboxPresetScene,
+  SOLAR_SYSTEM_PRESET_EXTRA,
   type PlacePlane,
   type SandboxPresetId,
   DEFAULT_SCENE_CAMERA,
@@ -261,6 +263,8 @@ class SandboxExperiment implements ExperimentModule {
   private meteorInfo = '';
   /** 小惑星の大気突入の場面（ADR 0039）と、その軌跡の計算のとっておき */
   private impact: SceneImpact | null = null;
+  /** シーンの時刻 0 の日時 [ms、UTC]（日時を指定した太陽系、ADR 0040）。なければ null */
+  private epochMs: number | null = null;
   private fireball: { key: string; fb: Fireball } | null = null;
   /** 時間を過去へ進める（ADR 0033、World.advance の dt < 0） */
   private reverse = false;
@@ -368,6 +372,7 @@ class SandboxExperiment implements ExperimentModule {
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
     this.meteorBoost = doc.display?.meteorBoost ?? 1;
     this.impact = doc.impact ? { ...doc.impact } : null;
+    this.epochMs = doc.epoch ? Date.parse(doc.epoch) : null;
     // 重ね書きはシーンが書いていれば従い、なければ今の設定のまま（プリセットを切り替えても星座の名前などが消えない）
     if (doc.display?.overlay) this.overlayOpts = { ...DEFAULT_OVERLAY, ...doc.display.overlay };
     this.walkStart = this.closeClock;
@@ -815,7 +820,8 @@ class SandboxExperiment implements ExperimentModule {
             const rocky = standKindOf(b.spec) === 'rocky';
             const spin = rocky ? (closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(id)).rocky?.spin ?? 0) : 0;
             const obl = rocky && b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
-            const st = siteFromDirection(obl, spin, [hit[0] - bp[0], hit[1] - bp[1], hit[2] - bp[2]]);
+            const pl = rocky && b.spec.class === 'planet' ? b.spec.poleLonDeg : 90;
+            const st = siteFromDirection(obl, spin, [hit[0] - bp[0], hit[1] - bp[1], hit[2] - bp[2]], pl);
             this.site = clampStandSite({ ...this.site, latDeg: st.latDeg, lonDeg: st.lonDeg });
           }
           this.landing = { id, t: 0, from, to: null };
@@ -836,6 +842,18 @@ class SandboxExperiment implements ExperimentModule {
       case 'plane':
         if (typeof v === 'string' && (PLACE_PLANES as readonly string[]).includes(v)) this.plane = v as PlacePlane;
         return;
+      case 'solarDate': {
+        // 日時を指定した太陽系（ADR 0040）。今が日時のあるシーンなら視点・立つ地点・表示を引き継ぐ
+        const iso = parseEpoch(v);
+        if (!iso) return;
+        const keep = this.epochMs !== null ? serializeScene(this.currentScene()) : null;
+        const extra = keep
+          ? { view: keep.view, standOn: keep.standOn, site: keep.site, display: keep.display, time: keep.time } as Parameters<typeof solarSystemScene>[1]
+          : SOLAR_SYSTEM_PRESET_EXTRA;
+        const id = this.preset === 'solar-system' ? 'solar-system' : null;
+        this.loadDoc(ctx, parseScene(solarSystemScene(new Date(iso), extra)), id);
+        return;
+      }
       case 'loadScene': {
         // ファイルから読み込んだシーン JSON（ADR 0017 §2.5）。形式が違えば今のシーンのまま知らせる
         const doc = typeof v === 'string' ? parseSceneText(v) : null;
@@ -857,7 +875,8 @@ class SandboxExperiment implements ExperimentModule {
     if (kind === 'rocky') {
       const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(id)).rocky?.spin ?? 0;
       const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
-      up = rockyStandPose(obl, spin, this.site.latDeg, 1, 0, this.site.lonDeg).up;
+      const pl = b.spec.class === 'planet' ? b.spec.poleLonDeg : 90;
+      up = rockyStandPose(obl, spin, this.site.latDeg, 1, 0, this.site.lonDeg, pl).up;
     } else if (kind === 'sun') {
       up = rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg).up;
     }
@@ -1045,7 +1064,8 @@ class SandboxExperiment implements ExperimentModule {
         const bp = this.world.position(stand.id);
         const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(stand.id)).rocky?.spin ?? 0;
         const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
-        const pose = rockyStandPose(obl, spin, this.site.latDeg, stand.radius, rockyEyeHeight(b.derived, this.site.altitudeM), this.site.lonDeg);
+        const pl = b.spec.class === 'planet' ? b.spec.poleLonDeg : 90;
+        const pose = rockyStandPose(obl, spin, this.site.latDeg, stand.radius, rockyEyeHeight(b.derived, this.site.altitudeM), this.site.lonDeg, pl);
         this.camPos = [bp[0] + pose.pos[0], bp[1] + pose.pos[1], bp[2] + pose.pos[2]];
         this.standLocal = { east: pose.east, north: pose.north, up: pose.up };
         this.scale = stand.radius;
@@ -1304,6 +1324,9 @@ class SandboxExperiment implements ExperimentModule {
     const bodies = this.overlayOpts.bodyNames
       ? this.world.bodies
           .filter((b) => b.spec.id !== standId)
+          // 重い天体から（名前が重なれば重い方を出す）
+          .slice()
+          .sort((a, b) => b.derived.mass - a.derived.mass)
           .map((b) => {
             const p = this.world.position(b.spec.id);
             return {
@@ -2146,8 +2169,18 @@ class SandboxExperiment implements ExperimentModule {
     const stand = this.standBody();
     if (stand) doc.standOn = stand.id;
     if (this.impact) doc.impact = { ...this.impact };
+    const dateMs = this.currentDateMs();
+    if (dateMs !== null) {
+      const iso = parseEpoch(new Date(dateMs).toISOString());
+      if (iso) doc.epoch = iso;
+    }
     if (this.site.latDeg !== DEFAULT_STAND_SITE.latDeg || this.site.lonDeg !== DEFAULT_STAND_SITE.lonDeg || this.site.altitudeM !== DEFAULT_STAND_SITE.altitudeM || this.site.landscape) doc.site = { ...this.site };
     return doc;
+  }
+
+  /** 今の日時 [ms、UTC]：シーンの日時 + 世界の時刻（日時のないシーンは null） */
+  private currentDateMs(): number | null {
+    return this.epochMs === null ? null : this.epochMs + this.world.time * T0_SECONDS * 1000;
   }
 
   // ── テレメトリ ────────────────────────────────────────────
@@ -2248,6 +2281,7 @@ class SandboxExperiment implements ExperimentModule {
       siteLat: this.site.latDeg,
       meteorInfo: this.standBody() ? this.meteorInfo : '',
       meteorBoost: this.meteorBoost,
+      dateMs: this.currentDateMs() ?? -1,
       ovCompass: this.overlayOpts.compass,
       ovGridAltAz: this.overlayOpts.gridAltAz,
       ovGridEq: this.overlayOpts.gridEq,

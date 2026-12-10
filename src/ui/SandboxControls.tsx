@@ -509,6 +509,62 @@ function MeteorPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue
   );
 }
 
+/** ブラウザの地方時の datetime-local の値（YYYY-MM-DDTHH:MM） */
+function localInputValue(ms: number): string {
+  const d = new Date(ms);
+  const p = (x: number, n = 2) => String(x).padStart(n, '0');
+  return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 日時（ADR 0040）：日時のあるシーンは今の日時を出し、日時を選んでその時刻の太陽系にする（ブラウザの地方時で入力） */
+function DatePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const dateMs = num(s.dateMs);
+  const has = Number.isFinite(dateMs) && dateMs >= 0;
+  const [value, setValue] = useState('');
+  const shown = value || localInputValue(has ? dateMs : Date.now());
+  const apply = (ms: number) => {
+    if (Number.isFinite(ms)) send('solarDate', new Date(ms).toISOString());
+  };
+  const fmt = (ms: number, utc: boolean) =>
+    new Date(ms).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', ...(utc ? { timeZone: 'UTC' } : {}) });
+  return (
+    <>
+      <SubHeading>{t('sandbox.date.title')}</SubHeading>
+      {has && (
+        <div className="text-[11px] text-slate-300">
+          <div>{t('sandbox.date.local', { date: fmt(dateMs, false) })}</div>
+          <div className="text-slate-400">{t('sandbox.date.utc', { date: fmt(dateMs, true) })}</div>
+        </div>
+      )}
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        <input
+          type="datetime-local"
+          aria-label={t('sandbox.date.input')}
+          className="rounded border border-slate-600 bg-slate-900 px-1 py-0.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+          min="1000-01-01T00:00"
+          max="3000-12-31T23:59"
+          value={shown}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <ToggleButton active={false} onClick={() => apply(new Date(shown).getTime())}>
+          {t('sandbox.date.apply')}
+        </ToggleButton>
+        <ToggleButton
+          active={false}
+          onClick={() => {
+            setValue('');
+            apply(Date.now());
+          }}
+        >
+          {t('sandbox.date.now')}
+        </ToggleButton>
+      </div>
+      {smallNote(t, 'sandbox.date.note')}
+    </>
+  );
+}
+const smallNote = (t: TranslateFn, key: string) => <p className="mt-1 text-[10px] leading-snug text-slate-500">{t(key)}</p>;
+
 /**
  * 視点（ADR 0033）：宇宙から見るか、天体の上に立つか。立つときは天体・緯度・経度・高度を選ぶ。
  * 岩石惑星（衛星も同じ種類）と太陽に似た恒星に立てる
@@ -661,6 +717,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         ))}
       </select>
       {typeof s.preset === 'string' && s.preset !== '' && note(`sandbox.presets.${s.preset}.desc`)}
+      <DatePanel s={s} t={t} send={send} />
 
       <ViewpointPanel rows={rows} s={s} t={t} send={send} />
 

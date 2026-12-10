@@ -13,7 +13,7 @@ const doc: SceneDoc = {
   bodies: [
     { spec: { class: 'star', id: 1, name: '太陽', initialMass: 1, ageYr: 4.6e9 }, position: [0, 0, 0], velocity: [0, 0, 1e-7] },
     {
-      spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003489e-6, radius: 0.00915768, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0 },
+      spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003489e-6, radius: 0.00915768, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0, poleLonDeg: 90 },
       position: [215.032, 0, 0],
       velocity: [0, 0, -0.0693],
     },
@@ -68,7 +68,7 @@ describe('シーンの符号', () => {
     const many: SceneDoc = {
       ...doc,
       bodies: Array.from({ length: 32 }, (_, i) => ({
-        spec: { class: 'planet' as const, id: i + 1, name: 'x'.repeat(40), mass: 3.003489e-6, radius: 0.00915768291, flattening: 0.003352810665, rotationHours: 23.93447, ring: 1, obliquityDeg: 0, spinPhaseDeg: 0 },
+        spec: { class: 'planet' as const, id: i + 1, name: 'x'.repeat(40), mass: 3.003489e-6, radius: 0.00915768291, flattening: 0.003352810665, rotationHours: 23.93447, ring: 1, obliquityDeg: 0, spinPhaseDeg: 0, poleLonDeg: 90 },
         position: [211.440484 + i, -0.000635059167, 64.5096467] as [number, number, number],
         velocity: [0.124505251, 2.08270175e-7, -0.069342746] as [number, number, number],
       })),

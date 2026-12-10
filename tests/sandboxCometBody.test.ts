@@ -52,13 +52,13 @@ describe('彗星（comet）', () => {
     expect(b - a).toBeCloseTo(Math.PI / 2, 6);
   });
   it('惑星は核ではない', () => {
-    const earth = { id: 1, name: 'E', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, rotationHours: 24, obliquityDeg: 0, flattening: 0, ring: 0, spinPhaseDeg: 0 } as BodySpec;
+    const earth = { id: 1, name: 'E', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, rotationHours: 24, obliquityDeg: 0, flattening: 0, ring: 0, spinPhaseDeg: 0, poleLonDeg: 90 } as BodySpec;
     expect(closeViewParams(earth, deriveBody(earth), 0, { insolation: 1, starTeffK: 5772 }).rocky!.nucleus).toBe(false);
   });
 });
 
 describe('惑星の自転の位相（spinPhaseDeg：時刻 0 の自転角）', () => {
-  const earth = { id: 2, name: '', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 0, spinPhaseDeg: 90 };
+  const earth = { id: 2, name: '', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 0, spinPhaseDeg: 90, poleLonDeg: 90 };
   it('時刻 0 の自転角が位相になり、時間とともに進む', () => {
     const p0 = closeViewParams(earth, deriveBody(earth), 0).rocky!.spin;
     expect(p0).toBeCloseTo(Math.PI / 2, 12);

@@ -28,6 +28,7 @@ import cometHyakutake from '../../data/scenes/comet-hyakutake-1996.json';
 import cometNeowise from '../../data/scenes/comet-neowise-2020.json';
 import cometGreat from '../../data/scenes/comet-great-fictional.json';
 import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../../world/scene';
+import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem';
 
 /**
  * sandbox のシーンのプリセット（ADR 0016 §2.5、src/data/scenes/*.json）。
@@ -76,11 +77,14 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *   - asteroid-airburst（ADR 0039）：チェリャビンスク級（直径 19.5 m・19.16 km/s・突入角 18.3°）の小惑星が、北緯 55.16° の観測者の南 40 km の上空で
  *     最も明るくなる。2 月 15 日ごろの朝（太陽の時角 −40°）、15 秒後に突入。scripts/genImpactPreset.ts で作った。観測の日付・地点の再現ではない。
  *   - comet-great-fictional（ADR 0032）：架空の大彗星。地球の位置はネオワイズと同じ JPL の値、彗星は scripts/genCometPresets.ts の design で置いた放物線軌道
+ *   - solar-system（ADR 0040）：開いた時刻（分の単位で切り捨て）の太陽系。太陽・8 惑星・月・ガリレオ衛星・冥王星の位置と速度は
+ *     Astronomy Engine の太陽系の重心に対する値、自転軸と自転角は IAU WGCCRE 2015（src/world/solarSystem.ts）。JSON ではなくその場で作る。
  *   - comet-hyakutake-1996・comet-neowise-2020（ADR 0032）：太陽・地球・彗星の位置と速度は JPL Horizons のベクトル
  *     （1996-03-25 00:00 TDB・2020-07-15 20:00 TDB）。観測地の地方恒星時は地球の自転の位相で選んだ（scripts/genCometPresets.ts）。
  */
 
 export const SANDBOX_PRESET_IDS = [
+  'solar-system',
   'sun-earth',
   'inner-solar-system',
   'figure-eight',
@@ -115,7 +119,7 @@ export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
 
 /** 右のパネルのドロップダウンの分類（名前は i18n の sandbox.presetGroups.<id>） */
 export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly SandboxPresetId[] }[] = [
-  { id: 'solar', ids: ['sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'total-lunar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
+  { id: 'solar', ids: ['solar-system', 'sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'total-lunar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
   { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional', 'meteor-geminids', 'asteroid-airburst'] },
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
@@ -127,7 +131,10 @@ export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly Sandbox
 ];
 export const DEFAULT_SANDBOX_PRESET_ID: SandboxPresetId = 'sun-earth';
 
-const RAW: Record<SandboxPresetId, unknown> = {
+/** solar-system を開いたときの視点：太陽を中心に木星の軌道まで見える距離（約 6 au）、黄道の上 35° から */
+export const SOLAR_SYSTEM_PRESET_EXTRA: SolarSystemExtra = { view: { focus: 1, distance: 1300, yawDeg: 20, elevationDeg: 35 } };
+
+const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'sun-earth': sunEarth,
   'bh-companion': bhCompanion,
   'bh-precession': bhPrecession,
@@ -159,7 +166,8 @@ const RAW: Record<SandboxPresetId, unknown> = {
   empty,
 };
 
-export function sandboxPresetScene(id: SandboxPresetId): SceneDoc {
+export function sandboxPresetScene(id: SandboxPresetId, now: Date = new Date()): SceneDoc {
+  if (id === 'solar-system') return parseScene(solarSystemScene(new Date(Math.floor(now.getTime() / 60000) * 60000), SOLAR_SYSTEM_PRESET_EXTRA));
   return parseScene(RAW[id]);
 }
 

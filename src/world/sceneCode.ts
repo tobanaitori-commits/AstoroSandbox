@@ -6,6 +6,7 @@
  * v3（6C、ADR 0024 §2.1）で白色矮星に radiusKm・teffK、褐色矮星（bd）、惑星に flattening・rotationHours・ring を足した。
  * v4（ADR 0027 V4）で惑星に obliquityDeg（自転軸の傾き）を足した。
  * v5（ADR 0032）で惑星に spinPhaseDeg（時刻 0 の自転角）、彗星（cm）を足した。
+ * v6（ADR 0040）で惑星に poleLonDeg（自転軸の黄経）を足した。日時は "ep"（ISO 8601）。
  * 古い版の符号も読める（足した値は既定）。
  * を UTF-8 にして base64url（=なし）にする。数は有効数字 10 桁。単位系は scene.ts と同じ太陽単位（位置 R☉、速度 R☉/t₀、質量 M☉）。
  * 読み取りは parseScene を通す（範囲に収め、知らない種類・壊れた要素は捨てる）。壊れた符号は null。例外は投げない。
@@ -63,9 +64,15 @@ const PARAMS_V4: Record<BodyClass, readonly string[]> = {
 };
 
 /** 種類ごとのパラメータの並び（v5、ADR 0032：惑星の自転の位相、彗星） */
-const PARAMS: Record<BodyClass, readonly string[]> = {
+const PARAMS_V5: Record<BodyClass, readonly string[]> = {
   ...PARAMS_V4,
   planet: ['mass', 'radius', 'flattening', 'rotationHours', 'ring', 'obliquityDeg', 'spinPhaseDeg'],
+};
+
+/** 種類ごとのパラメータの並び（v6、ADR 0040：自転軸の黄経） */
+const PARAMS: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V5,
+  planet: ['mass', 'radius', 'flattening', 'rotationHours', 'ring', 'obliquityDeg', 'spinPhaseDeg', 'poleLonDeg'],
 };
 
 const r10 = (x: number) => Number(x.toPrecision(10));
@@ -101,7 +108,7 @@ export function encodeSceneCode(doc: SceneDoc): string {
       ...velocity.map(r10),
     ];
   });
-  const short: Record<string, unknown> = { v: 5, p: doc.gravity.onePN ? 1 : 0, b };
+  const short: Record<string, unknown> = { v: 6, p: doc.gravity.onePN ? 1 : 0, b };
   if (doc.view) {
     short.f = doc.view.focus;
     short.d = r10(doc.view.distance);
@@ -122,6 +129,7 @@ export function encodeSceneCode(doc: SceneDoc): string {
   }
   // 小惑星の大気突入（ADR 0039）：オブジェクトのまま
   if (doc.impact) short.im = { ...doc.impact };
+  if (doc.epoch) short.ep = doc.epoch;
   if (doc.observer) {
     const o = doc.observer;
     short.ob = [o.mode, o.body, r10(o.radiusRs), r10(o.yawDeg), r10(o.elevationDeg), o.split ? 1 : 0, r10(o.phaseDeg ?? 0), o.surface ? 1 : 0];
@@ -141,8 +149,8 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if ((r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5) || !Array.isArray(r.b)) return null;
-  const params = r.v === 1 ? PARAMS_V1 : r.v === 2 ? PARAMS_V2 : r.v === 3 ? PARAMS_V3 : r.v === 4 ? PARAMS_V4 : PARAMS;
+  if ((r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6) || !Array.isArray(r.b)) return null;
+  const params = r.v === 1 ? PARAMS_V1 : r.v === 2 ? PARAMS_V2 : r.v === 3 ? PARAMS_V3 : r.v === 4 ? PARAMS_V4 : r.v === 5 ? PARAMS_V5 : PARAMS;
   const bodies: Record<string, unknown>[] = [];
   for (const e of r.b) {
     if (!Array.isArray(e) || e.length < 9) continue;
@@ -163,6 +171,7 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   if (typeof r.ds === 'object' && r.ds !== null) full.display = r.ds;
   if (typeof r.so === 'number') full.standOn = r.so;
   if (typeof r.im === 'object' && r.im !== null) full.impact = r.im;
+  if (typeof r.ep === 'string') full.epoch = r.ep;
   if (Array.isArray(r.si)) {
     const [latDeg, lonDeg, altitudeM, landscape] = r.si as unknown[];
     full.site = { latDeg, lonDeg, altitudeM, landscape };
