@@ -1,3 +1,4 @@
+import { CLOUD_AMOUNT_DEFAULT } from '../../render/rocky/cloudAmount';
 import { panTarget, zoomAboutCursor } from '../../core/cameraZoom';
 import * as THREE from 'three';
 import type { CameraKeyframe } from '../../core/cameraPath';
@@ -237,6 +238,8 @@ class SandboxExperiment implements ExperimentModule {
   private corona = true;
   private starInterior = false;
   private probeRadius = 0.5;
+  /** 岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま） */
+  private cloudAmount = CLOUD_AMOUNT_DEFAULT;
   private walkStart = 0;
   private standOn: number | null = null;
   private exactId: number | null = null;
@@ -326,6 +329,7 @@ class SandboxExperiment implements ExperimentModule {
     this.corona = doc.display?.corona ?? true;
     this.starInterior = doc.display?.starInterior ?? false;
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
+    this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
     this.walkStart = this.closeClock;
     this.standOn = doc.standOn ?? null;
     // シーンが速さを決めていれば手動、なければ自動（ADR 0021 §6）
@@ -685,6 +689,10 @@ class SandboxExperiment implements ExperimentModule {
           if (v && !this.starInterior) this.walkStart = this.closeClock;
           this.starInterior = v;
         }
+        this.post?.resetHistory();
+        return;
+      case 'cloudAmount':
+        if (typeof v === 'number' && Number.isFinite(v)) this.cloudAmount = Math.max(0, Math.min(1, v));
         this.post?.resetHistory();
         return;
       case 'probeRadius':
@@ -1263,6 +1271,7 @@ class SandboxExperiment implements ExperimentModule {
         seed: id,
         atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
         eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived) : null,
+        cloudAmount: this.cloudAmount,
       },
       occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
     });
@@ -1695,6 +1704,7 @@ class SandboxExperiment implements ExperimentModule {
       doc.display = { band: this.band, toneMapping: this.toneMapping, grid: this.grid };
       if (this.earthCompare) doc.display.earthCompare = true;
       if (sunDisplay) Object.assign(doc.display, { spots: this.spots, corona: this.corona, starInterior: this.starInterior, probeRadius: this.probeRadius });
+      if (this.cloudAmount !== CLOUD_AMOUNT_DEFAULT) doc.display.cloudAmount = this.cloudAmount;
     }
     const stand = this.standBody();
     if (stand) doc.standOn = stand.id;
@@ -1793,6 +1803,7 @@ class SandboxExperiment implements ExperimentModule {
       corona: this.corona,
       starInterior: this.starInterior,
       probeRadius: this.probeRadius,
+      cloudAmount: this.cloudAmount,
       standOn: this.standBody()?.id ?? -1,
       closeId: this.closeId ?? -1,
       closeKind: this.closeKind() ?? '',

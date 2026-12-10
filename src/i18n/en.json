@@ -1901,7 +1901,9 @@
       "compact": "Compact objects and planets",
       "other": "Other"
     },
-    "presetCustom": "(your own arrangement)"
+    "presetCustom": "(your own arrangement)",
+    "cloudAmount": "Cloud amount",
+    "cloudAmountNote": "0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. Cloud shapes are illustrative."
   },
   "credits": {
     "title": "Data and image sources",

@@ -17,6 +17,7 @@
  *   - 光源の色：恒星の有効温度の黒体の色（太陽 5772 K で白）[APPROXIMATION]
  *   - 地形・海陸・雲の模様：fBm の演出 [ILLUSTRATIVE]。惑星ごとに uSeed でずらす
  */
+import { GLSL_CLOUD_AMOUNT } from './cloudAmount';
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
@@ -216,7 +217,7 @@ function surface(regime: PlanetRegime): string {
   albedo = mix(albedo, vec3(0.75, 0.80, 0.86), ice);
   float water = (1.0 - land) * (1.0 - ice);`
   }
-  float cloud = cloudCover(n);
+  float cloud = cloudCover(n) * (1.0 - gSurfaceView);
   vec3 nb = n;
   vec3 illum = groundIllum(n, n, uSunDir) * SUN_E * starColor();
   // 雲の影：地表から太陽へ向かう光線が雲の層（高さ CLOUD_H）を通る点の雲の量 [APPROXIMATION]
@@ -261,12 +262,14 @@ function surface(regime: PlanetRegime): string {
 /** 雲の量（地球型・凍結）。雲の層の高さ CLOUD_H は約 10 km（惑星の半径 6371 km に対して）[ILLUSTRATIVE の模様] */
 function cloudGlsl(regime: PlanetRegime): string {
   return /* glsl */ `
+${GLSL_CLOUD_AMOUNT}
 const float CLOUD_H = 0.0016;
+// 雲の量：気候の模様を、雲の量のスライダー（uCloudAmount、既定 0.5 = そのまま）で動かす
 float cloudCover(vec3 n) {
   vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
   float warp = p1FbmRot(cq * 0.9 + uSeed.yzx, 4) - 0.5;
   float c = p1FbmRot(vec3(cq.x, cq.y * 1.9, cq.z) * 0.55 + warp * 0.45 + uSeed, 6);
-  return smoothstep(${regime === 'icy' ? '0.58, 0.74' : '0.49, 0.68'}, c + 0.05 * sin(9.0 * n.y));
+  return cloudAmountCover(smoothstep(${regime === 'icy' ? '0.58, 0.74' : '0.49, 0.68'}, c + 0.05 * sin(9.0 * n.y)));
 }
 `;
 }
@@ -283,6 +286,8 @@ float gCrackK = 0.0;
 float gCrackW = 0.0;
 // 地表に立つときの日食の目の順応（ADR 0029、rockySurfaceFragment が決める）
 float gEyeGain = 1.0;
+// 地表に立つとき 1：地面に宇宙から見た雲の白さを混ぜない（雲はボリュームで描く。混ぜると曇りの日に地面が白くなった）。雲の影は残す
+float gSurfaceView = 0.0;
 vec3 shadeGround(vec3 n, vec3 V, vec3 vWorld, out float outT, out vec4 outGains) {
   float mu = clamp(dot(n, V), 0.0, 1.0);
   vec3 q = rotY(n, -uSpin);
@@ -473,6 +478,7 @@ void main() {
  *   密度：大きな尺度の雲の量は外からの描画と同じ cloudCover（晴れでも少し出るよう下限）、形は低周波の fBm を
  *         高さの形（雲底は平ら・上は丸く）と雲の量で切り、高周波の fBm で縁を削る [ILLUSTRATIVE の形]。
  *   光：消散係数 σ = 40 km⁻¹ × 密度（積雲の目安 20〜100 km⁻¹）、単散乱アルベド 1。恒星へ 3 歩の影の行進、
+ *       厚い層を拡散して抜ける光は two-stream（Bohren 1987）の T ≈ 1/(1 + 0.75 (1 − g) τ)、
  *       位相関数は前方 g = 0.8 と後方 g = −0.3 の HG の混合、多重散乱は Wrenninge (2013) のオクターブ近似（3 段）、
  *       空からの光は天空照度の表。標本ごとの積分は Hillaire (2015) のエネルギー保存の形 [APPROXIMATION]。
  *   観測者と雲の間は大気遠近法（雲の重みつき平均の距離までの散乱と透過率）。
@@ -496,8 +502,10 @@ float clDensity(vec3 lp, float cover, bool detail) {
   float hShape = smoothstep(0.0, 0.08, h01) * smoothstep(1.0, 0.45, h01);
   vec3 w = lp + vec3(0.012, 0.004, 0.0) * uTime;
   float shape = smoothstep(0.3, 0.72, p1Fbm(w * vec3(0.05, 0.05, 0.11) + uSeed * 0.1, 4));
-  float c = 0.3 + 0.5 * cover;
-  float d = clamp((shape * hShape - (1.0 - c)) / max(c, 1e-3), 0.0, 1.0);
+  // 晴れでも少し出る下限 0.3 は、雲の量のスライダーを下げると 0 へ（0 で快晴）
+  float c = (0.3 + 0.5 * cover) * min(1.0, 4.0 * clamp(uCloudAmount, 0.0, 1.0));
+  if (c < 1e-3) return 0.0;
+  float d = clamp((shape * hShape - (1.0 - c)) / c, 0.0, 1.0);
   if (detail && d > 0.0) {
     // もこもこした縁：|2n − 1| を反転した「うねり」の雑音で削る
     float e = 1.0 - abs(2.0 * p1Fbm(w * 0.28 + uSeed.yzx * 0.1, 2) - 1.0);
@@ -523,10 +531,12 @@ vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float 
   // 雲の量（大きな尺度）は層の中ほどの点で 1 回
   vec3 cm = normalize(ro + rd * (0.5 * (t0 + t1)));
   float cover = cloudCover(cm);
-  int N = clamp(uAtmoSteps * 2, 12, 64);
+  // 歩数は層の中の道のり（約 0.35 km ごと）、画質で上限（内蔵 GPU の Low でも 16 歩）
+  int N = min(cloudMarchSteps((t1 - t0) * Rkm), clamp(uAtmoSteps * 4, 16, 64));
   float dt = (t1 - t0) / float(N);
-  // 標本の位置を画素ごとにずらし、フレームごとに黄金比で回す（TAA が平均する。一時停止中も収束する）
-  float jit = fract(p1Hash13(vec3(gl_FragCoord.xy, 3.7)) + 0.61803399 * mod(uFrame, 64.0));
+  // 標本の位置を画素ごとにずらし、フレームごとに黄金比で回す（TAA が平均する。一時停止中も収束する）。
+  // ずらしは interleaved gradient noise（白色雑音だと粒が固まり、TAA が履歴を捨てた所でザラザラが見えた）
+  float jit = fract(interleavedGradientNoise(gl_FragCoord.xy) + 0.61803399 * mod(uFrame, 64.0));
   float cth = dot(rd, uSunDir);
   float ph[3];
   for (int k = 0; k < 3; k++) {
@@ -566,7 +576,13 @@ vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float 
     }
     float h01 = clamp((alt - CL_BASE) / (CL_TOP - CL_BASE), 0.0, 1.0);
     vec3 amb = at_skyIrradiance(dot(normalize(P), uSunDir)) * at_skyVis(normalize(P), uSunDir) * SUN_E * starColor() * mix(0.35, 1.0, h01);
-    vec3 Lin = sig * (sunT * sunCol * S + amb);
+    // 厚い雲の層を拡散して抜けてくる光（two-stream、保存散乱で T ≈ 1 / (1 + 0.75 (1 − g) τ)、g = 0.85）。
+    // 上の雲の光学的厚さ τ は今の密度 × 雲頂までの高さ。オクターブ近似（S）は数 km の先で光が尽きて、曇り空の雲底が暗い青になった
+    // ので、その分を等方な拡散光として足す（薄い所では重ならないよう 1 − e^(−0.1 τ) で入れる）[APPROXIMATION]
+    float tauUp = CL_SIGMA * d * max(CL_TOP - alt, 0.0);
+    float mu0 = max(dot(normalize(P), uSunDir), 0.0);
+    vec3 diffuse = sunT * sunCol * mu0 / (1.0 + 0.1125 * tauUp) / AT_PI * (1.0 - exp(-0.1 * tauUp));
+    vec3 Lin = sig * (sunT * sunCol * S + amb + diffuse);
     float tr = exp(-sig * dt * Rkm);
     L += T * Lin * (1.0 - tr) / max(sig, 1e-4);
     tSum += t * T * (1.0 - tr);
@@ -656,6 +672,7 @@ void main() {
   // 星空は順応の前の空の明るさで出るので掛けない
   float eyeGain = uOccN > 0 ? pow(max(at_eclipse(ro, uSunDir, uSunRadius), 0.03), -0.6) : 1.0;
   gEyeGain = eyeGain;
+  gSurfaceView = 1.0;
   if (onSphere || el < ridge - dip) {
     // 地面：球との交点、または地平線の丘（地平線までの距離の点で塗る）
     float t = onSphere ? max(g.x, 0.0) : sqrt(max(r * r - 1.0, 0.0));

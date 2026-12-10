@@ -1901,7 +1901,9 @@
       "compact": "コンパクト天体と惑星",
       "other": "その他"
     },
-    "presetCustom": "（自分で作った配置）"
+    "presetCustom": "（自分で作った配置）",
+    "cloudAmount": "雲の量",
+    "cloudAmountNote": "0.5 は気候で決まる量のまま、0 で快晴、1 で全天の雲。雲の形は演出です。"
   },
   "credits": {
     "title": "データと画像の出典",

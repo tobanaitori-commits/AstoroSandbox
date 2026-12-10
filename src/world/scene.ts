@@ -47,6 +47,8 @@ export interface SceneDisplay {
   corona?: boolean;
   starInterior?: boolean;
   probeRadius?: number;
+  /** 地球型・凍結の岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま。0 で快晴、1 で全天の雲） */
+  cloudAmount?: number;
 }
 
 /**
@@ -155,7 +157,7 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius } = raw.display;
+    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount } = raw.display;
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
     if (typeof grid === 'boolean') d.grid = grid;
@@ -164,6 +166,7 @@ export function parseScene(raw: unknown): SceneDoc {
     if (typeof corona === 'boolean') d.corona = corona;
     if (typeof starInterior === 'boolean') d.starInterior = starInterior;
     if (finite(probeRadius)) d.probeRadius = Math.max(0, Math.min(1, probeRadius));
+    if (finite(cloudAmount)) d.cloudAmount = Math.max(0, Math.min(1, cloudAmount));
     if (Object.keys(d).length > 0) doc.display = d;
   }
   const observer = parseObserver(raw.observer, seen);

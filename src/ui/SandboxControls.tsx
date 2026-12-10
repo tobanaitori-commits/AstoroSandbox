@@ -620,6 +620,21 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         />
       )}
       {note('sandbox.sunNote')}
+      {/* 岩石惑星（地球型・凍結）の雲の量 */}
+      {(s.rockyRegime === 'temperate' || s.rockyRegime === 'icy') && (
+        <>
+          <ValueSlider
+            label={t('sandbox.cloudAmount')}
+            range={{ min: 0, max: 1, default: 0.5 }}
+            value={typeof s.cloudAmount === 'number' ? s.cloudAmount : 0.5}
+            step={0.01}
+            digits={2}
+            format={(v) => v}
+            onChange={(v) => send('cloudAmount', v)}
+          />
+          {note('sandbox.cloudAmountNote')}
+        </>
+      )}
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (

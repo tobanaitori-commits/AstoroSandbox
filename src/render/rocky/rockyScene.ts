@@ -28,6 +28,8 @@ export interface RockyBody {
   atmoSteps: number;
   /** 地表に立つとき：目の高さ（惑星の半径の単位）。null なら外から見る */
   eyeHeight?: number | null;
+  /** 雲の量のスライダー（0〜1、既定 0.5 = 気候のまま） */
+  cloudAmount?: number;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
   occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
 }
@@ -59,6 +61,7 @@ export class RockyScene {
     uSunRadius: { value: 0.00465 },
     uAtSunRadius: { value: 0.00465 },
     uEyeH: { value: 1e-5 },
+    uCloudAmount: { value: 0.5 },
     uOcc: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uOccN: { value: 0 },
   };
@@ -164,6 +167,7 @@ export class RockyScene {
     const s = b.seed * 12.9898;
     this.body.uSeed.value.set(((Math.sin(s) * 43758.5453) % 1) * 17, ((Math.sin(s * 1.7) * 23421.631) % 1) * 17, ((Math.sin(s * 2.3) * 12345.678) % 1) * 17);
     this.body.uAtmoSteps.value = b.atmoSteps;
+    this.body.uCloudAmount.value = b.cloudAmount ?? 0.5;
     this.body.uTss.value = b.substellarK;
     this.body.uStarT.value = b.starTeffK;
     this.body.uDilution.value = b.dilution;

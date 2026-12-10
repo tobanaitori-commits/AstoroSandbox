@@ -317,10 +317,10 @@ describe('ADR 0025：太陽の近接描画の表示・光球に立つ', () => {
       version: 1,
       bodies: [{ id: 1, class: 'star', initialMass: 1, ageYr: 4.6e9, position: [0, 0, 0], velocity: [0, 0, 0] }],
       gravity: { onePN: true },
-      display: { spots: false, corona: false, starInterior: true, probeRadius: 1.4 },
+      display: { spots: false, corona: false, starInterior: true, probeRadius: 1.4, cloudAmount: -0.2 },
       standOn: 1,
     });
-    expect(doc.display).toEqual({ spots: false, corona: false, starInterior: true, probeRadius: 1 });
+    expect(doc.display).toEqual({ spots: false, corona: false, starInterior: true, probeRadius: 1, cloudAmount: 0 });
     expect(doc.standOn).toBe(1);
     const back = decodeSceneCode(encodeSceneCode(doc))!;
     expect(back.display).toEqual(doc.display);

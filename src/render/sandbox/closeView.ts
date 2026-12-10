@@ -91,7 +91,7 @@ export class CloseView {
       /** TAA のフレーム番号（SunScene の粒状斑のゆらぎ） */
       frame?: number;
       /** 岩石惑星のとき：模様の種（天体の ID）と大気の行進の歩数、地表に立つときの目の高さ（半径の単位） */
-      rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null };
+      rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null; cloudAmount?: number };
       /** 日食の遮蔽天体（ADR 0029）：中心（天体から、赤道半径の単位。回す前の向き）と半径 */
       occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
     },
@@ -141,6 +141,7 @@ export class CloseView {
         seed: o.rocky?.seed ?? 0,
         atmoSteps: o.rocky?.atmoSteps ?? 12,
         eyeHeight: o.rocky?.eyeHeight ?? null,
+        cloudAmount: o.rocky?.cloudAmount ?? 0.5,
         occluders: (o.occluders ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
           return { pos: [v.x, v.y, v.z] as const, radius: c.radius };
