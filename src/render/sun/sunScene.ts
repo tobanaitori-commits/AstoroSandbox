@@ -24,6 +24,7 @@ import {
   walkFragment,
   walkVertex,
 } from './sunShaders';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /**
  * 太陽シーン（Three.js のラスタ描画。HdrPostPipeline.sceneTarget へ描く）。
@@ -169,6 +170,8 @@ export class SunScene {
 
     // 全天背景（sandbox は自分のキューブマップに差し替える、ADR 0025）
     this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 } };
+    // 実在の星表（ADR 0028）。this.sky を広げるマテリアルへ一緒に渡す
+    Object.assign(this.sky, skyCatalogUniforms);
     mesh(
       new THREE.SphereGeometry(50, 48, 32),
       material(

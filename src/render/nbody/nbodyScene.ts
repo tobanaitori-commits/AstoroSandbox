@@ -26,6 +26,7 @@ import {
   waveVertex,
 } from './nbodyShaders';
 import { tdeDebrisFrame } from './tdeLayout';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /**
  * nbody-lab のラスタ描画（HdrPostPipeline.sceneTarget へ描く）。座標系・単位系は nbodyShaders.ts のとおり。
@@ -138,6 +139,8 @@ export class NbodyScene {
         lensSkyFragment,
         {
           uSkyCube: { value: skyCube },
+          // 実在の星表（ADR 0028）
+          ...skyCatalogUniforms,
           uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
           uPixelAngle: this.pixelAngle,
           uBandTheta: this.bandTheta,

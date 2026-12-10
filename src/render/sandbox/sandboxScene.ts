@@ -16,6 +16,7 @@ import {
   handleFragment,
   ringFragment,
 } from './sandboxShaders';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /**
  * sandbox のラスタ描画（ADR 0016 §2.7）。HdrPostPipeline.sceneTarget へ描く。
@@ -135,6 +136,8 @@ export class SandboxScene {
         lensSkyFragment,
         {
           uSkyCube: { value: skyCube },
+          // 実在の星表（ADR 0028）
+          ...skyCatalogUniforms,
           uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
           uPixelAngle: this.pixelAngle,
           uBandTheta: this.bandTheta,

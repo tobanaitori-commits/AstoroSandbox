@@ -14,6 +14,7 @@ import {
   planetVertex,
   starFragment,
 } from './stellarShaders';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /**
  * stellar-evolution のラスタ描画（HdrPostPipeline.sceneTarget へ描く）。座標系・単位系は stellarShaders.ts のとおり（AU）。
@@ -164,6 +165,8 @@ export class StellarScene {
         {
           ...this.lensU,
           uSkyCube: { value: skyCube },
+          // 実在の星表（ADR 0028）
+          ...skyCatalogUniforms,
           uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
           uPixelAngle: this.pixelAngle,
           uBandTheta: this.bandTheta,

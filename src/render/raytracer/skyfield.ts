@@ -9,6 +9,7 @@ import {
   SCINT_TERMS,
   SCINT_TERM_AMPLITUDE,
 } from '../../physics/scintillation';
+import { GLSL_SKY_CATALOG } from './skyCatalogGpu';
 
 /** GLSL の float リテラル（整数値にも小数点を付ける） */
 function f(x: number): string {
@@ -17,7 +18,8 @@ function f(x: number): string {
 
 /**
  * 高精細な全天スカイフィールド（GLSL ES 3.00）。[APPROXIMATION / ILLUSTRATIVE]
- *   - 星：球面セルハッシュによる手続き生成（実在の星表ではない）。
+ *   - 星：実在の星表（HYG v4.1、ADR 0028、skyCatalogGpu.ts）を読み込んだらそれを使う。読み込み前・失敗時は
+ *     球面セルハッシュによる手続き生成（実在の星表ではない）。
  *     微光星 4 層（S = 60, 140, 320, 700）と天の川（ダストレーン・バルジ・散光星雲）は
  *     `SkyCubemap`（512 px/面 HDR キューブマップ）に事前ベイクして 1 フェッチで参照し、
  *     明るい星 2 層（S = 11, 26）は毎フレーム高解像度・光線フットプリント付きで評価する。
@@ -31,7 +33,7 @@ function f(x: number): string {
  * 依存：GLSL_P1_COMMON（uNoise, uBlackbody, p1* 関数）。
  */
 
-const GLSL_SKYFIELD_CORE = /* glsl */ `
+export const GLSL_SKYFIELD_CORE = /* glsl */ `
 // 帯域の光子温度 hν/k [K]
 uniform float uBandTheta;
 
@@ -136,6 +138,7 @@ vec3 p1StarLayer(vec3 dir, float S, float prob, float peakMax, float seed, float
 /** 事前ベイク用 GLSL（天の川＋ダストレーン＋微光星 4 層をキューブマップへ書き出す） */
 export const GLSL_SKYFIELD_BAKE = /* glsl */ `
 ${GLSL_SKYFIELD_CORE}
+uniform float uStarOn;
 
 vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
   vec3 gc = galactic * dir;
@@ -179,6 +182,8 @@ vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
   faintStars += p1StarLayer(dir, 140.0, 0.22 * (0.45 + 1.3 * plane), 1.6, 47.0, sigmaCube, sigmaCube, 1.0, band, vec4(0.0));
   faintStars += p1StarLayer(dir, 320.0, 0.18 * (0.35 + 1.8 * plane), 0.8, 59.0, sigmaCube, sigmaCube, 1.0, band, vec4(0.0));
   faintStars += p1StarLayer(dir, 700.0, 0.16 * (0.25 + 2.4 * plane), 0.42, 73.0, sigmaCube, sigmaCube, 1.0, band, vec4(0.0));
+  // 実在の星表を読み込んだら、暗い星は SkyCubemap が星表の点で描き込む（ADR 0028）
+  faintStars *= 1.0 - uStarOn;
 
   float extScalar = dot(extinction, vec3(0.3333));
   vec3 mw;
@@ -203,6 +208,7 @@ ${GLSL_SKYFIELD_CORE}
 
 uniform samplerCube uSkyCube;
 uniform float uSkyCubeLdr;
+${GLSL_SKY_CATALOG}
 
 vec3 p1Grid(vec3 d, float pixelAngle) {
   float lat = asin(clamp(d.y, -1.0, 1.0));
@@ -237,6 +243,8 @@ vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band, vec4 
 
   float sigmaRef = pixelAngle * 0.62;
   float sigma = max(sigmaRef, footprint * 0.62);
+  // 実在の星表（ADR 0028）：減光は星の等級に入っているので天の川の塵（baked.a）は掛けない
+  if (uStarOn > 0.5) return bg + p1CatalogStars(dir, sigma, sigmaRef, g, band, scint);
   vec3 brightStars = vec3(0.0);
   brightStars += p1StarLayer(dir, 11.0, 0.30, 15.0, 0.0, sigma, sigmaRef, g, band, scint);
   brightStars += p1StarLayer(dir, 26.0, 0.30, 6.0, 17.0, sigma, sigmaRef, g, band, scint);

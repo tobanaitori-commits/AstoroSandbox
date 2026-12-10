@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLSL_P1_COMMON } from './glslPhase1Common';
 import { GLSL_SKYFIELD } from './skyfield';
+import { skyCatalogUniforms } from './skyCatalogGpu';
 
 /**
  * 通過可能ワームホールのフルスクリーン・レイトレーサー（SPEC §11 Phase 5）。
@@ -171,6 +172,8 @@ export class WormholeRaytracer {
       uEncodeLdr: n(0),
       uBandTheta: n(1),
       uSkyCube: { value: null },
+      // 実在の星表（ADR 0028）
+      ...skyCatalogUniforms,
       uSkyCubeLdr: n(0),
       uLut: { value: null },
       uLutHalf: n(1),

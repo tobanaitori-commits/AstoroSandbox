@@ -5,6 +5,7 @@ import { GLSL_SKYFIELD } from './skyfield';
 import { EARTH_ATMOSPHERE } from '../../physics/atmosphereScattering';
 import { ATMOSPHERE_STEPS, atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
 import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
+import { skyCatalogUniforms } from './skyCatalogGpu';
 
 /**
  * Phase 1 フルスクリーン・レイトレーサー（Painlevé–Gullstrand 座標, Milestone 1A）。
@@ -751,6 +752,8 @@ export class BhPhase1Raytracer {
       uShowGrid: n(0),
       uEncodeLdr: n(0),
       uSkyCube: { value: null },
+      // 実在の星表（ADR 0028）
+      ...skyCatalogUniforms,
       uSkyCubeLdr: n(0),
       uDiskEnabled: n(1),
       uDiskInner: n(3),

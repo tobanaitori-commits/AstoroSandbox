@@ -33,6 +33,7 @@ import {
   starFragment,
   surfaceVertex,
 } from './supernovaShaders';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /** リングの表示の輝度（以前の手で選んだ色 (1.0, 0.42, 0.5) の輝度） */
 const RING_LUMINANCE = 0.55;
@@ -184,6 +185,8 @@ export class SupernovaScene {
         skyFragment,
         {
           uSkyCube: { value: skyCube },
+          // 実在の星表（ADR 0028）
+          ...skyCatalogUniforms,
           uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
           uPixelAngle: this.pixelAngle,
           uBandTheta: this.bandTheta,

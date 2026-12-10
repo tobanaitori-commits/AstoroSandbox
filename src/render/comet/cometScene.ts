@@ -54,6 +54,7 @@ import {
   trailVertex,
   winterGroundFragment,
 } from './cometShaders';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /**
  * comet-showcase のラスタ描画（HdrPostPipeline.sceneTarget へ描く）。座標系・単位系は cometShaders.ts のとおり。
@@ -233,6 +234,8 @@ export class CometScene {
         skyFragment,
         {
           uSkyCube: { value: skyCube },
+          // 実在の星表（ADR 0028）
+          ...skyCatalogUniforms,
           uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
           uPixelAngle: this.pixelAngle,
           uBandTheta: this.bandTheta,

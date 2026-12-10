@@ -31,7 +31,7 @@ import { offlineFrameSeed, offlineSampleJitter, stripTiles } from '../../render/
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
-import { galacticRotationRowMajor } from '../../render/raytracer/skyfield';
+import { galacticFromSandbox } from '../../physics/starCatalog';
 import {
   cameraObserver,
   chooseExactBody,
@@ -276,7 +276,8 @@ class SandboxExperiment implements ExperimentModule {
     this.noise = createNoiseVolumeTexture();
     this.bbLut = createBlackbodyLutTexture();
     const g = new THREE.Matrix3();
-    g.set(...(galacticRotationRowMajor() as [number, number, number, number, number, number, number, number, number]));
+    // sandbox の座標系は黄道 J2000（x → 春分点、y → 黄道の北極、ADR 0028）。天の川・星・深宇宙天体を実際の向きに
+    g.set(...(galacticFromSandbox() as [number, number, number, number, number, number, number, number, number]));
     this.skyCube = new SkyCubemap(ctx.renderer, this.noise, this.bbLut, g);
     this.post = new HdrPostPipeline(ctx.renderer);
     this.raster = new SandboxScene(this.noise, this.bbLut, this.skyCube.texture, this.skyCube.encodeLdr, this.post.encodeLdr);

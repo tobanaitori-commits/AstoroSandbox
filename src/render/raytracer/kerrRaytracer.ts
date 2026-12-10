@@ -3,6 +3,7 @@ import { JET_SHAPE_EXPONENT } from '../../physics/kerr';
 import { KERR_P_BLOWUP_FACTOR } from '../../physics/kerrGeodesic';
 import { GLSL_P1_COMMON } from './glslPhase1Common';
 import { GLSL_SKYFIELD } from './skyfield';
+import { skyCatalogUniforms } from './skyCatalogGpu';
 
 /**
  * カー時空のフルスクリーン・レイトレーサー（Milestone 2A）。
@@ -435,6 +436,8 @@ export class KerrRaytracer {
       uBandTheta: n(1),
       uEncodeLdr: n(0),
       uSkyCube: { value: null },
+      // 実在の星表（ADR 0028）
+      ...skyCatalogUniforms,
       uSkyCubeLdr: n(0),
       uDiskEnabled: n(1),
       uDiskInner: n(6),

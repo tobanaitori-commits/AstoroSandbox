@@ -3,6 +3,7 @@ import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
 import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /**
  * sandbox の岩石惑星の近接描画（ADR 0027 V4）。座標系・単位系は rockyShaders.ts のとおり（惑星の半径 = 1）。
@@ -69,6 +70,8 @@ export class RockyScene {
     this.shared.uBlackbody.value = blackbody;
     this.shared.uEncodeLdr.value = encodeLdr ? 1 : 0;
     this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
+    // 実在の星表（ADR 0028）。this.sky を広げるマテリアルへ一緒に渡す
+    Object.assign(this.sky, skyCatalogUniforms);
     this.skyDome = this.mesh(
       new THREE.SphereGeometry(50, 48, 32),
       this.material(skyVertex, skyFragment, { ...this.sky, uPixelAngle: this.pixelAngle }, { side: THREE.BackSide, depthTest: false, depthWrite: false }),

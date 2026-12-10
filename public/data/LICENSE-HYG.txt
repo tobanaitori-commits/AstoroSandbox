@@ -1,0 +1,10 @@
+stars-hyg41.bin, dso-hyg.json
+
+Derived from the HYG Database by David Nash (astronexus), https://codeberg.org/astronexus/hyg
+  - hygdata_v41.csv: licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+  - misc/dso.csv:    licensed under CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/)
+
+Changes: positions converted to unit vectors (J2000), magnitudes and B-V quantized, the Sun removed,
+deep-sky objects filtered (galaxies/globulars V <= 10.5, planetaries V <= 12, nebulae >= 3', all Messier objects)
+and re-encoded by scripts/buildSkyCatalog.ts. These derived files are distributed under the same licenses
+(CC BY-SA 4.0 for the stars, CC BY-SA 2.5 for the deep-sky objects).

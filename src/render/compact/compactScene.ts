@@ -22,6 +22,7 @@ import {
   wireVertex,
 } from './compactShaders';
 import { RING_PARTICLE_COUNT, buildRingParticles } from './ringLayout';
+import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
 /**
  * 白色矮星・褐色矮星・ガス惑星のラスタ描画（HdrPostPipeline.sceneTarget へ描く）。
@@ -146,6 +147,8 @@ export class CompactScene {
 
     // 全天背景
     this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
+    // 実在の星表（ADR 0028）。this.sky を広げるマテリアルへ一緒に渡す
+    Object.assign(this.sky, skyCatalogUniforms);
     this.skyDome = mesh(
       new THREE.SphereGeometry(50, 48, 32),
       material(

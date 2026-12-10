@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLSL_P1_COMMON } from './glslPhase1Common';
-import { GLSL_SKYFIELD_BAKE } from './skyfield';
+import { GLSL_SKYFIELD_BAKE, GLSL_SKYFIELD_CORE } from './skyfield';
+import { equatorialFromSkyFrame } from '../../physics/starCatalog';
+import { dsoBakeMaterial, dsoGeometry, faintStarsBakeMaterial, faintStarsGeometry, loadSkyCatalog, onSkyCatalog, setSkyEquatorialFrame, skyCatalogUniforms } from './skyCatalogGpu';
 
 /**
  * 天の川と微光星群（S = 60..700）を事前ベイクする HDR キューブマップ。
@@ -9,6 +11,10 @@ import { GLSL_SKYFIELD_BAKE } from './skyfield';
  * 多層 3D-FBM（33 テクスチャフェッチ/px）と微光星ループを 1 回のキューブマップ参照へ置き換える。
  * 明るい星 2 層（S = 11, 26）は引き続きレイトレーサー内でリアルタイム評価し、
  * アインシュタインリング付近の鋭いレンズ像を保つ。
+ *
+ * 実在の星表（ADR 0028）を読み込んだら、手続きの微光星の代わりに星表の暗い星（V > 6.5）の点と
+ * 深宇宙天体の四角形を同じキューブマップへ加算で描き込み、もう一度ベイクする。
+ * 銀河の向き G（実験の座標系 → 銀河座標）から赤道座標への行列 E = Mᵀ G を作り、共有の uSkyEq に設定する。
  */
 const bakeVertexShader = /* glsl */ `
 out vec3 vDir;
@@ -53,6 +59,9 @@ export class SkyCubemap {
   private readonly material: THREE.ShaderMaterial;
   private readonly mesh: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
   private bakedBand = -1;
+  private readonly frameFromEq = { value: new THREE.Matrix3() };
+  private readonly catalogObjects: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
+  private readonly offCatalog: () => void;
 
   constructor(renderer: THREE.WebGLRenderer, noise: THREE.Data3DTexture, blackbody: THREE.DataTexture, galactic: THREE.Matrix3) {
     const gl = renderer.getContext();
@@ -80,6 +89,7 @@ export class SkyCubemap {
         uBand: { value: 0 },
         uBandTheta: { value: 1 },
         uEncodeLdr: { value: this.supportsFloat ? 0 : 1 },
+        uStarOn: skyCatalogUniforms.uStarOn,
       },
       side: THREE.BackSide,
       depthTest: false,
@@ -88,6 +98,38 @@ export class SkyCubemap {
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), this.material);
     this.mesh.frustumCulled = false;
     this.scene.add(this.mesh);
+    this.setFrame(galactic);
+    // 実在の星表（ADR 0028）。読み込めたら暗い星と深宇宙天体を描き込んでベイクし直す（低精度の LDR では描き込まない）
+    this.offCatalog = onSkyCatalog((d) => {
+      if (!this.supportsFloat) return;
+      const shared = {
+        uNoise: this.material.uniforms.uNoise,
+        uBlackbody: this.material.uniforms.uBlackbody,
+        uBandTheta: this.material.uniforms.uBandTheta,
+        uBand: this.material.uniforms.uBand,
+        uFrameFromEq: this.frameFromEq,
+      };
+      const stars = new THREE.Points(faintStarsGeometry(d.faint), faintStarsBakeMaterial(GLSL_P1_COMMON, GLSL_SKYFIELD_CORE, shared));
+      const dso = new THREE.Mesh(dsoGeometry(d.dsos), dsoBakeMaterial(GLSL_P1_COMMON, shared));
+      for (const o of [stars, dso]) {
+        o.frustumCulled = false;
+        o.renderOrder = 1;
+        this.scene.add(o);
+        this.catalogObjects.push({ geometry: o.geometry, material: o.material as THREE.Material });
+      }
+      this.invalidate();
+    });
+    void loadSkyCatalog();
+  }
+
+  /** 銀河の向きから、実験の座標系 ↔ 赤道座標の行列を設定する */
+  private setFrame(galactic: THREE.Matrix3): void {
+    // three の Matrix3 は列優先なので、行優先へ並べ替える
+    const e = galactic.elements;
+    const E = equatorialFromSkyFrame([e[0], e[3], e[6], e[1], e[4], e[7], e[2], e[5], e[8]]);
+    setSkyEquatorialFrame(E);
+    // 赤道座標 → 実験の座標系は転置（直交行列）
+    this.frameFromEq.value.set(E[0], E[3], E[6], E[1], E[4], E[7], E[2], E[5], E[8]);
   }
 
   get texture(): THREE.CubeTexture {
@@ -101,7 +143,10 @@ export class SkyCubemap {
   /** 観測波長が変わったとき（または初回）のみキューブマップを再ベイクする */
   ensureBaked(renderer: THREE.WebGLRenderer, band: number, bandTheta: number, galactic?: THREE.Matrix3): void {
     if (this.bakedBand === band && !galactic) return;
-    if (galactic) (this.material.uniforms.uGalactic.value as THREE.Matrix3).copy(galactic);
+    if (galactic) {
+      (this.material.uniforms.uGalactic.value as THREE.Matrix3).copy(galactic);
+      this.setFrame(galactic);
+    }
     if (this.bakedBand === band) return;
     this.bakedBand = band;
     this.material.uniforms.uBand.value = band;
@@ -114,6 +159,11 @@ export class SkyCubemap {
   }
 
   dispose(): void {
+    this.offCatalog();
+    for (const o of this.catalogObjects) {
+      o.geometry.dispose();
+      o.material.dispose();
+    }
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.target.dispose();

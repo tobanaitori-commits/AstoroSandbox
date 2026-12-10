@@ -72,7 +72,7 @@ export interface CloseViewParams {
   ring: boolean;
   /** シェーダーの表示時間 [s]。ガス惑星は世界の秒 / 1200、白色矮星・褐色矮星は null（実時間の演出 [ILLUSTRATIVE]） */
   displayTime: number | null;
-  /** 自転軸（慣性系、単位ベクトル）。惑星は (sin ε, cos ε, 0)、ほかは +y */
+  /** 自転軸（慣性系、単位ベクトル）。惑星は (0, cos ε, −sin ε)（黄道 J2000 の座標系で、地球の ε で天の北極、ADR 0028）、ほかは +y */
   spinAxis: [number, number, number];
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
   rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number };
@@ -107,7 +107,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
   };
   if (spec.class === 'planet' && spec.obliquityDeg !== 0) {
     const e = (spec.obliquityDeg * Math.PI) / 180;
-    out.spinAxis = [Math.sin(e), Math.cos(e), 0];
+    out.spinAxis = [0, Math.cos(e), -Math.sin(e)];
   }
   if (view === 'rocky' && spec.class === 'planet') {
     const s = light?.insolation ?? 0;
@@ -156,14 +156,14 @@ export interface StandPose {
  * 岩石惑星の地表（経度 0、緯度 latDeg）に立つ観測者の姿勢（ADR 0027 V4）。
  * 天体の座標系は自転軸 +y、自転角 spin で岩石のシェーダーと同じ向きに回る（rockyShaders の rotY(n, −uSpin) の逆）：
  * 体固定の点 q = (cos φ, sin φ, …) は n = (cos φ sin s, sin φ, cos φ cos s)。
- * 自転軸の傾き ε は +y を (sin ε, cos ε, 0) へ向ける回転（closeView の tilt と同じ、z 軸まわりに −ε）。
+ * 自転軸の傾き ε は +y を (0, cos ε, −sin ε) へ向ける回転（closeView の tilt と同じ、x 軸まわりに −ε）。
  * h は半径に対する目の高さ。
  */
 export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: number, radius: number, h: number): StandPose {
   const e = (obliquityDeg * Math.PI) / 180;
   const ce = Math.cos(e);
   const se = Math.sin(e);
-  const tilt = (v: [number, number, number]): [number, number, number] => [ce * v[0] + se * v[1], -se * v[0] + ce * v[1], v[2]];
+  const tilt = (v: [number, number, number]): [number, number, number] => [v[0], ce * v[1] + se * v[2], -se * v[1] + ce * v[2]];
   const phi = (latDeg * Math.PI) / 180;
   const cp = Math.cos(phi);
   const sp = Math.sin(phi);

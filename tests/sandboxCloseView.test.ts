@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BROWN_DWARF, EARTH_RADIUS_KM, GAS_GIANT, JUPITER_RADIUS_KM, WHITE_DWARF, gasGiantProperties, keplerAngularVelocity } from '../src/physics/compactCatalog';
 import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf } from '../src/render/sandbox/closeRouting';
 import { GAS_GIANT_TIME_SCALE } from '../src/render/compact/compactScene';
+import { equatorialFromSandbox, mat3MulVec } from '../src/physics/starCatalog';
 import { clampSpec, deriveBody, type BodySpec } from '../src/world/bodies';
 import { EARTH_MASS, JUPITER_MASS, KM } from '../src/world/units';
 
@@ -83,16 +84,23 @@ describe('closeViewParams：compact-objects のシェーダーに渡す値と同
 });
 
 describe('自転軸の傾き（ADR 0027 V4）', () => {
-  it('自転軸 = (sin ε, cos ε, 0)。傾きなしは +y', () => {
+  it('自転軸 = (0, cos ε, −sin ε)（sandbox は黄道 J2000 なので、地球の ε = 23.44° で天の北極を向く、ADR 0028）。傾きなしは +y', () => {
     expect(closeViewParams(earth, deriveBody(earth), 0).spinAxis).toEqual([0, 1, 0]);
     const tilted = clampSpec({ ...earth, obliquityDeg: 90 } as BodySpec);
     const a = closeViewParams(tilted, deriveBody(tilted), 0).spinAxis;
-    expect(a[0]).toBeCloseTo(1, 12);
+    expect(a[2]).toBeCloseTo(-1, 12);
     expect(a[1]).toBeCloseTo(0, 12);
     const sat = clampSpec({ ...gg, obliquityDeg: 26.73 } as BodySpec);
     const b = closeViewParams(sat, deriveBody(sat), 0).spinAxis;
-    expect(b[0]).toBeCloseTo(Math.sin((26.73 * Math.PI) / 180), 12);
+    expect(b[0]).toBeCloseTo(0, 12);
     expect(b[1]).toBeCloseTo(Math.cos((26.73 * Math.PI) / 180), 12);
+    expect(b[2]).toBeCloseTo(-Math.sin((26.73 * Math.PI) / 180), 12);
+  });
+  it('地球の傾き 23.4392911° の自転軸は天の北極（赤道座標の +z）', () => {
+    const e = clampSpec({ ...earth, obliquityDeg: 23.4392911 } as BodySpec);
+    const ax = closeViewParams(e, deriveBody(e), 0).spinAxis;
+    const pole = mat3MulVec(equatorialFromSandbox(), ax);
+    expect(pole[2]).toBeCloseTo(1, 6);
   });
 });
 
@@ -151,7 +159,7 @@ describe('岩石惑星の地表に立つ観測者の姿勢（ADR 0027 V4）', ()
     expect(dot(p.up, p.north)).toBeCloseTo(0, 12);
     expect(dot(p.east, p.north)).toBeCloseTo(0, 12);
     const e = (26.7 * Math.PI) / 180;
-    const axis = [Math.sin(e), Math.cos(e), 0];
+    const axis = [0, Math.cos(e), -Math.sin(e)];
     expect(dot(p.up, axis)).toBeCloseTo(Math.sin((35 * Math.PI) / 180), 12);
     // 北は自転軸の側
     expect(dot(p.north, axis)).toBeGreaterThan(0);

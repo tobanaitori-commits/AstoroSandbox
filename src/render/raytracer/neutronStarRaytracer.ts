@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLSL_P1_COMMON } from './glslPhase1Common';
 import { GLSL_SKYFIELD } from './skyfield';
+import { skyCatalogUniforms } from './skyCatalogGpu';
 
 /**
  * 中性子星・パルサーのフルスクリーン・レイトレーサー（Milestone 2C, GLSL ES 3.00）。
@@ -280,6 +281,8 @@ export class NeutronStarRaytracer {
       uNoise: { value: noise },
       uBlackbody: { value: blackbody },
       uSkyCube: { value: null },
+      // 実在の星表（ADR 0028）
+      ...skyCatalogUniforms,
       uSkyCubeLdr: n(0),
       uBandTheta: n(1),
       uJitterNdc: { value: new THREE.Vector2() },

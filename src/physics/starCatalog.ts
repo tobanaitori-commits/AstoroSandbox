@@ -1,0 +1,261 @@
+/**
+ * 実在の星表と深宇宙天体（ADR 0028）。three.js に依存しない部分（符号化・座標系・索引・表示の明るさ）。
+ *
+ * 出典：
+ *   - 星：HYG データベース v4.1（astronexus、CC BY-SA 4.0。ヒッパルコス・イェール輝星星表・グリーゼ星表の統合）。
+ *     位置は元期・分点 J2000.0、等級は V、色指数は B−V。
+ *   - 深宇宙天体：HYG の dso.csv（CC BY-SA 2.5。NGC/IC の改訂版 HCNGC・メシエ・コールドウェルなど）。大きさは長径・短径 [′]。
+ *   - 色指数 → 有効温度：Ballesteros (2012), EPL 97, 34008 の式（黒体の近似、誤差は数 % ）[APPROXIMATION]。
+ *   - 赤道座標 → 銀河座標：ESA (1997) Hipparcos Catalogue Vol. 1 §1.5.3 の行列（J2000）[ESTABLISHED]。
+ *   - 黄道傾斜角 ε₀ = 23°26′21.406″（IAU 2006、J2000）[ESTABLISHED]。
+ *
+ * 座標系：
+ *   - 赤道座標 J2000：x → 春分点、z → 天の北極、右手系。
+ *   - sandbox の座標系：黄道 J2000 で x → 春分点、y → 黄道の北極、z = x × y（sandbox は y が上なので黄道面が xz 面）。
+ *   - ほかの実験の座標系：今の天の川の向き（銀河座標への行列 G、演出で選んだもの）から E = Mᵀ G で赤道座標へ。
+ *     天の川の位置は今のまま、星と深宇宙天体はその天の川に対して実際の位置に来る。
+ *
+ * 表示の明るさ [ILLUSTRATIVE の圧縮]：
+ *   - 点の星：ピークの明るさ P₀ · 10^(−0.4 γ m)（γ = 0.6）。実際の 10^(−0.4 m) のままでは 6 等星が表示で見えないので、
+ *     プラネタリウムのソフトと同じく等級の差を圧縮する。明るさの順序は保つ。
+ *   - 広がった天体：平均の面輝度 μ = m + 2.5 log₁₀(面積 [″²]) から、表示 = 0.08 · 10^(−0.4 (μ − 21.5))（圧縮しない）。
+ *     0.08 は手続きの天の川の明るさに合わせた値。
+ */
+
+export type Vec3 = readonly [number, number, number] | readonly number[];
+
+export interface CatalogStar {
+  /** 赤道座標 J2000 の単位ベクトル */
+  dir: readonly number[];
+  /** 実視等級 V */
+  mag: number;
+  /** 色指数 B−V */
+  bv: number;
+}
+
+export type DsoKind = 'galaxy' | 'globular' | 'planetary' | 'emission' | 'reflection' | 'snr';
+
+export interface CatalogDso {
+  /** 赤経・赤緯 [deg]（J2000） */
+  ra: number;
+  dec: number;
+  kind: DsoKind;
+  /** 実視等級（不明なら表示の目安の等級） */
+  mag: number;
+  /** 長径・短径 [′] */
+  maj: number;
+  min: number;
+  /** 位置角 [deg]（北から東へ） */
+  pa: number;
+  name: string;
+}
+
+/** 毎フレーム描く明るい星の限界等級（これより暗い星はキューブマップへ焼く） */
+export const BRIGHT_STAR_MAG = 6.5;
+/** セルの索引の 1 面あたりの分割数と、隣のセルへ重複して入れる余白（セルの幅の割合） */
+export const STAR_CELL_GRID = 24;
+export const STAR_CELL_MARGIN = 0.35;
+/** 点の星の表示：P₀ と等級の圧縮 γ */
+export const STAR_P0 = 8;
+export const STAR_MAG_GAMMA = 0.6;
+/** 広がった天体の表示：基準の面輝度 [mag/″²] とそのときの表示の値 */
+export const SB_REF_MU = 21.5;
+export const SB_REF_DISPLAY = 0.08;
+
+/** 黄道傾斜角 J2000 [rad]（IAU 2006） */
+export const OBLIQUITY_J2000 = (23 + 26 / 60 + 21.406 / 3600) * (Math.PI / 180);
+
+/** 赤道座標 J2000 → 銀河座標（行優先 3×3。ESA 1997） */
+export const GALACTIC_FROM_EQUATORIAL: readonly number[] = [
+  -0.0548755604162154, -0.8734370902348850, -0.4838350155487132,
+  0.4941094278755837, -0.4448296299600112, 0.7469822444972189,
+  -0.8676661490190047, -0.1980763734312015, 0.4559837761750669,
+];
+
+export function mat3MulVec(m: readonly number[], v: readonly number[]): [number, number, number] {
+  return [
+    m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+    m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+    m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+  ];
+}
+
+export function mat3Mul(a: readonly number[], b: readonly number[]): number[] {
+  const out = new Array<number>(9);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) out[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+  return out;
+}
+
+export function mat3Transpose(m: readonly number[]): number[] {
+  return [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+}
+
+export function raDecToVec(ra: number, dec: number): [number, number, number] {
+  const c = Math.cos(dec);
+  return [c * Math.cos(ra), c * Math.sin(ra), Math.sin(dec)];
+}
+
+/** 実験の座標系 → 赤道座標（G は実験の座標系 → 銀河座標。E = Mᵀ G） */
+export function equatorialFromSkyFrame(galacticFromFrame: readonly number[]): number[] {
+  return mat3Mul(mat3Transpose(GALACTIC_FROM_EQUATORIAL), galacticFromFrame);
+}
+
+/** sandbox の座標系（黄道 J2000、y が黄道の北極）→ 赤道座標 */
+export function equatorialFromSandbox(): number[] {
+  const c = Math.cos(OBLIQUITY_J2000);
+  const s = Math.sin(OBLIQUITY_J2000);
+  // sandbox (x, y, z) → 黄道 (X, Y, Z) = (x, −z, y) → 赤道 = Rx(−ε)：(X, cY − sZ, sY + cZ)
+  // 列 = sandbox の基底：x → (1, 0, 0)、y → (0, −s, c)、z → (0, −c, −s)
+  return [1, 0, 0, 0, -s, -c, 0, c, -s];
+}
+
+/** sandbox の座標系 → 銀河座標（天の川を実際の向きに） */
+export function galacticFromSandbox(): number[] {
+  return mat3Mul(GALACTIC_FROM_EQUATORIAL, equatorialFromSandbox());
+}
+
+/** 色指数 B−V → 有効温度 [K]（Ballesteros 2012） */
+export function bvToTeff(bv: number): number {
+  const b = Math.max(-0.4, Math.min(2.5, bv));
+  return 4600 * (1 / (0.92 * b + 1.7) + 1 / (0.92 * b + 0.62));
+}
+
+/** 点の星の表示のピークの明るさ（画素の角幅で正規化、TAA の前の値） */
+export function starDisplayPeak(mag: number): number {
+  return STAR_P0 * 10 ** (-0.4 * STAR_MAG_GAMMA * mag);
+}
+
+/** 広がった天体の平均の面輝度（表示の値）。maj・min は長径・短径 [′] */
+export function dsoMeanSurfaceDisplay(mag: number, maj: number, min: number): number {
+  const areaArcsec2 = (Math.PI / 4) * maj * min * 3600;
+  const mu = mag + 2.5 * Math.log10(Math.max(areaArcsec2, 1));
+  return SB_REF_DISPLAY * 10 ** (-0.4 * (mu - SB_REF_MU));
+}
+
+// ── 2 進の符号化 ───────────────────────────────────────────
+// 頭 16 バイト：'ASK1'、版 1、件数、予約。1 件 10 バイト：int16 の x・y・z（× 32767）、等級 × 100、B−V × 1000（リトルエンディアン）
+const MAGIC = 0x314b5341; // 'ASK1'
+
+export function encodeStarCatalog(stars: readonly CatalogStar[]): ArrayBuffer {
+  const buf = new ArrayBuffer(16 + stars.length * 10);
+  const v = new DataView(buf);
+  v.setUint32(0, MAGIC, true);
+  v.setUint32(4, 1, true);
+  v.setUint32(8, stars.length, true);
+  let o = 16;
+  for (const s of stars) {
+    for (let i = 0; i < 3; i++) v.setInt16(o + i * 2, Math.round(s.dir[i] * 32767), true);
+    v.setInt16(o + 6, Math.round(Math.max(-3, Math.min(30, s.mag)) * 100), true);
+    v.setInt16(o + 8, Math.round(Math.max(-1, Math.min(32, s.bv)) * 1000), true);
+    o += 10;
+  }
+  return buf;
+}
+
+export function decodeStarCatalog(buf: ArrayBuffer): CatalogStar[] {
+  const v = new DataView(buf);
+  if (v.getUint32(0, true) !== MAGIC) throw new Error('not a star catalog');
+  const n = v.getUint32(8, true);
+  const out: CatalogStar[] = new Array(n);
+  let o = 16;
+  for (let k = 0; k < n; k++) {
+    const x = v.getInt16(o, true) / 32767;
+    const y = v.getInt16(o + 2, true) / 32767;
+    const z = v.getInt16(o + 4, true) / 32767;
+    const r = Math.hypot(x, y, z) || 1;
+    out[k] = { dir: [x / r, y / r, z / r], mag: v.getInt16(o + 6, true) / 100, bv: v.getInt16(o + 8, true) / 1000 };
+    o += 10;
+  }
+  return out;
+}
+
+// ── セルの索引 ───────────────────────────────────────────
+/** 立方体の面とセル（GLSL の p1StarCell と同じ割り当て） */
+export function cubeFaceCell(d: readonly number[], n: number): number {
+  const ax = Math.abs(d[0]);
+  const ay = Math.abs(d[1]);
+  const az = Math.abs(d[2]);
+  let f: number;
+  let u: number;
+  let v: number;
+  if (ax >= ay && ax >= az) {
+    f = d[0] > 0 ? 0 : 1;
+    u = d[2] / ax;
+    v = d[1] / ax;
+  } else if (ay >= az) {
+    f = d[1] > 0 ? 2 : 3;
+    u = d[0] / ay;
+    v = d[2] / ay;
+  } else {
+    f = d[2] > 0 ? 4 : 5;
+    u = d[0] / az;
+    v = d[1] / az;
+  }
+  const i = Math.min(n - 1, Math.max(0, Math.floor(((u + 1) / 2) * n)));
+  const j = Math.min(n - 1, Math.max(0, Math.floor(((v + 1) / 2) * n)));
+  return f * n * n + j * n + i;
+}
+
+export interface StarCells {
+  /** セルごとの (先頭, 件数)。長さ 6N² × 2 */
+  cells: Float32Array;
+  /** 項目ごとの (x, y, z, 温度と等級を詰めた値)。長さ entries × 4 */
+  data: Float32Array;
+  entries: number;
+}
+
+/** 温度 [K] と等級を 1 つの float へ：floor(T) + (m + 2) / 20（等級の分解能は約 0.07） */
+export function packTempMag(teff: number, mag: number): number {
+  return Math.floor(teff) + Math.min(0.999, Math.max(0, (mag + 2) / 20));
+}
+
+/** 明るい星をセルへ。余白（セルの幅 × margin）の内側に入る隣のセルにも重複して入れる */
+export function buildStarCells(stars: readonly CatalogStar[], n: number, margin: number): StarCells {
+  const lists: number[][] = Array.from({ length: 6 * n * n }, () => []);
+  const cellAngle = Math.PI / 2 / n;
+  const off = margin * cellAngle;
+  stars.forEach((s, k) => {
+    const d = s.dir;
+    // 接平面の 2 つの向き
+    const a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const e1 = normalize(cross(a, d));
+    const e2 = cross(d, e1);
+    const seen = new Set<number>();
+    for (const du of [-1, 0, 1])
+      for (const dv of [-1, 0, 1]) {
+        const p = normalize([d[0] + off * (du * e1[0] + dv * e2[0]), d[1] + off * (du * e1[1] + dv * e2[1]), d[2] + off * (du * e1[2] + dv * e2[2])]);
+        const c = cubeFaceCell(p, n);
+        if (!seen.has(c)) {
+          seen.add(c);
+          lists[c].push(k);
+        }
+      }
+  });
+  let entries = 0;
+  for (const l of lists) entries += l.length;
+  const cells = new Float32Array(6 * n * n * 2);
+  const data = new Float32Array(Math.max(entries, 1) * 4);
+  let o = 0;
+  lists.forEach((l, c) => {
+    cells[c * 2] = o;
+    cells[c * 2 + 1] = l.length;
+    for (const k of l) {
+      const s = stars[k];
+      data[o * 4] = s.dir[0];
+      data[o * 4 + 1] = s.dir[1];
+      data[o * 4 + 2] = s.dir[2];
+      data[o * 4 + 3] = packTempMag(bvToTeff(s.bv), s.mag);
+      o++;
+    }
+  });
+  return { cells, data, entries };
+}
+
+function cross(a: readonly number[], b: readonly number[]): number[] {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function normalize(v: readonly number[]): number[] {
+  const r = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / r, v[1] / r, v[2] / r];
+}
