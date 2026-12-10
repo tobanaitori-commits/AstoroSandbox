@@ -12,6 +12,17 @@
     "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
   },
   "hud": {
+    "qualityAuto": {
+      "gpu": "Chosen automatically from your GPU (estimated: {gpu}). If you pick another, it will be used from next time.",
+      "saved": "The quality you chose last time."
+    },
+    "gpuClass": {
+      "discrete": "discrete GPU",
+      "integrated": "integrated GPU",
+      "mobile": "mobile GPU",
+      "software": "software rendering",
+      "unknown": "unknown type"
+    },
     "telemetry": "Telemetry",
     "fps": "FPS",
     "frameTime": "Frame time [ms]",

@@ -1,3 +1,4 @@
+import { classifyGpu, initialQuality, loadSavedQuality, rendererString, saveQuality, type GpuClass } from './gpuTier';
 import * as THREE from 'three';
 import { evaluateCameraPath, type CameraKeyframe } from './cameraPath';
 import { OrbitCameraRig } from './cameraRig';
@@ -97,6 +98,8 @@ export class CoreEngine {
   private running = false;
   private disposed = false;
   private quality: QualityPreset = 'medium';
+  private gpuClass: GpuClass = 'unknown';
+  private qualitySource: 'saved' | 'gpu' | 'user' = 'gpu';
   private renderScale = 0.75;
   private readonly commandQueue: EngineCommand[] = [];
   private readonly resizeObserver: ResizeObserver;
@@ -160,7 +163,11 @@ export class CoreEngine {
     this.resizeObserver.observe(canvas);
     this.installInput();
     this.installContextLossHandlers();
-    this.applyQuality(this.quality);
+    // 品質の既定：保存した選択、なければ GPU の種類から（ADR 0027 §2.1）
+    this.gpuClass = classifyGpu(rendererString(this.renderer.getContext()));
+    const init = initialQuality(loadSavedQuality(), this.gpuClass);
+    this.qualitySource = init.source;
+    this.applyQuality(init.quality);
   }
 
   get context(): EngineContext {
@@ -282,6 +289,8 @@ export class CoreEngine {
       drawingBufferWidth: ctx.drawingBufferWidth,
       drawingBufferHeight: ctx.drawingBufferHeight,
       quality: this.quality,
+      gpuClass: this.gpuClass,
+      qualitySource: this.qualitySource,
       physicsHz: this.physicsHz,
       publishHz: this.store.publishCountPerSec,
       reactHz: this.store.notifyCountPerSec,
@@ -540,6 +549,8 @@ export class CoreEngine {
       switch (cmd.type) {
         case 'setQuality':
           this.applyQuality(cmd.quality);
+          this.qualitySource = 'user';
+          saveQuality(cmd.quality);
           break;
         case 'setDynamicResolution':
           this.dynamicResolution = cmd.enabled;

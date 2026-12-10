@@ -138,6 +138,9 @@ export interface EngineTelemetry {
   drawingBufferWidth: number;
   drawingBufferHeight: number;
   quality: QualityPreset;
+  /** GPU の種類の推定（ADR 0027 §2.1）と、品質をどこから選んだか（保存した選択／GPU から／いまユーザーが選んだ） */
+  gpuClass?: 'discrete' | 'integrated' | 'mobile' | 'software' | 'unknown';
+  qualitySource?: 'saved' | 'gpu' | 'user';
   /** 物理ループ（step）の実行レート [Hz] */
   physicsHz: number;
   /** Telemetry Store への書き込みレート [Hz] */

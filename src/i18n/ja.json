@@ -12,6 +12,17 @@
     "controlsHintSandbox": "ドラッグ：回す ／ 選んだ天体（◆）をドラッグ：動かす ／ ホイール：寄る・離れる ／ 右クリック：置く・操作 ／ クリック：選ぶ ／ F：追う ／ Space：一時停止 ／ Ctrl+Z：元に戻す ／ H：HUD"
   },
   "hud": {
+    "qualityAuto": {
+      "gpu": "GPU（{gpu}と推定）から自動で選びました。選び直すと、次からはその品質で始まります。",
+      "saved": "前回選んだ品質です。"
+    },
+    "gpuClass": {
+      "discrete": "単体 GPU",
+      "integrated": "内蔵 GPU",
+      "mobile": "携帯端末の GPU",
+      "software": "ソフトウェア描画",
+      "unknown": "種類が不明"
+    },
     "telemetry": "テレメトリ",
     "fps": "FPS",
     "frameTime": "フレーム時間 [ms]",

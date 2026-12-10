@@ -664,6 +664,11 @@ export function Hud({
           </ToggleButton>
         ))}
       </div>
+      {tel.qualitySource && tel.qualitySource !== 'user' && (
+        <p className="mt-1 text-[10px] leading-snug text-slate-500">
+          {t(`hud.qualityAuto.${tel.qualitySource}`, { gpu: t(`hud.gpuClass.${tel.gpuClass ?? 'unknown'}`) })}
+        </p>
+      )}
       <div className="mt-2">
         <ToggleButton
           active={tel.dynamicResolution}
