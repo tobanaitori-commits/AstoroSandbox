@@ -12,6 +12,13 @@ export function CreditsPanel({ t }: { t: TranslateFn }) {
           <li key={c.id} className="text-xs leading-relaxed">
             <div className="font-semibold text-slate-200">{c.attribution}</div>
             <div className="text-slate-400">{t(`credits.items.${c.id}`)}</div>
+            {c.details && (
+              <ul className="mt-1 list-disc pl-4 text-[11px] text-slate-500">
+                {c.details.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            )}
             <div className="text-slate-400">
               {t('credits.license')}：{' '}
               <a className="text-cyan-300 underline hover:text-cyan-200" href={c.licenseUrl} target="_blank" rel="noreferrer noopener">

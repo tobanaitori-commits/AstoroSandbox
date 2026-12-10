@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import {
+  DSO_PATCH_VISIBILITY,
+  dsoPatchGain,
+  dsoTileBasis,
+  type DsoAtlasPatch,
   BRIGHT_STAR_MAG,
   STAR_CELL_GRID,
   STAR_CELL_MARGIN,
@@ -26,6 +30,11 @@ import {
  * uSkyEq は「実験の座標系 → 赤道座標 J2000」。SkyCubemap が自分の銀河の向きから設定する（いま動いている実験のもの）。
  */
 
+/** 深宇宙天体の画像の数の上限（アトラスは 1024 px の区画 4×4） */
+export const MAX_DSO_PATCHES = 16;
+const DSO_ATLAS_GRID = 4;
+const DSO_TILE_PX = 1024;
+
 function emptyTexture(): THREE.DataTexture {
   const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
   t.needsUpdate = true;
@@ -38,7 +47,17 @@ export const skyCatalogUniforms = {
   uStarGrid: { value: STAR_CELL_GRID },
   uStarOn: { value: 0 },
   uSkyEq: { value: new THREE.Matrix3() },
+  // 深宇宙天体の画像のアトラス（ESO、星を除いたもの。public/data/dso-atlas.*）
+  uDsoTex: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture },
+  uDsoN: { value: 0 },
+  /** 中心（赤道座標）と tan(半分の幅) */
+  uDsoC: { value: Array.from({ length: MAX_DSO_PATCHES }, () => new THREE.Vector4()) },
+  /** 東の向きと明るさの係数 */
+  uDsoE: { value: Array.from({ length: MAX_DSO_PATCHES }, () => new THREE.Vector4()) },
+  /** 北の向きとアトラスの区画の番号 */
+  uDsoNo: { value: Array.from({ length: MAX_DSO_PATCHES }, () => new THREE.Vector4()) },
 };
+skyCatalogUniforms.uDsoTex.value.needsUpdate = true;
 
 /** 実験の座標系 → 赤道座標（行優先 3×3）を設定する */
 export function setSkyEquatorialFrame(rowMajor: readonly number[]): void {
@@ -93,6 +112,59 @@ export function onMilkyWayImage(cb: () => void): () => void {
   if (skyMilkyWayUniforms.uMwOn.value > 0.5) cb();
   else mwListeners.add(cb);
   return () => mwListeners.delete(cb);
+}
+
+let dsoLoading: Promise<DsoAtlasPatch[] | null> | null = null;
+let dsoLoaded: DsoAtlasPatch[] | null = null;
+const dsoListeners = new Set<(p: DsoAtlasPatch[]) => void>();
+
+/** 深宇宙天体の画像のアトラスを読み込む（1 回だけ）。読み込めたら一様変数を入れて登録した関数を呼ぶ */
+export function loadDsoAtlas(): Promise<DsoAtlasPatch[] | null> {
+  if (dsoLoading) return dsoLoading;
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  dsoLoading = (async () => {
+    try {
+      const r = await fetch(`${base}data/dso-atlas.json`);
+      if (!r.ok) return null;
+      const doc = (await r.json()) as { patches: DsoAtlasPatch[] };
+      const tex = await new THREE.TextureLoader().loadAsync(`${base}data/dso-atlas.jpg`);
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      const patches = doc.patches.slice(0, MAX_DSO_PATCHES);
+      const u = skyCatalogUniforms;
+      patches.forEach((p, i) => {
+        const b = dsoTileBasis(p.ra, p.dec);
+        u.uDsoC.value[i].set(b.c[0], b.c[1], b.c[2], p.tanHalf);
+        u.uDsoE.value[i].set(b.east[0], b.east[1], b.east[2], dsoPatchGain(p) * DSO_PATCH_VISIBILITY);
+        u.uDsoNo.value[i].set(b.north[0], b.north[1], b.north[2], p.tile);
+      });
+      u.uDsoTex.value = tex;
+      u.uDsoN.value = patches.length;
+      dsoLoaded = patches;
+      for (const cb of dsoListeners) cb(patches);
+      dsoListeners.clear();
+      return patches;
+    } catch {
+      return null;
+    }
+  })();
+  return dsoLoading;
+}
+
+/** アトラスを読み込んだら呼ぶ（読み込み済みならすぐ）。戻り値で登録を外す */
+export function onDsoAtlas(cb: (p: DsoAtlasPatch[]) => void): () => void {
+  if (dsoLoaded) cb(dsoLoaded);
+  else dsoListeners.add(cb);
+  return () => dsoListeners.delete(cb);
+}
+
+/** 画像で描く深宇宙天体の名前（星表の四角形を重ねない） */
+export function dsoAtlasHiddenNames(): Set<string> {
+  return new Set((dsoLoaded ?? []).flatMap((p) => p.hide));
 }
 
 export interface SkyCatalogData {
@@ -172,6 +244,34 @@ uniform highp sampler2D uStarData;
 uniform float uStarGrid;
 uniform float uStarOn;
 uniform mat3 uSkyEq;
+uniform highp sampler2D uDsoTex;
+uniform int uDsoN;
+uniform vec4 uDsoC[${MAX_DSO_PATCHES}];
+uniform vec4 uDsoE[${MAX_DSO_PATCHES}];
+uniform vec4 uDsoNo[${MAX_DSO_PATCHES}];
+
+// 深宇宙天体の画像（starCatalog.ts の dsoTileUv と同じ式）。向き dir は実験の座標系、footprint は画素の角幅 [rad]。
+// 詳細度は画素の角幅と区画の 1 テクセルの角幅から決める（自動の微分は区画の境目で飛んで、粗い段の平均が線になった）
+vec3 p1DsoPatches(vec3 dir, float footprint) {
+  if (uDsoN == 0) return vec3(0.0);
+  vec3 d = uSkyEq * dir;
+  for (int i = 0; i < ${MAX_DSO_PATCHES}; i++) {
+    if (i >= uDsoN) break;
+    float z = dot(d, uDsoC[i].xyz);
+    if (z <= 0.0) continue;
+    float t = uDsoC[i].w;
+    vec2 q = vec2(0.5 - dot(d, uDsoE[i].xyz) / z / (2.0 * t), 0.5 + dot(d, uDsoNo[i].xyz) / z / (2.0 * t));
+    if (any(lessThan(q, vec2(0.001))) || any(greaterThan(q, vec2(0.999)))) continue;
+    float tile = uDsoNo[i].w;
+    float gx = mod(tile, ${f(DSO_ATLAS_GRID)});
+    float gy = floor(tile / ${f(DSO_ATLAS_GRID)});
+    vec2 uv = (vec2(gx, ${f(DSO_ATLAS_GRID - 1)} - gy) + q) / ${f(DSO_ATLAS_GRID)};
+    float lod = clamp(log2(max(footprint, 1e-9) * ${f(DSO_TILE_PX)} / (2.0 * t)), 0.0, 8.0);
+    vec3 c = textureLod(uDsoTex, uv, lod).rgb;
+    return pow(c, vec3(2.2)) * uDsoE[i].w;
+  }
+  return vec3(0.0);
+}
 
 // src/physics/starCatalog.ts の cubeFaceCell と同じ割り当て。戻り値はセルのテクセル
 ivec2 p1StarCellTexel(vec3 d) {

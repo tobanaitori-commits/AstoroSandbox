@@ -2,6 +2,8 @@
  * アプリに同梱した外部のデータ・画像の出典と使用許諾（右のパネルの「クレジット」タブ）。
  * 説明は src/i18n/{ja,en}.json の credits.items.<id>。files は public/data/ の下のファイル。
  */
+import dsoAtlas from '../../public/data/dso-atlas.json';
+
 export interface DataCredit {
   id: string;
   /** 表示する出典（著作者の表記。翻訳しない） */
@@ -10,6 +12,8 @@ export interface DataCredit {
   licenseUrl: string;
   url: string;
   files: readonly string[];
+  /** 個々の画像の出典（あれば） */
+  details?: readonly string[];
 }
 
 export const DATA_CREDITS: readonly DataCredit[] = [
@@ -36,5 +40,14 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     url: 'https://www.eso.org/public/images/eso0932a/',
     files: ['milkyway-eso0932a-starless.jpg', 'LICENSE-ESO.txt'],
+  },
+  {
+    id: 'esoDso',
+    attribution: 'ESO — nebula and galaxy images',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    url: 'https://www.eso.org/public/images/',
+    files: ['dso-atlas.jpg', 'dso-atlas.json', 'LICENSE-ESO.txt'],
+    details: dsoAtlas.patches.map((p) => `${p.name} (${p.eso}): ${p.credit}`),
   },
 ];

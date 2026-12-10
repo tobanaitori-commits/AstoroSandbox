@@ -4,6 +4,9 @@ import { GLSL_SKYFIELD_BAKE, GLSL_SKYFIELD_CORE } from './skyfield';
 import { equatorialFromSkyFrame } from '../../physics/starCatalog';
 import {
   MW_IMAGE_DUPLICATE_DSOS,
+  dsoAtlasHiddenNames,
+  loadDsoAtlas,
+  onDsoAtlas,
   dsoBakeMaterial,
   dsoGeometry,
   faintStarsBakeMaterial,
@@ -77,6 +80,7 @@ export class SkyCubemap {
   private readonly catalogObjects: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
   private readonly offCatalog: () => void;
   private readonly offMilkyWay: () => void;
+  private readonly offDsoAtlas: () => void;
   private dsoMesh: THREE.Mesh | null = null;
   private dsos: readonly CatalogDso[] = [];
 
@@ -142,23 +146,29 @@ export class SkyCubemap {
     });
     void loadSkyCatalog();
     // 天の川の画像（ESO、星を除いたもの）。読み込めたら画像に写っている深宇宙天体を外してベイクし直す
-    this.offMilkyWay = onMilkyWayImage(() => {
-      if (this.dsoMesh) {
-        const old = this.dsoMesh.geometry;
-        this.dsoMesh.geometry = dsoGeometry(this.visibleDsos());
-        const entry = this.catalogObjects.find((o) => o.geometry === old);
-        if (entry) entry.geometry = this.dsoMesh.geometry;
-        old.dispose();
-      }
-      this.invalidate();
-    });
+    this.offMilkyWay = onMilkyWayImage(() => this.rebuildDsos());
     void loadMilkyWayImage();
+    // 深宇宙天体の画像（毎フレーム描く）。画像で描く天体の四角形を外す
+    this.offDsoAtlas = onDsoAtlas(() => this.rebuildDsos());
+    void loadDsoAtlas();
+  }
+
+  private rebuildDsos(): void {
+    if (this.dsoMesh) {
+      const old = this.dsoMesh.geometry;
+      this.dsoMesh.geometry = dsoGeometry(this.visibleDsos());
+      const entry = this.catalogObjects.find((o) => o.geometry === old);
+      if (entry) entry.geometry = this.dsoMesh.geometry;
+      old.dispose();
+    }
+    this.invalidate();
   }
 
   /** 天の川の画像を使うときは、画像に写っている天体（大小マゼラン雲など）を四角形で重ねない */
   private visibleDsos(): readonly CatalogDso[] {
-    if (skyMilkyWayUniforms.uMwOn.value < 0.5) return this.dsos;
-    return this.dsos.filter((o) => !MW_IMAGE_DUPLICATE_DSOS.includes(o.name));
+    const hidden = dsoAtlasHiddenNames();
+    if (skyMilkyWayUniforms.uMwOn.value > 0.5) for (const n of MW_IMAGE_DUPLICATE_DSOS) hidden.add(n);
+    return hidden.size === 0 ? this.dsos : this.dsos.filter((o) => !hidden.has(o.name));
   }
 
   /** 銀河の向きから、実験の座標系 ↔ 赤道座標の行列を設定する */
@@ -200,6 +210,7 @@ export class SkyCubemap {
   dispose(): void {
     this.offCatalog();
     this.offMilkyWay();
+    this.offDsoAtlas();
     for (const o of this.catalogObjects) {
       o.geometry.dispose();
       o.material.dispose();

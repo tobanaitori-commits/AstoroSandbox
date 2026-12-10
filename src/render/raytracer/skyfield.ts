@@ -248,6 +248,8 @@ vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band, vec4 
     baked.rgb = baked.rgb / max(1.0 - baked.rgb, vec3(1e-3));
   }
   vec3 bg = baked.rgb;
+  // 深宇宙天体の画像（ESO、毎フレーム画面の解像度で。キューブマップの 0.18° では塊になる）
+  if (band == 0) bg += p1DsoPatches(dir, max(footprint, pixelAngle));
   if (band == 0) {
     vec3 shift = p1BlackbodyChroma(5500.0 * g) / max(p1BlackbodyChroma(5500.0), vec3(1e-4)) * (g * g * g);
     bg *= shift;

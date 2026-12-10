@@ -7,6 +7,10 @@ import {
   GALACTIC_FROM_EQUATORIAL,
   STAR_CELL_GRID,
   bvToTeff,
+  DSO_PATCH_GAIN_DEFAULT,
+  dsoPatchGain,
+  dsoTileBasis,
+  dsoTileUv,
   milkyWayImageUv,
   buildStarCells,
   cubeFaceCell,
@@ -131,5 +135,39 @@ describe('milkyWayImageUv（ESO のパノラマ eso0932a の画素の位置）',
     expect(milkyWayImageUv(90 * deg, 0)[0]).toBeCloseTo(0.25, 12);
     expect(milkyWayImageUv(-90 * deg, 0)[0]).toBeCloseTo(0.75, 12);
     expect(milkyWayImageUv(Math.PI, 0)[0]).toBeCloseTo(0, 12);
+  });
+});
+
+describe('dsoTileUv（深宇宙天体の画像のタイル、北が上・東が左）', () => {
+  const deg = Math.PI / 180;
+  const b = dsoTileBasis(83.82, -5.39); // オリオン大星雲
+  const t = Math.tan(0.75 * deg);
+  it('中心はタイルの中央', () => {
+    const uv = dsoTileUv(raDecToVec(83.82 * deg, -5.39 * deg), b, t)!;
+    expect(uv[0]).toBeCloseTo(0.5, 9);
+    expect(uv[1]).toBeCloseTo(0.5, 9);
+  });
+  it('北（赤緯が大きい）は上、東（赤経が大きい）は左', () => {
+    const n = dsoTileUv(raDecToVec(83.82 * deg, -5.0 * deg), b, t)!;
+    expect(n[1]).toBeGreaterThan(0.7);
+    expect(n[0]).toBeCloseTo(0.5, 6);
+    const e = dsoTileUv(raDecToVec(84.2 * deg, -5.39 * deg), b, t)!;
+    expect(e[0]).toBeLessThan(0.3);
+  });
+  it('角度の幅の外・裏側は null', () => {
+    expect(dsoTileUv(raDecToVec(83.82 * deg, -7.0 * deg), b, t)).toBeNull();
+    expect(dsoTileUv(raDecToVec(263.82 * deg, 5.39 * deg), b, t)).toBeNull();
+  });
+});
+
+describe('dsoPatchGain（深宇宙天体の画像の明るさ）', () => {
+  it('円の中の平均が星表の平均の面輝度になる', () => {
+    const object = { name: 'M 42', mag: 4, maj: 90, min: 60, meanInObject: 0.05 };
+    expect(dsoPatchGain({ object }) * 0.05).toBeCloseTo(dsoMeanSurfaceDisplay(4, 90, 60), 9);
+  });
+  it('等級が仮の値（10）・天体なしは既定の係数、極端な値は範囲に収める', () => {
+    expect(dsoPatchGain({ object: { name: 'x', mag: 10, maj: 60, min: 60, meanInObject: 0.1 } })).toBe(DSO_PATCH_GAIN_DEFAULT);
+    expect(dsoPatchGain({ object: null })).toBe(DSO_PATCH_GAIN_DEFAULT);
+    expect(dsoPatchGain({ object: { name: 'x', mag: 1, maj: 60, min: 60, meanInObject: 1e-4 } })).toBe(4);
   });
 });

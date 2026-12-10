@@ -1,0 +1,293 @@
+{
+ "tile": 1024,
+ "grid": 4,
+ "patches": [
+  {
+   "eso": "eso1723a",
+   "name": "Orion Nebula (M42)",
+   "credit": "ESO/G. Beccari",
+   "ra": 83.78427708908696,
+   "dec": -5.478635243760726,
+   "tanHalf": 0.008826548960995568,
+   "tile": 0,
+   "max": 0.9872766733169556,
+   "hide": [
+    "M 42",
+    "M 43"
+   ],
+   "object": {
+    "name": "M 42",
+    "mag": 4,
+    "maj": 90,
+    "min": 60,
+    "meanInObject": 0.04842
+   }
+  },
+  {
+   "eso": "eso1403a",
+   "name": "Lagoon Nebula (M8)",
+   "credit": "ESO/VPHAS+ team",
+   "ra": 271.02604563231796,
+   "dec": -24.269613850358915,
+   "tanHalf": 0.008546053999579762,
+   "tile": 1,
+   "max": 0.9970676898956299,
+   "hide": [
+    "M 8",
+    "NGC 6526",
+    "NGC 6530",
+    "NGC 6533"
+   ],
+   "object": {
+    "name": "NGC 6533",
+    "mag": 4.48,
+    "maj": 90,
+    "min": 40,
+    "meanInObject": 0.11803
+   }
+  },
+  {
+   "eso": "eso0926a",
+   "name": "Eagle Nebula (M16)",
+   "credit": "ESO",
+   "ra": 274.7058485670684,
+   "dec": -13.763830420791605,
+   "tanHalf": 0.004711283510414656,
+   "tile": 2,
+   "max": 0.9996328353881836,
+   "hide": [
+    "M 16"
+   ],
+   "object": {
+    "name": "M 16",
+    "mag": 6,
+    "maj": 120,
+    "min": 25,
+    "meanInObject": 0.08304
+   }
+  },
+  {
+   "eso": "eso0930a",
+   "name": "Trifid Nebula (M20)",
+   "credit": "ESO",
+   "ra": 270.5768266761015,
+   "dec": -22.941773418818038,
+   "tanHalf": 0.0033558774126468075,
+   "tile": 3,
+   "max": 0.9928449392318726,
+   "hide": [
+    "Trifid nebula"
+   ],
+   "object": {
+    "name": "Trifid nebula",
+    "mag": 6.3,
+    "maj": 20,
+    "min": 20,
+    "meanInObject": 0.12846
+   }
+  },
+  {
+   "eso": "eso0925a",
+   "name": "Omega Nebula (M17)",
+   "credit": "ESO",
+   "ra": 275.20369608380395,
+   "dec": -16.1754493183499,
+   "tanHalf": 0.0012807760498844932,
+   "tile": 4,
+   "max": 0.9954402446746826,
+   "hide": [
+    "Omega nebula"
+   ],
+   "object": {
+    "name": "Omega nebula",
+    "mag": 6,
+    "maj": 20,
+    "min": 15,
+    "meanInObject": 0.11375
+   }
+  },
+  {
+   "eso": "eso1250a",
+   "name": "Carina Nebula",
+   "credit": "ESO. Acknowledgement: VPHAS+ Consortium/Cambridge Astronomical Survey Unit",
+   "ra": 161.28345020562136,
+   "dec": -59.86119143129026,
+   "tanHalf": 0.009744208398633936,
+   "tile": 5,
+   "max": 0.9858710765838623,
+   "hide": [
+    "eta Car nebula"
+   ],
+   "object": {
+    "name": "eta Car nebula",
+    "mag": 10,
+    "maj": 120,
+    "min": 120,
+    "meanInObject": 0.10762
+   }
+  },
+  {
+   "eso": "eso1424a",
+   "name": "Triangulum Galaxy (M33)",
+   "credit": "ESO",
+   "ra": 23.466921279843497,
+   "dec": 30.673793987276422,
+   "tanHalf": 0.009988564996718012,
+   "tile": 6,
+   "max": 0.9990076422691345,
+   "hide": [
+    "Triangulum galaxy"
+   ],
+   "object": {
+    "name": "Triangulum galaxy",
+    "mag": 5.8,
+    "maj": 70.8,
+    "min": 41.7,
+    "meanInObject": 0.06124
+   }
+  },
+  {
+   "eso": "eso0907a",
+   "name": "Helix Nebula (NGC 7293)",
+   "credit": "ESO",
+   "ra": 337.4102071947291,
+   "dec": -20.825076271519052,
+   "tanHalf": 0.0041235539411974996,
+   "tile": 7,
+   "max": 0.9993618130683899,
+   "hide": [
+    "Helix nebula"
+   ],
+   "object": {
+    "name": "Helix nebula",
+    "mag": 7.3,
+    "maj": 17.57,
+    "min": 17.57,
+    "meanInObject": 0.1473
+   }
+  },
+  {
+   "eso": "eso1152a",
+   "name": "Sculptor Galaxy (NGC 253)",
+   "credit": "ESO/INAF-VST. Acknowledgement: A. Grado/L. Limatola/INAF-Capodimonte Observatory",
+   "ra": 11.88100983456637,
+   "dec": -25.30100361981073,
+   "tanHalf": 0.005961459112227507,
+   "tile": 8,
+   "max": 0.9997384548187256,
+   "hide": [
+    "Sculptor galaxy"
+   ],
+   "object": {
+    "name": "Sculptor galaxy",
+    "mag": 7.8,
+    "maj": 27.5,
+    "min": 6.8,
+    "meanInObject": 0.15339
+   }
+  },
+  {
+   "eso": "eso0903a",
+   "name": "Centaurus A (NGC 5128)",
+   "credit": "ESO/WFI (Optical); MPIfR/ESO/APEX/A.Weiss et al. (Submillimetre); NASA/CXC/CfA/R.Kraft et al. (X-ray)",
+   "ra": 201.36656987869003,
+   "dec": -43.017494979536735,
+   "tanHalf": 0.003514651103813163,
+   "tile": 9,
+   "max": 0.9999766945838928,
+   "hide": [
+    "NGC 5128"
+   ],
+   "object": {
+    "name": "NGC 5128",
+    "mag": 6.8,
+    "maj": 25.7,
+    "min": 20,
+    "meanInObject": 0.03909
+   }
+  },
+  {
+   "eso": "eso0825a",
+   "name": "Southern Pinwheel (M83)",
+   "credit": "ESO",
+   "ra": 204.24830396563786,
+   "dec": -29.86975757919126,
+   "tanHalf": 0.0025840710159771036,
+   "tile": 10,
+   "max": 0.9998248815536499,
+   "hide": [
+    "M 83"
+   ],
+   "object": {
+    "name": "M 83",
+    "mag": 7.8,
+    "maj": 15.4,
+    "min": 13.1,
+    "meanInObject": 0.08705
+   }
+  },
+  {
+   "eso": "eso1340a",
+   "name": "Prawn Nebula (IC 4628)",
+   "credit": "ESO. Acknowledgement: Martin Pugh",
+   "ra": 254.30509658783225,
+   "dec": -40.41228220067036,
+   "tanHalf": 0.009288636739925556,
+   "tile": 11,
+   "max": 0.9944782257080078,
+   "hide": [
+    "IC 4628"
+   ],
+   "object": {
+    "name": "IC 4628",
+    "mag": 3.6,
+    "maj": 90,
+    "min": 90,
+    "meanInObject": 0.06272
+   }
+  },
+  {
+   "eso": "eso1105a",
+   "name": "Messier 78",
+   "credit": "ESO/Igor Chekalin",
+   "ra": 86.67288228093905,
+   "dec": 0.09481362346362147,
+   "tanHalf": 0.005189584979727521,
+   "tile": 12,
+   "max": 0.9958838224411011,
+   "hide": [
+    "M 78",
+    "NGC 2064",
+    "NGC 2067",
+    "NGC 2071"
+   ],
+   "object": {
+    "name": "NGC 2064",
+    "mag": 8.37,
+    "maj": 10,
+    "min": 10,
+    "meanInObject": 0.09833
+   }
+  },
+  {
+   "eso": "eso1135a",
+   "name": "Running Chicken Nebula (IC 2944)",
+   "credit": "ESO",
+   "ra": 174.7493303005561,
+   "dec": -63.509815433818524,
+   "tanHalf": 0.004996147274176829,
+   "tile": 13,
+   "max": 0.9757770299911499,
+   "hide": [
+    "lambda Cen nebula"
+   ],
+   "object": {
+    "name": "lambda Cen nebula",
+    "mag": 10,
+    "maj": 60,
+    "min": 60,
+    "meanInObject": 0.07188
+   }
+  }
+ ]
+}

@@ -1903,7 +1903,8 @@
     "items": {
       "hygStars": "Star catalog (119,000 stars: positions, magnitudes, colors), bundled in a converted format",
       "hygDso": "Positions, sizes and brightness of 592 deep-sky objects (galaxies, nebulae, clusters)",
-      "esoMilkyWay": "Milky Way background. Stars removed with StarNet2 (PixInsight), sky background subtracted and downscaled to 4096×2048 (stars are drawn from the catalog)"
+      "esoMilkyWay": "Milky Way background. Stars removed with StarNet2 (PixInsight), sky background subtracted and downscaled to 4096×2048 (stars are drawn from the catalog)",
+      "esoDso": "Images of 14 nebulae and galaxies (Orion, Lagoon, Eagle, Trifid, Omega and Carina nebulae, M33, Helix Nebula, NGC 253, Centaurus A, M83, IC 4628, M78, IC 2944), aligned to the sky with their AVM coordinates and with stars removed by StarNet2. Individual credits are in public/data/LICENSE-ESO.txt"
     }
   }
 }

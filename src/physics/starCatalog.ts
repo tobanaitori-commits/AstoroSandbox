@@ -268,3 +268,66 @@ export function milkyWayImageUv(l: number, b: number): [number, number] {
   const u = 0.5 - l / (2 * Math.PI);
   return [u - Math.floor(u), 0.5 + b / Math.PI];
 }
+
+/**
+ * 深宇宙天体の画像のタイル（アトラスの 1 区画）：天体の中心 c を接点にした心射図法（TAN）で、北が上・東が左の正方形。
+ * 半分の幅は tanHalf（= tan(半分の角度)）。scripts/buildDsoAtlas.py が同じ規約で画像を投影し直す。
+ */
+export interface DsoTileBasis {
+  c: [number, number, number];
+  east: [number, number, number];
+  north: [number, number, number];
+}
+
+export function dsoTileBasis(raDeg: number, decDeg: number): DsoTileBasis {
+  const ra = (raDeg * Math.PI) / 180;
+  const dec = (decDeg * Math.PI) / 180;
+  const c = raDecToVec(ra, dec);
+  const east: [number, number, number] = [-Math.sin(ra), Math.cos(ra), 0];
+  const north: [number, number, number] = [-Math.sin(dec) * Math.cos(ra), -Math.sin(dec) * Math.sin(ra), Math.cos(dec)];
+  return { c, east, north };
+}
+
+/** 赤道座標の向き d がタイルのどこに来るか（u は右が 1、v は上が 1）。後ろ側・外側なら null。シェーダーの p1DsoPatches と同じ式 */
+export function dsoTileUv(d: readonly number[], b: DsoTileBasis, tanHalf: number): [number, number] | null {
+  const z = d[0] * b.c[0] + d[1] * b.c[1] + d[2] * b.c[2];
+  if (z <= 0) return null;
+  const xi = (d[0] * b.east[0] + d[1] * b.east[1] + d[2] * b.east[2]) / z;
+  const eta = (d[0] * b.north[0] + d[1] * b.north[1] + d[2] * b.north[2]) / z;
+  const u = 0.5 - xi / (2 * tanHalf);
+  const v = 0.5 + eta / (2 * tanHalf);
+  return u < 0 || u > 1 || v < 0 || v > 1 ? null : [u, v];
+}
+
+/** 深宇宙天体の画像のアトラスの目録（public/data/dso-atlas.json、scripts/buildDsoAtlas.py） */
+export interface DsoAtlasPatch {
+  eso: string;
+  name: string;
+  credit: string;
+  ra: number;
+  dec: number;
+  tanHalf: number;
+  tile: number;
+  hide: string[];
+  /** 明るさを合わせる星表の天体と、その円の中の画像の平均（L / max） */
+  object: { name: string; mag: number; maj: number; min: number; meanInObject: number } | null;
+}
+
+/** 星表の等級が仮の値（HYG の散光星雲の 10 など）とみなす下限 */
+const PLACEHOLDER_MAG = 9.95;
+/** 拡大して見るときの見やすさ：面輝度に合わせた明るさをさらに 3 倍（[ILLUSTRATIVE]。M33 などの淡い銀河が見えなかった） */
+export const DSO_PATCH_VISIBILITY = 3;
+/** 星表で合わせられないときの係数・係数の範囲（[ILLUSTRATIVE]） */
+export const DSO_PATCH_GAIN_DEFAULT = 1.0;
+const DSO_PATCH_GAIN_RANGE = [0.25, 4] as const;
+
+/**
+ * 画像（L / max）→ 表示の単位の係数：天体の円の中の平均が、星表の平均の面輝度（dsoMeanSurfaceDisplay）になるように。
+ * 画像は見栄えのために強調されているので、合わせるのは平均だけ（模様の濃淡は画像のまま、[ILLUSTRATIVE]）。
+ */
+export function dsoPatchGain(p: Pick<DsoAtlasPatch, 'object'>): number {
+  const o = p.object;
+  if (!o || o.mag >= PLACEHOLDER_MAG || !(o.meanInObject > 0)) return DSO_PATCH_GAIN_DEFAULT;
+  const g = dsoMeanSurfaceDisplay(o.mag, o.maj, o.min) / o.meanInObject;
+  return Math.min(DSO_PATCH_GAIN_RANGE[1], Math.max(DSO_PATCH_GAIN_RANGE[0], g));
+}
