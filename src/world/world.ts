@@ -6,13 +6,17 @@
  * - 重力：N 体（DormandPrince45Integrator）＋ 1PN（EIH 方程式、PostNewtonianGravity、既定で ON）。時計（質量 0）も同じ配列に入れる。
  * - 時計の固有時間：dτ/dt = 1 − U/c² − v²/(2c²)、U = Σ_j G m_j / r_j（弱い重力の 1PN、Will §4）[ESTABLISHED（弱場）]。台形則で積分。
  *   どの天体にも同じ式で固有時間を持たせる（質量のある天体は自分自身の場を除く）。
- * - 接触は未計算（6D まで）：2 天体の距離が半径の和より小さくなったら、その時刻（二分法で詰める）で止めて contact を報告する。
+ * - 接触（ADR 0044）：2 天体の距離が半径の和より小さくなったら、その時刻へ二分法で詰め、相互作用の規則表（physics/interactionRules.ts）を当てはめる。
+ *   吸い込み（swallow）は小さい方を消して大きい方へ質量・運動量を足し、続きを積分する。表にない組（uncomputed）と、まだ適用しない結果は
+ *   その時刻で止めて contact を報告する（未計算）。出来事は events に残し、時間を戻して出来事の時刻を過ぎる・巻き戻しで戻ると元の天体に戻る。
+ *   配置の編集（元に戻す・やり直しを含む）をすると出来事の記録は消える（それより前へ時間を戻しても天体は戻らない）。
  * - 軌道のデータで動く天体（rails、ADR 0042）：積分せず、刻みごとに親の位置 + データの位置（日時 = epoch + 時刻）を書く。
  *   重力を及ぼさない・最短の力学的な時間に数えない [APPROXIMATION]。運動を置き直すと rails を外して積分する天体になる。
  * - 元に戻す（EditHistory）は配置とパラメータ。外した天体を戻すと、外した時点の位置・速度に戻る。時刻は戻らない。
  *   巻き戻し（snapshot / restore）は時刻と運動の状態だけで、配置は変えない（ADR 0014 §2.3）。
  */
 import { EditHistory } from '../core/editHistory';
+import { contactOutcome, type InteractionOutcome } from '../physics/interactionRules';
 import { DormandPrince45Integrator, createState, type NBodyState } from '../physics/nbodyIntegrators';
 import { PostNewtonianGravity } from '../physics/postNewtonian';
 import { MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
@@ -45,6 +49,19 @@ export interface WorldAdvance {
   contact: Contact | null;
   /** 1PN の展開の範囲外に近い組がある（GM/(rc²) の最大値） */
   maxCompactness: number;
+}
+
+/** 規則で天体が変わった出来事（ADR 0044） */
+export interface WorldEvent {
+  time: number;
+  outcome: InteractionOutcome;
+  ruleId: string;
+  /** 関わった 2 天体の id（1 つ目が吸い込む側・残る側） */
+  ids: [number, number];
+  /** 出来事の後に残った・できた天体の id */
+  resultIds: number[];
+  /** 関わった 2 天体の出来事の直前のパラメータ（名前の表示用） */
+  specs: [BodySpec, BodySpec];
 }
 
 export interface WorldSnapshot {
@@ -83,6 +100,11 @@ interface EditState {
   restoreMotion: number[];
 }
 
+interface EventRecord extends WorldEvent {
+  /** 出来事の直前の、関わった天体（時間を戻すとこれに戻す） */
+  before: EditBody[];
+}
+
 /** 名前の長さの上限（scene.ts の読み込みと同じ） */
 const NAME_MAX = 40;
 
@@ -114,6 +136,12 @@ export class World {
   contact: Contact | null = null;
   /** 配置・パラメータが変わるたびに増える（描画の作り直しの判定用） */
   version = 0;
+  /** 規則で天体が変わった出来事（時刻の順） */
+  private eventLog: EventRecord[] = [];
+  /** 出来事の数の通し番号（画面の知らせの判定用。時間を戻して消えても減らない） */
+  eventSerial = 0;
+  /** 時間を戻している間（規則を当てはめない） */
+  private reversing = false;
 
   constructor(options: { onePN?: boolean } = {}) {
     this.onePN = options.onePN ?? true;
@@ -133,6 +161,11 @@ export class World {
 
   get bodies(): readonly WorldBody[] {
     return this.specs.map((spec, i) => ({ spec, derived: this.derived[i] }));
+  }
+
+  /** 規則で天体が変わった出来事（時刻の順） */
+  get events(): readonly WorldEvent[] {
+    return this.eventLog.map(({ before: _b, ...e }) => e);
   }
 
   get gravityOnePN(): boolean {
@@ -320,11 +353,13 @@ export class World {
 
   private commit(next: EditBody[], key?: string, timeMs?: number, restoreMotion: readonly number[] = []): void {
     this.history.record(this.capture(restoreMotion), key !== undefined ? { key, time: timeMs } : {});
+    this.eventLog = [];
     this.rebuild(next);
   }
 
   /** 元に戻す／やり直しの状態を今に当てはめる：今もある天体は運動を続け、戻ってきた天体は保存した状態から */
   private applyEdit(target: EditState): void {
+    this.eventLog = [];
     const now = new Map(this.capture().bodies.map((b) => [b.spec.id, b]));
     if (target.onePN !== this.onePN) {
       this.onePN = target.onePN;
@@ -484,6 +519,28 @@ export class World {
   }
 
   private advanceBackward(d: number): WorldAdvance {
+    // 出来事の時刻ごとに区切って戻り、出来事の時刻で元の天体に戻す
+    let left = d;
+    let r: WorldAdvance = { contact: null, maxCompactness: this.maxCompactness() };
+    for (let guard = 0; guard < 1000 && left > 0; guard++) {
+      const ev = this.eventLog[this.eventLog.length - 1];
+      const t = this.s.time;
+      const toEv = ev && ev.time <= t && ev.time >= t - left ? t - ev.time : -1;
+      const chunk = toEv >= 0 ? toEv : left;
+      if (chunk > 0) {
+        r = this.backwardChunk(chunk);
+        if (r.contact) return r;
+      }
+      left -= chunk;
+      if (toEv >= 0) {
+        this.s.time = ev.time;
+        this.revertEvent();
+      } else break;
+    }
+    return r;
+  }
+
+  private backwardChunk(d: number): WorldAdvance {
     this.contact = null;
     const t0 = this.s.time;
     const tau0 = this.tau.slice();
@@ -491,11 +548,13 @@ export class World {
     this.integrator.reset();
     this.railSign = -1;
     this.railT0 = t0;
+    this.reversing = true;
     let r: WorldAdvance;
     try {
       r = this.advanceForward(d);
     } finally {
       this.railSign = 1;
+      this.reversing = false;
     }
     this.flipVelocities();
     this.integrator.reset();
@@ -532,12 +591,13 @@ export class World {
     return st;
   }
 
-  private advanceForward(dt: number): WorldAdvance {
+  private advanceForward(dt: number, depth = 0): WorldAdvance {
     if (this.contact || !(dt > 0) || this.s.count === 0) {
       if (!this.contact && dt > 0 && this.s.count === 0) this.s.time += dt;
       return { contact: this.contact, maxCompactness: this.maxCompactness() };
     }
     const n = this.s.count;
+    const end = this.s.time + dt;
     // 積分する天体（rails を除く）。rails がなければ状態そのもの
     const railMask = new Uint8Array(n);
     for (const a of this.active) railMask[a.i] = 1;
@@ -616,13 +676,72 @@ export class World {
       }
       at(hi);
       this.integrator.reset();
-      const h = this.s.time - prev.time;
-      for (let i = 0; i < n; i++) this.tau[i] = prevTau[i] + rates[i] * h;
+      const setTau = () => {
+        const h = this.s.time - prev.time;
+        for (let i = 0; i < n; i++) this.tau[i] = prevTau[i] + rates[i] * h;
+      };
+      setTau();
       const [a, b] = this.contactPair() ?? (hit as [number, number]);
+      // 規則を当てはめる（接触の直前の状態で）。当てはまらなければ止める（未計算）
+      if (!this.reversing && depth < 64 && this.ruleApplies(a, b)) {
+        at(lo);
+        this.integrator.reset();
+        setTau();
+        this.applyContactRule(a, b);
+        const rest = end - this.s.time;
+        return rest > 0 ? this.advanceForward(rest, depth + 1) : { contact: null, maxCompactness: this.maxCompactness() };
+      }
       this.contact = { a: this.specs[a].id, b: this.specs[b].id, time: this.s.time };
     }
     if (subset) this.integrator.reset();
     return { contact: this.contact, maxCompactness: this.maxCompactness() };
+  }
+
+  // ── 相互作用の規則（ADR 0044） ─────────────────────────────
+
+  private pairBody(i: number) {
+    return { cls: this.specs[i].class, mass: this.derived[i].mass, radius: this.derived[i].radius };
+  }
+
+  /** 接触の規則で、いま適用できる結果か（swallow だけ。merge などは 6D-2 以降） */
+  private ruleApplies(i: number, j: number): boolean {
+    return contactOutcome(this.pairBody(i), this.pairBody(j)).outcome === 'swallow';
+  }
+
+  /** 吸い込み：小さい方を消し、大きい方に質量（質量を持つ種類だけ）と運動量を足す。位置は大きい方のまま [APPROXIMATION] */
+  private applyContactRule(i: number, j: number): void {
+    const res = contactOutcome(this.pairBody(i), this.pairBody(j));
+    const big = res.absorber === 0 ? i : j;
+    const small = big === i ? j : i;
+    const list = this.capture().bodies;
+    const before = [list[big], list[small]].map((b) => ({ ...b, pos: [...b.pos] as Vec3, vel: [...b.vel] as Vec3 }));
+    const mb = this.derived[big].mass;
+    const ms = this.derived[small].mass;
+    const railBig = this.active.some((a) => a.i === big);
+    let vel = list[big].vel;
+    if (!railBig && mb + ms > 0) {
+      const vs = list[small].vel;
+      vel = [0, 1, 2].map((k) => (mb * vel[k] + ms * vs[k]) / (mb + ms)) as Vec3;
+    }
+    const spec = list[big].spec;
+    const nextSpec = 'mass' in spec && ms > 0 ? clampSpec({ ...spec, mass: spec.mass + ms } as BodySpec) : spec;
+    list[big] = { ...list[big], spec: nextSpec, vel };
+    const idBig = this.specs[big].id;
+    const idSmall = this.specs[small].id;
+    this.rebuild(list.filter((_, k) => k !== small));
+    this.eventLog.push({ time: this.s.time, outcome: res.outcome, ruleId: res.rule?.id ?? '', ids: [idBig, idSmall], resultIds: [idBig], specs: [before[0].spec, before[1].spec], before });
+    this.eventSerial++;
+  }
+
+  /** いちばん新しい出来事を取り消す（関わった天体を出来事の直前に戻す） */
+  private revertEvent(): void {
+    const ev = this.eventLog.pop();
+    if (!ev) return;
+    const gone = new Set([...ev.ids, ...ev.resultIds]);
+    const list = this.capture().bodies.filter((b) => !gone.has(b.spec.id));
+    list.push(...ev.before.map((b) => ({ ...b, pos: [...b.pos] as Vec3, vel: [...b.vel] as Vec3 })));
+    list.sort((x, y) => x.spec.id - y.spec.id);
+    this.rebuild(list);
   }
 
   // ── 巻き戻し ──────────────────────────────────────────────
@@ -639,6 +758,8 @@ export class World {
    * 積分器は作り直す（適応刻みの幅の履歴を捨てる）：同じスナップショットからは何度でも同じ結果になる（撮影、ADR 0018 §2.2）
    */
   restore(snap: WorldSnapshot): void {
+    // スナップショットより後の出来事を取り消す（消えた天体が戻る）
+    while (this.eventLog.length > 0 && this.eventLog[this.eventLog.length - 1].time > snap.time) this.revertEvent();
     const saved = new Map(snap.bodies.map((b) => [b.id, b]));
     const list = this.capture().bodies.map((b) => {
       const v = saved.get(b.spec.id);
@@ -673,6 +794,7 @@ export class World {
     this.s.time = 0;
     this.nextId = Math.max(0, ...doc.bodies.map((b) => b.spec.id)) + 1;
     this.history.clear();
+    this.eventLog = [];
   }
 
   /** 内部確認用：今の状態での接触の組（テスト・表示用） */

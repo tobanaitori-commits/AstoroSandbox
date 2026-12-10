@@ -1517,6 +1517,19 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 近接描画の岩石惑星の気候（テレメトリ） */
+  /** 規則で天体が変わった出来事の知らせ（ADR 0044）：新しい出来事から 8 秒（実時間）出す */
+  private eventNotice: { json: string; untilMs: number; serial: number } = { json: '', untilMs: 0, serial: 0 };
+
+  private eventState(): Record<string, TelemetryValue> {
+    const w = this.world;
+    const now = performance.now();
+    if (w.eventSerial !== this.eventNotice.serial) {
+      const ev = w.events[w.events.length - 1];
+      this.eventNotice = { serial: w.eventSerial, untilMs: ev ? now + 8000 : 0, json: ev ? JSON.stringify({ outcome: ev.outcome, rule: ev.ruleId, a: ev.specs[0], b: ev.specs[1] }) : '' };
+    }
+    return { eventNotice: now < this.eventNotice.untilMs ? this.eventNotice.json : '', eventsCount: w.events.length };
+  }
+
   private rockyState(): Record<string, TelemetryValue> {
     const b = this.closeId !== null && this.closeKind() === 'rocky' ? this.world.body(this.closeId) : undefined;
     if (!b) return { rockyRegime: '' };
@@ -2369,6 +2382,7 @@ class SandboxExperiment implements ExperimentModule {
       contact: w.contact !== null,
       contactA: w.contact?.a ?? -1,
       contactB: w.contact?.b ?? -1,
+      ...this.eventState(),
       strongField: strong,
       compactness: this.compactness,
       simTimeS: w.time * T0_SECONDS,

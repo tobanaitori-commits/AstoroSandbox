@@ -1141,7 +1141,7 @@
     "sbStarModel": "Star radius, temperature, luminosity: MIST evolutionary tracks (initial mass 1, 5, 15, 25 M☉)",
     "sbWdRadius": "White dwarf radius: Nauenberg (1972) mass–radius relation",
     "sbLensing": "Background bending by BHs: sum of weak-field deflections (nearest 3)",
-    "sbContact": "Contact, collisions, tidal disruption and mergers are not computed: the run stops at contact",
+    "sbContact": "Contacts follow the interaction rules (small bodies falling into black holes, stars, planets etc. are absorbed, conserving mass and momentum). Pairs not in the table (star–star, giant impacts, …) stop as not computed",
     "sbStrongField": "A pair is in strong gravity (GM/(rc²) > 0.05): the 1PN expansion loses accuracy",
     "sbDisplayTemp": "White dwarf / neutron star colour temperatures are fixed values (no cooling computed)",
     "sbPlanetShading": "Planet colours and brightness (light compressed by square root)",
@@ -1643,7 +1643,7 @@
     "display": "Display",
     "exaggerate": "Easy to see (minimum size)",
     "exaggerateNote": "Off = true size (distant bodies may vanish below a pixel).",
-    "contactBanner": "{a} and {b} touched. Contact physics is not computed, so the run stops here. Undo (Ctrl+Z) or rewind and rearrange.",
+    "contactBanner": "{a} and {b} touched. This pair is not in the interaction rules (not computed), so the simulation stopped here. Undo (Ctrl+Z) or rewind and place them again.",
     "strongFieldBanner": "Strong gravity: GM/(rc²) = {v}. Beyond the comfortable range of the 1PN approximation.",
     "classes": {
       "black_hole": "Black hole",
@@ -2011,6 +2011,23 @@
         "W": "W",
         "NW": "NW"
       }
+    },
+    "events": {
+      "swallow": "{b} fell into {a} and was absorbed (its mass and momentum were added to {a}).",
+      "merge": "{a} and {b} merged.",
+      "tidal_disruption": "{b} was torn apart by the tides of {a}.",
+      "breakup": "{b} broke up in the tides of {a}.",
+      "atmospheric_entry": "{b} entered the atmosphere of {a}.",
+      "uncomputed": "Contact between {a} and {b} is not computed."
+    },
+    "eventRules": {
+      "bh_bh_merge": "(rule: black hole merger)",
+      "bh_swallow": "(rule: nothing comes back out of a black hole)",
+      "ns_swallow_small": "(rule: small body falling onto a neutron star)",
+      "wd_swallow_small": "(rule: small body falling onto a white dwarf)",
+      "star_engulf": "(rule: planet or small body falling into a star, mass ratio up to 2%)",
+      "bd_swallow_small": "(rule: small body falling onto a brown dwarf)",
+      "planet_impact_small": "(rule: small body hitting a planet, mass ratio up to 0.1%; craters and entry flashes come in 6D-4)"
     }
   },
   "credits": {

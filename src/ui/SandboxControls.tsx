@@ -942,6 +942,22 @@ export function SandboxTable({ tel, t, send }: { tel: EngineTelemetry; t: Transl
 }
 
 /** 画面の上：接触で止まった・強い重力の知らせ */
+/** 規則で天体が変わった出来事の知らせ（ADR 0044） */
+function EventNotice({ json, t }: { json: string; t: TranslateFn }) {
+  let ev: { outcome: string; rule: string; a: SandboxBodyRow['spec']; b: SandboxBodyRow['spec'] };
+  try {
+    ev = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  return (
+    <div role="status" className="pointer-events-none rounded border border-sky-400/60 bg-sky-950/80 px-3 py-1.5 text-xs text-sky-100">
+      {t(`sandbox.events.${ev.outcome}`, { a: bodyLabel(ev.a, t), b: bodyLabel(ev.b, t) })}
+      <span className="ml-1 text-sky-300/80">{t(`sandbox.eventRules.${ev.rule}`)}</span>
+    </div>
+  );
+}
+
 export function SandboxBanners({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   const s = tel.experiment.state ?? {};
   const rows = readSandboxBodies(s);
@@ -959,6 +975,7 @@ export function SandboxBanners({ tel, t }: { tel: EngineTelemetry; t: TranslateF
           {t('sandbox.contactBanner', { a: name(num(s.contactA)), b: name(num(s.contactB)) })}
         </div>
       )}
+      {typeof s.eventNotice === 'string' && s.eventNotice !== '' && <EventNotice json={s.eventNotice} t={t} />}
       {s.dragging === true && (
         <div className="pointer-events-none rounded border border-cyan-400/60 bg-cyan-950/70 px-3 py-1 text-[11px] text-cyan-100">
           {t(s.lastIssue === 'insideBody' ? 'sandbox.dragBlocked' : 'sandbox.dragging')}

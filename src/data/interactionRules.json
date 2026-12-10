@@ -1,0 +1,11 @@
+{
+  "rules": [
+    { "id": "bh_bh_merge", "pair": ["black_hole", "black_hole"], "trigger": "contact", "outcome": "merge" },
+    { "id": "bh_swallow", "pair": ["black_hole", "*"], "trigger": "contact", "outcome": "swallow" },
+    { "id": "ns_swallow_small", "pair": ["neutron_star", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.01 },
+    { "id": "wd_swallow_small", "pair": ["white_dwarf", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.01 },
+    { "id": "star_engulf", "pair": ["star", ["planet", "brown_dwarf", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.02 },
+    { "id": "bd_swallow_small", "pair": ["brown_dwarf", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.01 },
+    { "id": "planet_impact_small", "pair": ["planet", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.001 }
+  ]
+}
