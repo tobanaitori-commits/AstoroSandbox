@@ -6,6 +6,7 @@ import { RATE_LOG10_RANGE } from '../core/timeControl';
 import { OBSERVATION_BANDS, TONE_MAPPING_MODES, type ObservationBand, type ToneMappingMode } from '../render/post/postMath';
 import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
 import { parseObserver, type SceneObserver } from './observer';
+import { parseClocks, type SceneClock } from './sceneClocks';
 
 export type Vec3 = [number, number, number];
 
@@ -28,6 +29,8 @@ export interface SceneDoc {
   observer?: SceneObserver;
   /** 表示（任意。書かなければ可視光・映画的・格子なし、ADR 0021 §7） */
   display?: SceneDisplay;
+  /** BH のまわりの時計（任意。最大 4 個、1 つのシュワルツシルトの BH のまわり、ADR 0023） */
+  clocks?: SceneClock[];
 }
 
 export interface SceneDisplay {
@@ -136,6 +139,8 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   const observer = parseObserver(raw.observer, seen);
   if (observer) doc.observer = observer;
+  const clocks = parseClocks(raw.clocks, seen);
+  if (clocks) doc.clocks = clocks;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
     doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
@@ -153,5 +158,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.time ? { time: { ...doc.time } } : {}),
     ...(doc.observer ? { observer: { ...doc.observer } } : {}),
     ...(doc.display ? { display: { ...doc.display } } : {}),
+    ...(doc.clocks ? { clocks: doc.clocks.map((c) => ({ ...c })) } : {}),
   };
 }

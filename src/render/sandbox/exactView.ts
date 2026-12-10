@@ -20,6 +20,9 @@ import { blackbodyLinearRgb } from '../../physics/blackbody';
 import { BhPhase1Raytracer } from '../raytracer/bhPhase1Raytracer';
 import { KerrRaytracer } from '../raytracer/kerrRaytracer';
 import { NeutronStarRaytracer } from '../raytracer/neutronStarRaytracer';
+import { ClockProbeLut } from '../raytracer/clockProbeLut';
+import { writeClockBeacons } from '../raytracer/clockBeacons';
+import type { ClockSet } from '../../world/sceneClocks';
 import type { ExactKind } from './exactRouting';
 
 /**
@@ -126,6 +129,10 @@ export class ExactView {
   private cubeCamera: THREE.CubeCamera | null = null;
   private cubeSize = 0;
   private body: ExactBody = { kind: 'schwarzschild', chi: 0, starRadiusRs: 3 };
+  /** 時計のビーコンの表（静止落下の時計、ADR 0023）。最初に時計を描くときに作る */
+  private probeLut: ClockProbeLut | null = null;
+  private probeLutVersion = -1;
+  private probeLutSpans: number[] = [];
 
   constructor(
     private readonly noise: THREE.Data3DTexture,
@@ -173,6 +180,28 @@ export class ExactView {
   }
 
   private kerrCache: { chi: number; mass: number; fluxPeak: number; peakTempK: number } | null = null;
+
+  /**
+   * BH のまわりの時計のビーコン（ADR 0023、シュワルツシルトのレイトレーサーだけ）。null で描かない。
+   * 値は bh-showcase と同じ uniform・表（clockBeacons.ts・clockProbeLut.ts）。version が変わったら表を作り直す。
+   */
+  setClocks(c: { set: ClockSet; version: number; T: number; tick: number } | null): void {
+    const t = this.tracer();
+    if (!(t instanceof BhPhase1Raytracer)) return;
+    const u = t.uniforms as Uniforms;
+    if (!c) {
+      u.uProbeCount.value = 0;
+      return;
+    }
+    if (!this.probeLut) this.probeLut = new ClockProbeLut();
+    if (this.probeLutVersion !== c.version) {
+      const lut = this.probeLut;
+      this.probeLutSpans = c.set.clocks.map((k, i) => (k.kind === 'dropFromRest' ? lut.fill(i, c.set.lines[i]) : 1));
+      this.probeLutVersion = c.version;
+    }
+    u.uProbeLut.value = this.probeLut.texture;
+    writeClockBeacons(u, { clocks: c.set.clocks, e2: c.set.e2, lines: c.set.lines, lutSpans: this.probeLutSpans, T: c.T, ridden: -1, tick: c.tick });
+  }
 
   /**
    * 惑星の地表に立つ観測者（ADR 0022 §2.4、シュワルツシルトのレイトレーサーだけ）。null で地表モードを切る。
@@ -405,6 +434,8 @@ export class ExactView {
 
   dispose(): void {
     for (const t of Object.values(this.tracers)) t.dispose();
+    this.probeLut?.dispose();
+    this.probeLut = null;
     this.cube?.dispose();
     this.cube = null;
   }

@@ -335,3 +335,66 @@ describe('bh-showcase planet-surface を sandbox で（ADR 0022 §2.4）', () =>
     expect(10 ** doc.time!.log10Rate / rsOverC).toBeCloseTo(8, 4);
   });
 });
+
+import { ClockBoard, placedClockPosition } from '../src/experiments/bh-showcase/clockBoard';
+import { CLOCK_SPACING, CLOCKS_DISTANT_FOV, DISTANT_RADIUS_RANGE, FALL_DIR as BH_FALL_DIR } from '../src/experiments/bh-showcase/params';
+import { buildClockSet, clocksAutoRate, clocksNow } from '../src/world/sceneClocks';
+import { createClockWorldline, seenByDistantObserver } from '../src/physics/schwarzschildClocks';
+import { SINGULARITY_STOP_RADIUS } from '../src/experiments/bh-showcase/params';
+
+describe('bh-showcase time-clocks を sandbox で（ADR 0023）', () => {
+  const b = bhPresetById('time-clocks')!.params;
+  const doc = sandboxPresetScene('bh-time-clocks');
+  const board = new ClockBoard(BH_FALL_DIR, CLOCK_SPACING);
+  const ref = board.state.clocks;
+  const set = buildClockSet(doc.clocks!);
+
+  it('いて座 A*・円盤なし・格子あり、遠方 40 r_s・方位 0.6 rad・仰角 25°・視野角 22°、速さは自動', () => {
+    const bh = doc.bodies[0].spec as unknown as Record<string, number>;
+    expect(bh.mass).toBe(MASS_SOLAR[b.mass as keyof typeof MASS_SOLAR]);
+    expect(bh.disk).toBe(b.disk ? 1 : 0);
+    expect(bh.spin).toBe(0);
+    expect(doc.display?.grid).toBe(b.showGrid);
+    expect(doc.time).toBeUndefined();
+    const cam = sceneCamera(doc.view);
+    expect(cam.distance / schwarzschildRadius(bh.mass)).toBeCloseTo(DISTANT_RADIUS_RANGE.default, 8);
+    expect(cam.fovDeg).toBe(CLOCKS_DISTANT_FOV);
+    const rig = new OrbitCameraRig();
+    rig.yaw = (cam.yawDeg * Math.PI) / 180;
+    rig.pitch = (cam.elevationDeg * Math.PI) / 180;
+    rig.distance = 1;
+    rig.target = [0, 0, 0];
+    expect(maxAbsDiff(rig.position(), BH_FALL_DIR)).toBeLessThan(1e-9);
+  });
+
+  it('時計の種類・半径・向き・円軌道の面が bh-showcase の既定の並びと同じ', () => {
+    expect(set.clocks).toHaveLength(ref.length);
+    set.clocks.forEach((c, i) => {
+      expect(c.kind).toBe(ref[i].kind);
+      expect(c.radius).toBe(ref[i].radius);
+      expect(maxAbsDiff(c.dir, ref[i].dir)).toBeLessThan(1e-9);
+      expect(maxAbsDiff(c.normal, ref[i].normal)).toBeLessThan(1e-9);
+    });
+  });
+
+  it('同じ T での位置・固有時間・遠方に見える時刻と、自動の速さが同じ', () => {
+    for (const T of [0, 5, 20, 40, 60]) {
+      const now = clocksNow(set, T, DISTANT_RADIUS_RANGE.default);
+      ref.forEach((c, i) => {
+        const wl = createClockWorldline(c, SINGULARITY_STOP_RADIUS);
+        const ev = wl.at(T - c.epoch);
+        expect(now[i].event.tau).toBe(ev.tau);
+        expect(maxAbsDiff(now[i].pos, placedClockPosition(c, set.e2[i], ev))).toBeLessThan(1e-9);
+        const seen = seenByDistantObserver(wl, DISTANT_RADIUS_RANGE.default, T - c.epoch);
+        expect(now[i].seen?.tauEmit).toBe(seen?.tauEmit);
+      });
+      // bh-showcase の autoDT（時計視点・遠方の観測者）：0.55 · max(落下中の最小の r, 0.3)^{3/2}
+      let rRef = Infinity;
+      now.forEach((c, i) => {
+        if (ref[i].kind !== 'static' && !c.event.ended) rRef = Math.min(rRef, c.event.r);
+      });
+      const want = Number.isFinite(rRef) ? 0.55 * Math.max(rRef, 0.3) ** 1.5 : null;
+      expect(clocksAutoRate(set, now)).toBe(want);
+    }
+  });
+});

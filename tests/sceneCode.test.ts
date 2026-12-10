@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodePermalink, encodePermalink, permalinkFromState, permalinkToPresetConfig } from '../src/core/permalink';
 import { SCENE_CODE_MAX_LENGTH, decodeSceneCode, encodeSceneCode } from '../src/world/sceneCode';
-import { parseScene, type SceneDoc } from '../src/world/scene';
+import { parseScene, serializeScene, type SceneDoc } from '../src/world/scene';
 
 const doc: SceneDoc = {
   format: 'astrosandbox-scene',
@@ -230,5 +230,26 @@ describe('6C（ADR 0021 §7）：シーンの表示（波長・トーンマッ�
     expect(decodeSceneCode(encodeSceneCode(doc))!.display).toEqual(doc.display);
     expect(withDisplay({ band: 'gamma', toneMapping: 'x', grid: 'yes' }).display).toBeUndefined();
     expect(withDisplay({ grid: false }).display).toEqual({ grid: false });
+  });
+});
+
+describe('ADR 0023：シーンの時計', () => {
+  const withClocks = (clocks: unknown) =>
+    parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'black_hole', mass: 4e6, spin: 0, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+      clocks,
+    });
+  it('読み、JSON・符号で往復しても変わらない', () => {
+    const doc = withClocks([
+      { kind: 'static', body: 1, radiusRs: 2, yawDeg: 23.3775, elevationDeg: 25 },
+      { kind: 'raindrop', body: 1, radiusRs: 6, yawDeg: 45.3775, elevationDeg: 25 },
+    ]);
+    expect(doc.clocks).toHaveLength(2);
+    expect(parseScene(serializeScene(doc)).clocks).toEqual(doc.clocks);
+    expect(decodeSceneCode(encodeSceneCode(doc))!.clocks).toEqual(doc.clocks);
+    expect(withClocks([{ kind: 'static', body: 5, radiusRs: 2 }]).clocks).toBeUndefined();
   });
 });

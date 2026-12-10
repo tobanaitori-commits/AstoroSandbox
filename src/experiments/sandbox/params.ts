@@ -2,6 +2,7 @@ import bhCompanion from '../../data/scenes/bh-companion.json';
 import bhHoverVsFall from '../../data/scenes/bh-hover-vs-fall.json';
 import bhInfall from '../../data/scenes/bh-infall.json';
 import bhPlanetSurface from '../../data/scenes/bh-planet-surface.json';
+import bhTimeClocks from '../../data/scenes/bh-time-clocks.json';
 import bhPrecession from '../../data/scenes/bh-precession.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
@@ -45,6 +46,8 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *     - bh-planet-surface：bh-showcase の planet-surface（10⁸ M☉、r = 10 r_s・傾き 10°・始めの位相 2.2 rad の円軌道を回る惑星の地表、
  *       視線は北から 0°・仰角 25° − 0.1 rad、視野角 72°、速さは bh-showcase の 8 r_s/c 毎秒、ADR 0022 §2.4）。
  *     - bh-hover-vs-fall：bh-showcase の hover-vs-fall（10⁸ M☉、2.2 r_s、画面の左にホバリング・右に落下、視野角 70°、ADR 0022 §2.4）。
+ *     - bh-time-clocks：bh-showcase の time-clocks（いて座 A* 4 × 10⁶ M☉、円盤なし・格子あり、静止 2 r_s・静止から落下 6 r_s・雨滴 6 r_s の時計を
+ *       仰角 25°・方位 0.6 rad ± 11° に並べ、方位 0.6 rad・仰角 25°・40 r_s の遠方の静止観測者から視野角 22° で見る、ADR 0023）。
  *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
  */
 
@@ -63,6 +66,7 @@ export const SANDBOX_PRESET_IDS = [
   'bh-infall',
   'bh-hover-vs-fall',
   'bh-planet-surface',
+  'bh-time-clocks',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -83,6 +87,7 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'bh-infall': bhInfall,
   'bh-hover-vs-fall': bhHoverVsFall,
   'bh-planet-surface': bhPlanetSurface,
+  'bh-time-clocks': bhTimeClocks,
   empty,
 };
 

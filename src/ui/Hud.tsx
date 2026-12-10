@@ -742,9 +742,9 @@ export function Hud({
             </ul>
           </details>
         </Panel>
-        {activeId === 'bh-showcase' && <ClocksTable tel={tel} t={t} />}
+        {(activeId === 'bh-showcase' || sandboxActive) && <ClocksTable tel={tel} t={t} />}
         {sandboxActive && <SandboxTable tel={tel} t={t} send={send} />}
-        {activeId === 'bh-showcase' && (bhView === 'clocks' || clockCount > 0) && (
+        {((activeId === 'bh-showcase' && bhView === 'clocks') || ((activeId === 'bh-showcase' || sandboxActive) && clockCount > 0)) && (
           <Panel title={t('bhShowcase.clocks.diagram')} className="shrink-0">
             <ClocksSpacetimeDiagram tel={tel} t={t} />
           </Panel>

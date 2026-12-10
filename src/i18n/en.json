@@ -1124,7 +1124,8 @@
     "sbExactKerr": "Spinning BH near the camera: drawn exactly by Kerr–Schild ray tracing (D-shaped shadow, frame dragging)",
     "sbExactNs": "Neutron star near the camera: drawn exactly by PG-coordinate ray tracing (far side visible, gravitational redshift)",
     "sbExactNsSpin": "Frame dragging and oblateness from the neutron star spin are ignored (spherical exterior spacetime)",
-    "sbObserverOneBody": "The observer's motion is computed exactly in the spacetime of one reference body (other bodies' gravity does not act on the observer)"
+    "sbObserverOneBody": "The observer's motion is computed exactly in the spacetime of one reference body (other bodies' gravity does not act on the observer)",
+    "sbClocksOneBody": "The clocks' motion is computed exactly in the spacetime of one reference black hole (other bodies' gravity does not act on them). The seen time assumes the distant observer lies on the clock's radial line"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1671,6 +1672,10 @@
       "pythagorean": {
         "title": "Pythagorean three-body (from nbody-lab)",
         "desc": "BHs of 3, 4 and 5 M☉ are released from rest at the corners of a 3-4-5 right triangle (Burrau 1913). They approach and recede repeatedly until one is ejected."
+      },
+      "bh-time-clocks": {
+        "title": "Time inside and outside a black hole (from bh-showcase, Sgr A*, 3 clocks)",
+        "desc": "Three clocks around Sgr A*: static (2 r_s), dropped from rest (6 r_s) and raindrop (6 r_s), seen from 40 r_s. The clock table and spacetime diagram compare each clock's proper time with the time a distant observer sees. Falling clocks appear to freeze, redden and fade just outside the horizon."
       }
     },
     "params": {

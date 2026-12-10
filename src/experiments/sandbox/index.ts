@@ -64,6 +64,8 @@ import {
   type ObserverRuntime,
   type SceneObserver,
 } from '../../world/observer';
+import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
+import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
@@ -219,6 +221,18 @@ class SandboxExperiment implements ExperimentModule {
   private obsKey = '';
   /** 観測者のカメラ（rig.distance を視野角 [deg] として使う、ホイールで視野角）にしているか */
   private obsCamActive = false;
+  /** BH のまわりの時計（ADR 0023）。clockSet は基準の天体が描けないとき null */
+  private clocks: SceneClock[] | null = null;
+  private clockSet: ClockSet | null = null;
+  /** 時計の世界線を作り直すたびに増える（ビーコンの表の作り直しの判定） */
+  private clockVersion = 0;
+  /** 時計を解放した世界の時刻 [t₀] */
+  private clockStart = 0;
+  private clockNow: ClockNow[] = [];
+  /** 時計の座標時 T [r_s/c]・遠方の観測者の半径 [r_s]（いなければ NaN）・ビーコンの明るさの山の間隔 [r_s/c] */
+  private clockT = 0;
+  private clockRd = Number.NaN;
+  private clockTick = 1;
   private readonly camera = new THREE.PerspectiveCamera(FOV_DEG, 1, NEAR, FAR);
   private camPos: Float64Vec3 = [0, 0, 0];
   private scale = 1;
@@ -278,6 +292,7 @@ class SandboxExperiment implements ExperimentModule {
       : { ...this.time, paused: false, mode: 'auto' };
     this.trails.clear();
     this.setObserver(doc.observer ?? null);
+    this.setClocks(doc.clocks ?? null);
     this.snapshots.clear();
     this.startSnapshotId = this.snapshots.push('time.snapshot.start', this.world.time, this.snap());
     this.activateCamera(ctx);
@@ -335,6 +350,53 @@ class SandboxExperiment implements ExperimentModule {
       this.obsCamActive = false;
     }
     if (this.obsCamActive) this.fovDeg = rig.distance;
+  }
+
+  // ── 時計（ADR 0023）────────────────────────────────────────
+
+  /** 時計の基準の天体（シュワルツシルトの BH）：ID・r_s [R☉]。描けなければ null */
+  private clockBody(): { id: number; rs: number } | null {
+    const c = this.clocks?.[0];
+    const b = c ? this.world.body(c.body) : undefined;
+    if (!b || b.spec.class !== 'black_hole' || exactKindOf('black_hole', b.spec.spin) !== 'schwarzschild') return null;
+    return { id: b.spec.id, rs: schwarzschildRadius(b.derived.mass) };
+  }
+
+  /** 時計を置く（今の世界の時刻で解放）。null で消す */
+  private setClocks(c: SceneClock[] | null): void {
+    this.clocks = c && c.length > 0 ? c : null;
+    this.clockStart = this.world.time;
+    this.clockSet = null;
+    this.clockNow = [];
+    this.syncClocks();
+  }
+
+  /** 天体の編集のあと：基準の天体が描けなくなったら時計を隠し、戻れば作り直す */
+  private syncClocks(): void {
+    const ok = this.clocks !== null && this.clockBody() !== null;
+    if (!ok) {
+      this.clockSet = null;
+      this.clockNow = [];
+    } else if (!this.clockSet) {
+      this.clockSet = buildClockSet(this.clocks!);
+      this.clockVersion++;
+      // 最初のフレームの自動の速さを決めるため、いまの時刻の状態を先に求める
+      const cb = this.clockBody()!;
+      this.clockT = ((this.world.time - this.clockStart) * C) / cb.rs;
+      this.clockNow = clocksNow(this.clockSet, this.clockT, this.clockRd);
+    }
+  }
+
+  /** 時計の状態：T = (t − t_解放) c / r_s、遠方の観測者は自由なカメラ（BH からの半径 r_d、ADR 0023 §2.2） */
+  private updateClocks(dT: number, dtReal: number): void {
+    const cb = this.clockBody();
+    if (!cb || !this.clockSet) return;
+    this.clockT = ((this.world.time - this.clockStart) * C) / cb.rs;
+    const bp = this.world.position(cb.id);
+    const rd = Math.hypot(this.camPos[0] - bp[0], this.camPos[1] - bp[1], this.camPos[2] - bp[2]) / cb.rs;
+    this.clockRd = !this.observer && rd > 1 ? rd : Number.NaN;
+    this.clockNow = clocksNow(this.clockSet, this.clockT, this.clockRd);
+    this.clockTick = nextProbeTick(this.clockTick, (dT * C) / cb.rs, dtReal);
   }
 
   /** 天体の編集のあと：基準の天体が消えたら自由なカメラへ、性質が変わったら置き直す */
@@ -637,6 +699,7 @@ class SandboxExperiment implements ExperimentModule {
     }
     for (const id of [...this.trails.keys()]) if (!has(id)) this.trails.delete(id);
     this.syncObserver();
+    this.syncClocks();
     this.preset = null;
     this.post?.resetHistory();
   }
@@ -658,8 +721,17 @@ class SandboxExperiment implements ExperimentModule {
     // 観測者がいれば、その運動に合わせた自動の速さ（落下：0.55 r^{3/2} r_s/c 毎秒、周回：1 周 20 秒、ADR 0022 §2.3）
     const ob = this.observerBody();
     const obsRate = ob && this.obsRt ? observerAutoRate(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs) : null;
+    // 落下中の時計があれば、その最小の半径に合わせて減速（bh-showcase と同じ、ADR 0023 §2.2）。観測者が優先
+    const cb = this.clockBody();
+    const clockRate = cb && this.clockSet ? clocksAutoRate(this.clockSet, this.clockNow) : null;
     const autoRate =
-      obsRate !== null && ob ? (obsRate * ob.rs) / C : Number.isFinite(T) ? T / AUTO_SECONDS_PER_DYNAMICAL_TIME : IDLE_AUTO_RATE;
+      obsRate !== null && ob
+        ? (obsRate * ob.rs) / C
+        : clockRate !== null && cb
+          ? (clockRate * cb.rs) / C
+          : Number.isFinite(T)
+            ? T / AUTO_SECONDS_PER_DYNAMICAL_TIME
+            : IDLE_AUTO_RATE;
     // 1 フレームの上限：力学的な時間の半分（数値積分の手間を抑える。適応刻みなので精度は変わらない）
     const maxDT = Number.isFinite(T) ? 0.5 * T : 100 * YEAR;
     const st = ctx.capture ? { ...this.time, paused: false } : this.time;
@@ -709,6 +781,7 @@ class SandboxExperiment implements ExperimentModule {
       look = sp ? surfaceLookBasis(sp, ctx.cameraRig.yaw, ctx.cameraRig.pitch) : observerLookBasis(this.obsPose.dir, ctx.cameraRig.yaw, ctx.cameraRig.pitch);
     }
     this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1), look);
+    this.updateClocks(adv.dT > 0 && !blocked ? adv.dT : 0, dt);
     this.routeExact();
     const pa = this.pixelAngle();
     if (this.hasPrev) {
@@ -942,6 +1015,9 @@ class SandboxExperiment implements ExperimentModule {
     // 惑星の地表に立つ観測者（ADR 0022 §2.4）
     const sp = !poseOverride && kind === 'schwarzschild' && this.obsRt && this.observer?.body === id ? surfacePose(this.obsRt, this.observer) : null;
     exact.setSurface(sp ? { ...sp, disk: b.spec.class === 'black_hole' && b.spec.disk === 1 } : null);
+    // 時計のビーコン（ADR 0023）：時計の基準の BH を描くときだけ
+    const clocksOn = kind === 'schwarzschild' && this.clockSet !== null && this.clockBody()?.id === id;
+    exact.setClocks(clocksOn ? { set: this.clockSet!, version: this.clockVersion, T: this.clockT, tick: this.clockTick } : null);
     exact.setCommon({ quality: ctx.quality, capture, time: u.time, realTime: ctx.elapsedSeconds, band: BAND_INDEX[this.band], bandTheta: BAND_THETA[this.band], grid: this.grid });
     exact.setObserver({ pos: u.pos, tetrad: obs.tetrad, fwd, right, up, fovDeg: this.camera.fov, aspect, heightPx });
     return true;
@@ -1266,6 +1342,7 @@ class SandboxExperiment implements ExperimentModule {
     if (this.fovDeg !== FOV_DEG) doc.view.fovDeg = this.fovDeg;
     if (this.time.mode === 'manual') doc.time = { log10Rate: this.time.log10Rate };
     if (this.observer) doc.observer = { ...this.observer };
+    if (this.clocks) doc.clocks = this.clocks.map((c) => ({ ...c }));
     if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid) {
       doc.display = { band: this.band, toneMapping: this.toneMapping, grid: this.grid };
     }
@@ -1294,6 +1371,7 @@ class SandboxExperiment implements ExperimentModule {
       } else badges.push({ elementKey: 'badges.sbExactBh', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbExactSky', badge: 'APPROXIMATION' });
       if (this.observer) badges.push({ elementKey: 'badges.sbObserverOneBody', badge: 'APPROXIMATION' });
+      if (this.clockSet) badges.push({ elementKey: 'badges.sbClocksOneBody', badge: 'APPROXIMATION' });
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
@@ -1331,6 +1409,7 @@ class SandboxExperiment implements ExperimentModule {
       band: this.band,
       toneMapping: this.toneMapping,
       grid: this.grid,
+      ...this.clocksState(),
     };
     const focus = this.focusId;
     bodies.forEach((b, i) => {
@@ -1370,6 +1449,24 @@ class SandboxExperiment implements ExperimentModule {
       state,
       time: this.timeTelemetry(),
       edit: { canUndo: w.canUndo, canRedo: w.canRedo, canPaste: this.clipboard !== null },
+    };
+  }
+
+  /** 時計表・時空図（bh-showcase と同じ部品・同じキー、ADR 0023 §2.2）。時計に乗るカメラはない（cameraOn = −1） */
+  private clocksState(): Record<string, TelemetryValue> {
+    const cb = this.clockBody();
+    const set = this.clockSet;
+    if (!cb || !set) return { clocksCount: 0 };
+    const tUnit = (cb.rs / C) * T0_SECONDS;
+    return {
+      clocksCount: set.clocks.length,
+      cameraOn: -1,
+      selectedClock: 0,
+      distantRadius: this.clockRd,
+      clocksT: this.clockT,
+      tUnitS: tUnit,
+      clockTickS: this.clockTick * tUnit,
+      ...clockRowsState(set.clocks, this.clockNow, 0, tUnit),
     };
   }
 

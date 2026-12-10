@@ -1,6 +1,6 @@
 # ADR 0023：sandbox の BH のまわりの時計（bh-showcase の時計を共有して使う）
 
-- 状態：採択（6C-3 の残り）
+- 状態：採択・実装済み（6C-3 の残り。共有のモジュール `382aae3`、sandbox 側は `src/world/sceneClocks.ts`）
 - 日付：2026-12-10（自動実装。判断の記録は `docs/overnight-decisions.md`）
 - 関連：ADR 0013・0014（bh-showcase の時計）、ADR 0020（すべてのプリセットを sandbox から）、ADR 0021・0022
 

@@ -95,6 +95,7 @@ import { pickAlongPgRay, type PickTarget } from '../../physics/pgRayPick';
 import { BhPhase1Raytracer } from '../../render/raytracer/bhPhase1Raytracer';
 import { ClockBoard, placedClockPosition, placedClockTetrad, circularPlaneE2, clockLocalTime, splitViewportNdc, type PlacedClock } from './clockBoard';
 import { ClockProbeLut } from '../../render/raytracer/clockProbeLut';
+import { clockRowsState } from '../../world/sceneClocks';
 import { PROBE_DISPLAY_RADIUS, nextProbeTick, writeClockBeacons } from '../../render/raytracer/clockBeacons';
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
@@ -1390,30 +1391,7 @@ class BhShowcaseExperiment implements ExperimentModule {
       tUnitS: tUnit,
       clockTickS: this.probeTick * tUnit,
     };
-    this.clockSpecs.forEach((spec, i) => {
-      st[`clock${i}Kind`] = spec.kind;
-      st[`clock${i}Radius`] = spec.radius;
-      // 解放時刻（最後のリスタートから、R_s/c）。時空図で世界線を T − epoch で描く
-      const epoch = spec.epoch - this.board.state.origin;
-      st[`clock${i}Epoch`] = epoch;
-      const c = this.clockNow[i];
-      if (!c) return;
-      const ev = c.event;
-      st[`clock${i}X`] = c.pos[0];
-      st[`clock${i}Y`] = c.pos[1];
-      st[`clock${i}Z`] = c.pos[2];
-      st[`clock${i}R`] = ev.r;
-      st[`clock${i}TauS`] = ev.tau * tUnit;
-      st[`clock${i}Rate`] = 1 / ev.uT;
-      st[`clock${i}Status`] = ev.ended ? 'ended' : ev.r <= 1 ? 'inside' : 'outside';
-      if (c.seen) {
-        st[`clock${i}SeenTauS`] = c.seen.tauEmit * tUnit;
-        st[`clock${i}SeenRatio`] = c.seen.freqRatio;
-        st[`clock${i}SeenT`] = c.seen.Temit + epoch;
-        st[`clock${i}SeenR`] = c.seen.rEmit;
-        if (c.seen.tauToHorizon !== null) st[`clock${i}SeenToHorizonS`] = c.seen.tauToHorizon * tUnit;
-      }
-    });
+    Object.assign(st, clockRowsState(this.clockSpecs, this.clockNow, this.board.state.origin, tUnit));
     return st;
   }
 

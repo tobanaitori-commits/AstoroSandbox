@@ -164,14 +164,15 @@
   - [ ] 画面の分割の左右の見出し（観測者・半径・固有時間）と境目の線（bh-showcase にはある）
   - [x] 6C-3：公転する惑星の地表（周回の観測者の `surface`、プリセット `bh-planet-surface`、同等性テスト）
   - [x] シーンの表示 `display`（波長・トーンマップ・格子、ADR 0021 §7）。`pulsar-lensing` に格子
-  - [ ] 6C-3（残り）：BH のまわりの時計（`time-clocks`）。bh-showcase の時計（配置・ビーコンの描画・落下の LUT・時計の表と時空図）は bh-showcase/index.ts の中にあるので、共有のモジュールへ切り出してから sandbox へ（事前 ADR）
+  - [x] 6C-3（残り）：BH のまわりの時計（[ADR 0023](./adr/0023-sandbox-clocks.md)）。bh-showcase の時計の位置・テトラッド・ビーコンを共有のモジュールへ切り出し、シーンの `clocks`（`src/world/sceneClocks.ts`）、厳密な描画のビーコン、時計の表と時空図、プリセット `bh-time-clocks`（同等性テスト）。ヘッドレスで元の time-clocks とほぼ同じ値・絵になることを確認
+    - [ ] 見送り：sandbox で時計に乗るカメラ・右クリックで時計を置く・時計の編集（観測者モードで代わりになる。必要なら 6D 以降）
   - [ ] 観測者モードの実機確認：ドラッグで視線・ホイールで視野角が変わること、地平面を越える落下の見え方、kerr の順行の観測者の見た目を kerr-bh と並べて（SwiftShader では両方とも黒い）
   - [ ] 実機確認：kerr の 2 プリセット・パルサーの見た目と fps（kerr-bh・compact-objects と並べて比べる）
   - [ ] 6C-1 の実機確認：BH に寄ったときの fps（キューブマップ 6 面＋レイトレーサー）、境目（1000／1300 r_s）での切り替わり、地平面の内側の見え方（SwiftShader では中心を向くと全面黒。bh-showcase の内側も SwiftShader では黒になるので実機で）、厳密に描くあいだ ◆ と格子が出ないこと
   - [x] nbody `mercury-1pn-precession` → sandbox `bh-precession`（光速は変えず、いて座 A* の質量の BH と 1 M☉ の恒星で同じ無次元の条件 G(M+m)/(ac²) = 1/81・e = 0.5 を作った）。同等性テスト `tests/presetEquivalence.test.ts`：1 周あたりの近点移動が nbody-lab の実測と 1% 以内で一致
-  - [ ] 載せ替え：`bh-showcase` 4 種（`planet-surface`・`infall-comparison`・`hover-vs-fall`・`time-clocks`）
-  - [ ] 載せ替え：`kerr-bh` 3 種（`high-spin-shadow`・`relativistic-jet`・`extreme-time-dilation`）
-  - [ ] 載せ替え：`compact-objects` 4 種（`pulsar-lensing`・`white-dwarf`・`brown-dwarf`・`gas-giant-ring`）
+  - [x] 載せ替え：`bh-showcase` 4 種（`planet-surface`・`infall-comparison`・`hover-vs-fall`・`time-clocks` → `bh-planet-surface`・`bh-infall`・`bh-hover-vs-fall`・`bh-time-clocks`）
+  - [x] 載せ替え：`kerr-bh` 3 種（`high-spin-shadow`・`relativistic-jet`・`extreme-time-dilation`）
+  - [ ] 載せ替え：`compact-objects` 4 種（`pulsar-lensing`・`white-dwarf`・`brown-dwarf`・`gas-giant-ring`）。`pulsar-lensing` は済み
   - [ ] 載せ替え：`sun-showcase` 3 種（`solar-overview`・`photosphere-halpha`・`solar-interior-walk`）
 - [ ] Milestone 6D：天体同士の相互作用と「未計算」表示。目標シーン：大きな彗星が地球のすぐ近くを通ったら学術的にどう見えるか。空いっぱいに広がる尾（遠近法で反太陽点へ収束）を物理から再現し、色は観測どおり、分裂・落下は軌道計算しだい（無理に落とさない）。観測する場所は地上の任意の地点・時刻から上空の高度（10 km〜静止軌道・月）・彗星のそばまで選べる（6C の汎用観測者）。SPEC §11 6D
 - [ ] Milestone 6E：理論系の自由配置（ADR 0012 (b)・ワームホールの自由配置）

@@ -48,3 +48,13 @@
   1. 6C-3 の残り：BH のまわりの時計（`time-clocks`）。bh-showcase の時計の実装（配置・ビーコン・落下の LUT・表と時空図）を共有のモジュールへ切り出す必要があり、bh-showcase を壊す危険があるので事前 ADR を書いてから
   2. 6C-4：白色矮星・褐色矮星・環のあるガス惑星・恒星の表面と内部（compact 残り 3 種・sun 3 種）
 - 未解決の問題：実機での見た目と fps の確認（TODO §6C）
+
+## 2026-12-10 午前（6C-3 の残り：BH のまわりの時計、ADR 0023）
+
+- やったこと：
+  - `382aae3` bh-showcase の時計の位置・テトラッド・ビーコンを共有のモジュールへ（`clockBoard.ts`・`src/render/raytracer/clockBeacons.ts`、振る舞いは同じ）
+  - シーンの `clocks`（`src/world/sceneClocks.ts`：読み込み・世界線・状態・自動の速さ・時計表のキー）、シーンの符号 `ck`、ExactView のビーコン（`setClocks`）、Hud に時計の表と時空図、プリセット `bh-time-clocks`、同等性テスト
+  - テスト 755 件、`tsc`・`vite build` 通過。ヘッドレス Chrome で元の time-clocks と並べ、時計の表の値（静止の時計の見えている時刻 −23.514 分 vs −23.517 分など）・速さ（1 秒で 4.43 分）・ビーコン・格子が揃うことを確認
+- 載せ替えの進み：kerr-bh 3/3、compact 1/4、bh-showcase 4/4、sun 0/3
+- 次にやること：6C-4（白色矮星・褐色矮星・環のあるガス惑星・恒星の表面と内部）、画面の分割の見出しと境目の線
+- 未解決の問題：実機での確認（TODO §6C）
