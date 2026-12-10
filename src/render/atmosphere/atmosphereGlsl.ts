@@ -70,20 +70,34 @@ vec3 at_transLut(float r, float mu) {
   return texture(uAtTrans, uv).rgb;
 }
 
-// 点 p から太陽への透過率（惑星に遮られれば 0）
+// 太陽の円盤の見かけの半径 [rad]（0 なら 1 au から見た太陽 0.00465）。呼ぶ側が uniform で渡す
+uniform float uAtSunRadius;
+
+// 半径 r の点から、天頂角の余弦 μ の向きの太陽の円盤のうち地平線より上に出ている割合（線形の近似）[APPROXIMATION]
+float at_sunVisible(float r, float mu) {
+  float a = uAtSunRadius > 0.0 ? uAtSunRadius : 0.00465;
+  float muH = -sqrt(max(1.0 - 1.0 / (r * r), 0.0));
+  float delta = asin(clamp(mu, -1.0, 1.0)) - asin(muH);
+  return clamp(0.5 + 0.5 * delta / a, 0.0, 1.0);
+}
+
+// 点 p から太陽への透過率（惑星に遮られた円盤の部分を除く）
 vec3 at_sunTransmittance(vec3 p, vec3 sunDir) {
-  vec2 g = at_sphere(p, sunDir, 1.0);
-  // 前方で惑星に入る（地表の点からの内向きも含む：t0 ≈ 0）なら影
-  if (g.x < g.y && g.y > 1e-4 && g.x > -1e-4) return vec3(0.0);
-  float r = length(p);
+  float r = max(length(p), 1.0);
+  float mu = dot(p, sunDir) / length(p);
+  float vis = at_sunVisible(r, mu);
+  if (vis <= 0.0) return vec3(0.0);
   if (r > AT_TOP) {
     // 大気の外：大気に入る点から
     vec2 tt = at_sphere(p, sunDir, AT_TOP);
-    if (tt.x > tt.y || tt.y <= 0.0) return vec3(1.0);
+    if (tt.x > tt.y || tt.y <= 0.0) return vec3(vis);
     p += sunDir * max(tt.x, 0.0);
     r = length(p);
+    mu = dot(p, sunDir) / r;
   }
-  return at_transLut(r, dot(p, sunDir) / r);
+  // 円盤の一部が沈みかけているときは、見えている部分の透過率を地平線のすぐ上の値で代表させる
+  float muH = -sqrt(max(1.0 - 1.0 / (r * r), 0.0));
+  return at_transLut(r, max(mu, muH + 1e-3)) * vis;
 }
 
 // 多重散乱 Ψ_ms（高さの比 (r − 1)/(上端 − 1)・太陽の天頂角の余弦）

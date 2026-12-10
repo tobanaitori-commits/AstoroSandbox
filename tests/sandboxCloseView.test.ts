@@ -94,6 +94,9 @@ describe('岩石惑星の近接描画（ADR 0027 V4）', () => {
     // 希釈係数 = S S₀ / (σ T⋆⁴) ≈ 2.16e-5（太陽の視半径 0.2665° の (sin)²）
     expect(p.rocky?.dilution).toBeCloseTo(Math.sin((0.2665 * Math.PI) / 180) ** 2, 6);
     expect(p.rocky?.starTeffK).toBe(5772);
+    // 恒星の円盤の見かけの半径：既定は 1 au から見た太陽（0.2665°）、渡せばその値
+    expect(p.rocky?.sunAngularRadius).toBeCloseTo((0.2665 * Math.PI) / 180, 5);
+    expect(closeViewParams(earth, deriveBody(earth), 0, { insolation: 1, starTeffK: 5772, starAngularRadius: 0.1 }).rocky?.sunAngularRadius).toBe(0.1);
   });
   it('恒星がなければ凍った惑星、希釈係数 0', () => {
     const p = closeViewParams(earth, deriveBody(earth), 0);

@@ -1108,7 +1108,7 @@ class SandboxExperiment implements ExperimentModule {
   private planetLight(id: number): PlanetLight {
     const p = this.world.position(id);
     let s = 0;
-    let best = { flux: 0, teff: 5772 };
+    let best = { flux: 0, teff: 5772, ang: 0.00465 };
     for (const b of this.world.bodies) {
       if (b.spec.class !== 'star' || b.derived.luminosity === null || b.derived.teffK === null) continue;
       const q = this.world.position(b.spec.id);
@@ -1116,9 +1116,9 @@ class SandboxExperiment implements ExperimentModule {
       if (!(dAu > 0)) continue;
       const flux = b.derived.luminosity / (dAu * dAu);
       s += flux;
-      if (flux > best.flux) best = { flux, teff: b.derived.teffK };
+      if (flux > best.flux) best = { flux, teff: b.derived.teffK, ang: Math.asin(Math.min(1, b.derived.radius / (dAu * AU))) };
     }
-    return { insolation: s, starTeffK: best.teff };
+    return { insolation: s, starTeffK: best.teff, starAngularRadius: best.ang };
   }
 
   /**

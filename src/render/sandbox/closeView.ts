@@ -120,6 +120,7 @@ export class CloseView {
         substellarK: k.climate.substellarK,
         starTeffK: k.starTeffK,
         dilution: k.dilution,
+        sunAngularRadius: k.sunAngularRadius,
         seed: o.rocky?.seed ?? 0,
         atmoSteps: o.rocky?.atmoSteps ?? 12,
       });

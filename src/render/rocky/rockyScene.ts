@@ -18,6 +18,8 @@ export interface RockyBody {
   substellarK: number;
   starTeffK: number;
   dilution: number;
+  /** 恒星の円盤の見かけの半径 [rad] */
+  sunAngularRadius: number;
   /** 模様をずらす種（天体の ID から） */
   seed: number;
   /** 大気の行進の歩数 */
@@ -44,6 +46,8 @@ export class RockyScene {
     uTss: { value: 0 },
     uStarT: { value: 5772 },
     uDilution: { value: 0 },
+    uSunRadius: { value: 0.00465 },
+    uAtSunRadius: { value: 0.00465 },
   };
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -116,6 +120,8 @@ export class RockyScene {
     this.body.uTss.value = b.substellarK;
     this.body.uStarT.value = b.starTeffK;
     this.body.uDilution.value = b.dilution;
+    this.body.uSunRadius.value = b.sunAngularRadius;
+    this.body.uAtSunRadius.value = b.sunAngularRadius;
   }
 
   dispose(): void {

@@ -73,16 +73,20 @@ export interface CloseViewParams {
   /** シェーダーの表示時間 [s]。ガス惑星は世界の秒 / 1200、白色矮星・褐色矮星は null（実時間の演出 [ILLUSTRATIVE]） */
   displayTime: number | null;
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
-  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number };
+  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number };
 }
 
 /** 岩石惑星を照らす光：放射照度（地球 = 1）と、いちばん明るく照らす恒星の有効温度 [K] */
 export interface PlanetLight {
   insolation: number;
   starTeffK: number;
+  /** その恒星の円盤の見かけの半径 [rad]（省略時は 1 au から見た太陽） */
+  starAngularRadius?: number;
 }
 
 const SOLAR_CONSTANT = 1361;
+/** 1 au から見た太陽の見かけの半径 [rad]（R☉ / 1 au） */
+const SUN_ANGULAR_RADIUS_1AU = 6.957e8 / 1.495978707e11;
 const SIGMA = 5.670374419e-8;
 
 /** compact-objects のシェーダーに渡す値。worldSeconds は世界の時刻 [s] */
@@ -107,6 +111,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
       spin: ((2 * Math.PI * worldSeconds) / periodS) % (2 * Math.PI),
       starTeffK,
       dilution: s > 0 ? (s * SOLAR_CONSTANT) / (SIGMA * starTeffK ** 4) : 0,
+      sunAngularRadius: light?.starAngularRadius ?? SUN_ANGULAR_RADIUS_1AU,
     };
     return out;
   }

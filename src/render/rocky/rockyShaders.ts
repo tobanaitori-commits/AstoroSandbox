@@ -47,6 +47,8 @@ uniform int uAtmoSteps;
 uniform float uTss;
 uniform float uStarT;
 uniform float uDilution;
+// 恒星の円盤の見かけの半径 [rad]（昼夜の境のぼかし。大気のある区分は atmosphereGlsl の uAtSunRadius と同じ値）
+uniform float uSunRadius;
 layout(location = 0) out highp vec4 fragColor;
 
 // 太陽の放射照度（表示の単位。comet-showcase の地球と同じ値）
@@ -164,7 +166,7 @@ function surface(regime: PlanetRegime): string {
   // ロンメル–ゼーリガー（周縁減光がほとんどない）と衝効果
   float alpha = acos(clamp(dot(uSunDir, V), -1.0, 1.0));
   float B = 1.0 / (1.0 + tan(0.5 * alpha) / 0.06);
-  vec3 col = albedo * SUN_E * starColor() * 2.0 * mu0b / max(mu0b + muv, 1e-3) * (1.0 + B) / 1.1 * step(0.0, mu0);
+  vec3 col = albedo * SUN_E * starColor() * 2.0 * mu0b / max(mu0b + muv, 1e-3) * (1.0 + B) / 1.1 * clamp(0.5 + 0.5 * asin(clamp(mu0, -1.0, 1.0)) / max(uSunRadius, 1e-4), 0.0, 1.0);
   float T = localTemp(mu0b);
   vec4 gains = vec4(0.4, 0.55, 0.0, 1.0);
 `;

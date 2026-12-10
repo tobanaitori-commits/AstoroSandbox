@@ -785,6 +785,8 @@ export class BhPhase1Raytracer {
       uAtmoTau: v3(0.03, 0.07, 0.17),
       uDiskLightAtmo: v3(1, 1, 1),
       uAtmoSteps: n(ATMOSPHERE_STEPS.medium),
+      // 円盤の光は広がった光源：地平線に沈むときのぼかしの幅を約 15° とする [APPROXIMATION]
+      uAtSunRadius: n(0.26),
       ...atmosphereUniforms(EARTH_ATMOSPHERE),
       uProbeCount: n(0),
       uProbeKind: { value: [-1, -1, -1, -1] },
