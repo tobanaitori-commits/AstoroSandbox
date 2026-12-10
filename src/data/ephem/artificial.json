@@ -1,0 +1,90 @@
+[
+ {
+  "key": "iss",
+  "name": "ISS",
+  "radiusKm": 0.055,
+  "rail": {
+   "kind": "kepler",
+   "poleRaDeg": 0,
+   "poleDecDeg": 90,
+   "aKm": 6795.122600160266,
+   "e": 0,
+   "iDeg": 51.71571597944281,
+   "nodeDeg": 144.57899094633603,
+   "periDeg": 0,
+   "meanAnomalyDeg": 350.4841208658763,
+   "epochMs": 1796947200000,
+   "nDegPerDay": 5583.063745597015,
+   "nodeRateDegPerDay": -4.949531271124211,
+   "periRateDegPerDay": 0,
+   "validFromMs": 1793059200000,
+   "validToMs": 1800835200000
+  }
+ },
+ {
+  "key": "hubble",
+  "name": "Hubble",
+  "radiusKm": 0.007,
+  "rail": {
+   "kind": "kepler",
+   "poleRaDeg": 0,
+   "poleDecDeg": 90,
+   "aKm": 6844.120679226324,
+   "e": 0,
+   "iDeg": 28.365391385990005,
+   "nodeDeg": 310.2913217305083,
+   "periDeg": 0,
+   "meanAnomalyDeg": 110.39461365918396,
+   "epochMs": 1796947200000,
+   "nDegPerDay": 5528.508678424411,
+   "nodeRateDegPerDay": -6.877026952225669,
+   "periRateDegPerDay": 0,
+   "validFromMs": 1793059200000,
+   "validToMs": 1800835200000
+  }
+ },
+ {
+  "key": "tiangong",
+  "name": "Tiangong",
+  "radiusKm": 0.03,
+  "rail": {
+   "kind": "kepler",
+   "poleRaDeg": 0,
+   "poleDecDeg": 90,
+   "aKm": 6763.922747518647,
+   "e": 0,
+   "iDeg": 41.39190509663303,
+   "nodeDeg": 327.215125464796,
+   "periDeg": 0,
+   "meanAnomalyDeg": 350.59366825480174,
+   "epochMs": 1796947200000,
+   "nDegPerDay": 5624.297634565933,
+   "nodeRateDegPerDay": -6.091842329750192,
+   "periRateDegPerDay": 0,
+   "validFromMs": 1793059200000,
+   "validToMs": 1800835200000
+  }
+ },
+ {
+  "key": "himawari9",
+  "name": "Himawari-9",
+  "radiusKm": 0.004,
+  "rail": {
+   "kind": "kepler",
+   "poleRaDeg": 0,
+   "poleDecDeg": 90,
+   "aKm": 42164.17,
+   "e": 0,
+   "iDeg": 0,
+   "nodeDeg": 0,
+   "periDeg": 0,
+   "meanAnomalyDeg": 220.42595810101784,
+   "epochMs": 1796947200000,
+   "nDegPerDay": 360.98564241777035,
+   "nodeRateDegPerDay": 0,
+   "periRateDegPerDay": 0,
+   "validFromMs": 1670889600000,
+   "validToMs": 1893456000000
+  }
+ }
+]

@@ -48,7 +48,7 @@ describe('自転軸の向き（黄経 poleLonDeg）', () => {
 
 describe('日時を指定した太陽系', () => {
   it('太陽・8 惑星・月・冥王星・ガリレオ衛星を入れる（ほかの衛星を外すとちょうどこれだけ）', () => {
-    const doc = parseScene(solarSystemScene(new Date('2026-01-01T00:00:00Z'), { groups: { satellites: false, small: false, comets: false, probes: false } }));
+    const doc = parseScene(solarSystemScene(new Date('2026-01-01T00:00:00Z'), { groups: { satellites: false, small: false, comets: false, probes: false, artificial: false } }));
     expect(doc.bodies.length).toBe(SOLAR_SYSTEM_IDS.length);
     expect(doc.epoch).toBe('2026-01-01T00:00:00.000Z');
     expect(doc.rails).toBeUndefined();
@@ -206,5 +206,35 @@ describe('探査機（ADR 0042）', () => {
     expect(w.inRailRange(dart.spec.id)).toBe(true);
     w.advance((10 * 86400) / T0_SECONDS);
     expect(w.inRailRange(dart.spec.id)).toBe(false);
+  });
+});
+
+describe('人工衛星（ADR 0042）', () => {
+  it('ISS は高度 400〜440 km・周期 約 93 分、ひまわり 9 号は高度 35,786 km で地球の自転と一緒に回る（東経 140.7° の上）', () => {
+    const { doc, w } = load('2026-12-11T12:00:00Z');
+    const iss = doc.bodies.find((b) => b.spec.name === 'ISS')!;
+    const e = solarBodyId('earth');
+    const alt = Math.hypot(...sub(w.position(iss.spec.id), w.position(e))) / KM - 6371;
+    expect(alt).toBeGreaterThan(400);
+    expect(alt).toBeLessThan(440);
+    const hima = doc.bodies.find((b) => b.spec.name === 'Himawari-9')!;
+    const r0 = sub(w.position(hima.spec.id), w.position(e));
+    expect(Math.hypot(...r0) / KM - 6378.137).toBeCloseTo(35786, -1);
+    // 東経 140.7°・緯度 0 の地点の真上（地球の自転の向き）と 0.5° 以内。6 時間後も
+    for (const hours of [0, 6]) {
+      if (hours > 0) w.advance((hours * 3600) / T0_SECONDS);
+      const eb = w.body(e)!;
+      const sp = eb.spec as never as { obliquityDeg: number; poleLonDeg: number };
+      const spin = closeViewParams(eb.spec, eb.derived, w.time * T0_SECONDS).rocky!.spin;
+      const up = rockyStandPose(sp.obliquityDeg, spin, 0, eb.derived.radius, 0, 140.7, sp.poleLonDeg).up;
+      const r = sub(w.position(hima.spec.id), w.position(e));
+      expect((Math.acos(dot(nrm(r), nrm(up))) * 180) / Math.PI, `${hours} h`).toBeLessThan(0.5);
+    }
+    expect(w.isRail(hima.spec.id)).toBe(true);
+  });
+  it('作った日から 45 日より離れた日時には入らない', () => {
+    const doc = parseScene(solarSystemScene(new Date('2025-06-01T00:00:00Z')));
+    expect(doc.bodies.some((b) => b.spec.name === 'ISS')).toBe(false);
+    expect(doc.bodies.some((b) => b.spec.name === 'Himawari-9')).toBe(true);
   });
 });

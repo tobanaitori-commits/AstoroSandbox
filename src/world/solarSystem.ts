@@ -19,11 +19,12 @@
  *   N 体で動かす。準惑星・小惑星は planet の種類（GM がなければ密度 2 g/cm³ の質量、自転軸は黄道の北 [ILLUSTRATIVE]）、
  *   彗星は comet の種類（核の半径、全光度 M1・K1 → absMag・n）。
  * - 探査機（groups.probes）：Horizons の軌跡の表（rails の track、太陽に対して）の範囲の日時だけ、probe の種類で入れる。
+ * - 人工衛星（groups.artificial）：地球のまわりの kepler（ISS・ハッブル・天宮は作った日の前後 45 日、ひまわり 9 号は運用の期間）だけ、probe の種類で入れる。
  */
 import * as A from 'astronomy-engine';
 import { siteFromDirection } from '../render/sandbox/closeRouting';
-import { PROBES, SATELLITES, probeRail, probeRailKey, satelliteRailKey } from './ephem';
-import { railState } from './rails';
+import { ARTIFICIAL, PROBES, SATELLITES, artificialRailKey, probeRail, probeRailKey, satelliteRailKey } from './ephem';
+import { railInRange, railState } from './rails';
 import { SMALL_BODIES, smallBodyHelioState } from './smallBodies';
 import type { SceneView } from './scene';
 import { AU, KM, T0_SECONDS } from './units';
@@ -121,9 +122,10 @@ export interface SolarGroups {
   small?: boolean;
   comets?: boolean;
   probes?: boolean;
+  artificial?: boolean;
 }
 
-export const SOLAR_GROUP_KEYS = ['satellites', 'small', 'comets', 'probes'] as const;
+export const SOLAR_GROUP_KEYS = ['satellites', 'small', 'comets', 'probes', 'artificial'] as const;
 
 /** GM がない小天体の質量の仮定の密度 [kg/m³] */
 const SMALL_BODY_DENSITY = 2000;
@@ -298,6 +300,25 @@ export function solarSystemScene(date: Date, extra: SolarSystemExtra = {}): Reco
         velocity: [sVel[0] + rel.vel[0], sVel[1] + rel.vel[1], sVel[2] + rel.vel[2]],
       });
       rails.push({ id, key: probeRailKey(pr), parent: 1 });
+    }
+  }
+  if (groups.artificial !== false) {
+    const ms = date.getTime();
+    const earth = state.get('earth')!;
+    const ePos = toSandbox(earth.p, POS_K);
+    const eVel = toSandbox(earth.v, VEL_K);
+    for (const a of ARTIFICIAL) {
+      if (!railInRange(a.rail, ms)) continue;
+      const rel = railState(a.rail, ms)!;
+      const id = nextId++;
+      bodies.push({
+        id,
+        name: a.name,
+        class: 'probe',
+        position: [ePos[0] + rel.pos[0], ePos[1] + rel.pos[1], ePos[2] + rel.pos[2]],
+        velocity: [eVel[0] + rel.vel[0], eVel[1] + rel.vel[1], eVel[2] + rel.vel[2]],
+      });
+      rails.push({ id, key: artificialRailKey(a), parent: solarBodyId('earth') });
     }
   }
   const { groups: _g, ...rest } = extra;

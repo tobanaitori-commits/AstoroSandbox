@@ -43,6 +43,9 @@ export interface KeplerRail {
    * 太陽の摂動・平均要素の位相のずれを、JPL Horizons の位置に合わせて足す（scripts/buildSatellites.ts）。
    */
   phase?: { t0Ms: number; stepMs: number; deg: readonly number[] };
+  /** 使える日時の範囲 [ms UTC]（人工衛星：軌道の更新・大気の抵抗で外れる。外では railInRange が false） */
+  validFromMs?: number;
+  validToMs?: number;
 }
 
 export interface TableRail {
@@ -258,7 +261,7 @@ export function railSource(key: string): RailSource | undefined {
 
 /** 日時がデータの範囲の中か（kepler はいつでも中。table は表の範囲） */
 export function railInRange(r: RailSource, dateMs: number): boolean {
-  if (r.kind === 'kepler') return true;
+  if (r.kind === 'kepler') return !(dateMs < (r.validFromMs ?? -Infinity)) && !(dateMs > (r.validToMs ?? Infinity));
   if (r.kind === 'track') return dateMs >= r.t[0] && dateMs <= r.t[r.t.length - 1];
   const sp = tableSpan(r);
   return dateMs >= sp.start && dateMs <= sp.end;
