@@ -7,7 +7,9 @@ import {
   decodePermalink,
   encodePermalink,
   permalinkFromState,
+  launchSearch,
   permalinkToPresetConfig,
+  SHARE_QUERY_MAX,
   type PermalinkState,
 } from '../src/core/permalink';
 import {
@@ -169,5 +171,18 @@ describe('URL permalink (SPEC §2, Milestone 1B)', () => {
     expect(decodePermalink(encodePermalink(p))).toEqual(p);
     expect(permalinkFromState('bh-showcase', { view: 'overview', startRadius: 3 }).r0).toBeUndefined();
     expect(permalinkFromState('phase0-spike', state)).toEqual({ exp: 'phase0-spike' });
+  });
+});
+
+describe('長い共有 URL はフラグメントに（ADR 0042）', () => {
+  it('短いクエリは ?、長いクエリは #、起動時はどちらも読める', () => {
+    const short = buildShareUrl('https://x/', { exp: 'sandbox', scene: 'abc' } as never);
+    expect(short.startsWith('https://x/?')).toBe(true);
+    const long = buildShareUrl('https://x/', { exp: 'sandbox', scene: 'a'.repeat(SHARE_QUERY_MAX + 10) } as never);
+    expect(long.startsWith('https://x/#exp=sandbox')).toBe(true);
+    const hash = long.slice(long.indexOf('#'));
+    expect(decodePermalink(launchSearch('', hash)).exp).toBe('sandbox');
+    expect(launchSearch('?exp=bh-showcase', hash)).toBe('?exp=bh-showcase');
+    expect(launchSearch('', '#section')).toBe('');
   });
 });

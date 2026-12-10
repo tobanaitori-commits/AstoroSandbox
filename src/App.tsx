@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CaptureController } from './core/captureController';
 import { CoreEngine, WebGL2UnavailableError } from './core/engine';
-import { decodePermalink, permalinkToPresetConfig } from './core/permalink';
+import { decodePermalink, launchSearch, permalinkToPresetConfig } from './core/permalink';
 import type { ExperimentModule, PresetConfig } from './core/types';
 import { DEFAULT_COMET_PRESET_ID, cometPresetById, cometPresetToConfig } from './experiments/comet-showcase/params';
 import { DEFAULT_COMPACT_PRESET_ID, compactPresetById, compactPresetToConfig } from './experiments/compact-objects/params';
@@ -71,7 +71,7 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
  * 無ければ 1A と同じ既定（bh-showcase の俯瞰・10⁸ M☉）。不正なパラメータは decodePermalink が安全に捨てる。
  */
 function initialLaunch(): { id: ExperimentId; preset: PresetConfig } {
-  const search = typeof window !== 'undefined' ? window.location.search : '';
+  const search = typeof window !== 'undefined' ? launchSearch(window.location.search, window.location.hash) : '';
   if (!search || search === '?') return { id: 'bh-showcase', preset: EXPERIMENTS['bh-showcase'].preset };
   const s = decodePermalink(search);
   return { id: s.exp, preset: permalinkToPresetConfig(s) ?? EXPERIMENTS[s.exp].preset };

@@ -15,11 +15,15 @@
  * - ほかの衛星（groups.satellites、ADR 0042）：火星・土星・天王星・海王星・冥王星の衛星 19 個を、軌道のデータで動く天体（rails）として
  *   親の惑星に付ける（JPL の平均要素を Horizons に合わせたもの、ephem.ts）。重力を及ぼさない。自転は公転と同期、経度 0 が親を向く
  *   [APPROXIMATION]（ヒペリオンの不規則な自転・フェーベの速い自転は入れない）。
+ * - 準惑星・小惑星（groups.small）・彗星（groups.comets）：Horizons の元期の状態から 2 体問題で日時へ進めた位置・速度（smallBodies.ts）に置き、
+ *   N 体で動かす。準惑星・小惑星は planet の種類（GM がなければ密度 2 g/cm³ の質量、自転軸は黄道の北 [ILLUSTRATIVE]）、
+ *   彗星は comet の種類（核の半径、全光度 M1・K1 → absMag・n）。
  */
 import * as A from 'astronomy-engine';
 import { siteFromDirection } from '../render/sandbox/closeRouting';
 import { SATELLITES, satelliteRailKey } from './ephem';
 import { railState } from './rails';
+import { SMALL_BODIES, smallBodyHelioState } from './smallBodies';
 import type { SceneView } from './scene';
 import { AU, KM, T0_SECONDS } from './units';
 
@@ -113,9 +117,15 @@ export interface SolarSystemExtra {
 /** 日時を指定した太陽系に足す天体の組（ADR 0042） */
 export interface SolarGroups {
   satellites?: boolean;
+  small?: boolean;
+  comets?: boolean;
 }
 
-export const SOLAR_GROUP_KEYS = ['satellites'] as const;
+export const SOLAR_GROUP_KEYS = ['satellites', 'small', 'comets'] as const;
+
+/** GM がない小天体の質量の仮定の密度 [kg/m³] */
+const SMALL_BODY_DENSITY = 2000;
+const G_KM = 6.6743e-20;
 
 /** 日時 date（UTC）の太陽系のシーン（parseScene に渡す生の JSON） */
 export function solarSystemScene(date: Date, extra: SolarSystemExtra = {}): Record<string, unknown> {
@@ -227,6 +237,47 @@ export function solarSystemScene(date: Date, extra: SolarSystemExtra = {}): Reco
         velocity: [pVel[0] + rel.vel[0], pVel[1] + rel.vel[1], pVel[2] + rel.vel[2]],
       });
       rails.push({ id, key: satelliteRailKey(sat), parent: solarBodyId(parentKey) });
+    }
+  }
+  const sun = state.get('sun')!;
+  for (const sb of SMALL_BODIES) {
+    const isComet = sb.kind === 'comet';
+    if (isComet ? groups.comets === false : groups.small === false) continue;
+    const h = smallBodyHelioState(sb, date.getTime());
+    if (!h) continue;
+    const id = nextId++;
+    const position = toSandbox([sun.p[0] + h.pos[0], sun.p[1] + h.pos[1], sun.p[2] + h.pos[2]], POS_K);
+    const velocity = toSandbox([sun.v[0] + h.vel[0], sun.v[1] + h.vel[1], sun.v[2] + h.vel[2]], VEL_K);
+    if (isComet) {
+      const n = sb.k1 !== null ? sb.k1 / 2.5 : 4;
+      bodies.push({
+        id,
+        name: sb.name,
+        class: 'comet',
+        radiusKm: sb.radiusKm,
+        absMag: sb.m1 ?? 10,
+        activityN: Math.max(2, Math.min(6, n)),
+        dust: sb.dust ?? 0.5,
+        position,
+        velocity,
+      });
+    } else {
+      const gm = sb.gm ?? G_KM * (4 / 3) * Math.PI * sb.radiusKm ** 3 * 1e9 * SMALL_BODY_DENSITY;
+      bodies.push({
+        id,
+        name: sb.name,
+        class: 'planet',
+        mass: gm / GM_SUN,
+        radius: sb.radiusKm * KM,
+        flattening: 0,
+        rotationHours: sb.rotationHours ?? 12,
+        ring: 0,
+        obliquityDeg: 0,
+        poleLonDeg: 90,
+        spinPhaseDeg: 0,
+        position,
+        velocity,
+      });
     }
   }
   const { groups: _g, ...rest } = extra;

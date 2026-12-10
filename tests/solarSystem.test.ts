@@ -48,7 +48,7 @@ describe('自転軸の向き（黄経 poleLonDeg）', () => {
 
 describe('日時を指定した太陽系', () => {
   it('太陽・8 惑星・月・冥王星・ガリレオ衛星を入れる（ほかの衛星を外すとちょうどこれだけ）', () => {
-    const doc = parseScene(solarSystemScene(new Date('2026-01-01T00:00:00Z'), { groups: { satellites: false } }));
+    const doc = parseScene(solarSystemScene(new Date('2026-01-01T00:00:00Z'), { groups: { satellites: false, small: false, comets: false } }));
     expect(doc.bodies.length).toBe(SOLAR_SYSTEM_IDS.length);
     expect(doc.epoch).toBe('2026-01-01T00:00:00.000Z');
     expect(doc.rails).toBeUndefined();
@@ -158,5 +158,29 @@ describe('ほかの衛星（rails、ADR 0042）', () => {
     const ref = REF[0][3];
     const want: V = [ref[0] * KM, ref[2] * KM, -ref[1] * KM];
     expect((Math.acos(dot(nrm(rel), nrm(want))) * 180) / Math.PI).toBeLessThan(1.5);
+  });
+});
+
+describe('準惑星・小惑星・彗星（ADR 0042）', () => {
+  it('入る：セレス・ベスタは planet、ハレー彗星は comet。外すと入らない', () => {
+    const doc = parseScene(solarSystemScene(new Date('1986-02-09T11:00:00Z')));
+    const by = (n: string) => doc.bodies.find((b) => b.spec.name === n);
+    expect(by('Ceres')?.spec.class).toBe('planet');
+    expect(by('Vesta')?.spec.class).toBe('planet');
+    expect(by('1P/Halley')?.spec.class).toBe('comet');
+    const none = parseScene(solarSystemScene(new Date('1986-02-09T11:00:00Z'), { groups: { small: false, comets: false } }));
+    expect(none.bodies.some((b) => b.spec.name === 'Ceres' || b.spec.name === '1P/Halley')).toBe(false);
+  });
+  it('ハレー彗星は 1986-02-09 に太陽から 0.587 au（N 体で 30 日進めても近日点の後の距離）', () => {
+    const { doc, w } = load('1986-02-09T11:00:00Z');
+    const id = doc.bodies.find((b) => b.spec.name === '1P/Halley')!.spec.id;
+    const d0 = Math.hypot(...sub(w.position(id), w.position(1))) / AU;
+    expect(d0).toBeGreaterThan(0.58);
+    expect(d0).toBeLessThan(0.595);
+    w.advance((30 * 86400) / T0_SECONDS);
+    // Horizons：1986-03-11 の太陽からの距離 約 0.83 au
+    const d1 = Math.hypot(...sub(w.position(id), w.position(1))) / AU;
+    expect(d1).toBeGreaterThan(0.78);
+    expect(d1).toBeLessThan(0.88);
   });
 });

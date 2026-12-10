@@ -846,9 +846,23 @@ export function encodePermalink(s: PermalinkState): string {
   return `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
 
+/**
+ * クエリがこれより長い共有 URL は、パラメータを # の後ろ（フラグメント）に置く。フラグメントはサーバーへ送られないので、
+ * 要求の行・ヘッダーの長さの上限（Node の既定 16 KB、多くのサーバーで 8 KB）に当たらない（天体の多いシーン、ADR 0042）
+ */
+export const SHARE_QUERY_MAX = 6000;
+
 /** 共有用の絶対 URL（base は origin + pathname） */
 export function buildShareUrl(base: string, s: PermalinkState): string {
-  return `${base}${encodePermalink(s)}`;
+  const q = encodePermalink(s);
+  return q.length > SHARE_QUERY_MAX ? `${base}#${q.slice(1)}` : `${base}${q}`;
+}
+
+/** 起動時に読むパラメータ：クエリ、なければフラグメント（#exp=… の形） */
+export function launchSearch(search: string, hash: string): string {
+  if (search && search !== '?') return search;
+  const h = hash.startsWith('#') ? hash.slice(1) : hash;
+  return /^exp=/.test(h) ? `?${h}` : '';
 }
 
 /** クエリ文字列 → 状態（不正値は捨てる。例外を投げない） */
