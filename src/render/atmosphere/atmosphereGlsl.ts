@@ -10,6 +10,7 @@
 import { IRR_LUT_W, MS_LUT_SIZE, TRANS_LUT_H, TRANS_LUT_W } from '../../physics/atmosphereLuts';
 import type { AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { QualityPreset } from '../../core/types';
+import { ECLIPSE_MAX_OCCLUDERS } from '../../physics/eclipse';
 
 /** 視線に沿った標本の数（品質ごと。撮影は offline） */
 export const ATMOSPHERE_STEPS: Record<QualityPreset | 'offline', number> = { low: 8, medium: 12, high: 16, ultra: 24, offline: 32 };
@@ -17,9 +18,48 @@ export const ATMOSPHERE_STEPS: Record<QualityPreset | 'offline', number> = { low
 const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : x.toPrecision(8));
 const v3 = (a: readonly number[], s: number) => `vec3(${a.map((x) => f(x * s)).join(', ')})`;
 
-/** prefix 付きの関数群（at_scatter / at_sunTransmittance など）を返す */
-export function atmosphereGlsl(a: AtmosphereParams): string {
+/** 日食の遮蔽天体の最大数（ADR 0029） */
+export const MAX_OCCLUDERS = ECLIPSE_MAX_OCCLUDERS;
+
+/**
+ * 日食の遮蔽（ADR 0029）：点 p から見た恒星の円盤のうち、遮蔽天体（uOcc[i].xyz 中心・.w 半径、惑星の半径の単位）に
+ * 隠されずに見えている割合。円盤の重なりは src/physics/eclipse.ts の discOverlapFraction と同じ式（小角の平面近似）。
+ * 恒星は無限遠（向き sunDir・見かけの半径 uAtSunRadius）とみなす。
+ */
+export const GLSL_ECLIPSE = /* glsl */ `
+uniform vec4 uOcc[${MAX_OCCLUDERS}];
+uniform int uOccN;
+float ecl_overlap(float a, float b, float d) {
+  if (d >= a + b) return 0.0;
+  if (d <= b - a) return 1.0;
+  if (d <= a - b) return (b * b) / (a * a);
+  float a2 = a * a, b2 = b * b;
+  float ca = clamp((d * d + a2 - b2) / (2.0 * d * a), -1.0, 1.0);
+  float cb = clamp((d * d + b2 - a2) / (2.0 * d * b), -1.0, 1.0);
+  float k = sqrt(max(0.0, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b)));
+  return clamp((a2 * acos(ca) + b2 * acos(cb) - 0.5 * k) / (3.14159265 * a2), 0.0, 1.0);
+}
+float at_eclipse(vec3 p, vec3 sunDir, float sunRadius) {
+  float vis = 1.0;
+  for (int i = 0; i < ${MAX_OCCLUDERS}; i++) {
+    if (i >= uOccN) break;
+    vec3 d = uOcc[i].xyz - p;
+    float along = dot(d, sunDir);
+    if (along <= 0.0) continue;
+    float l = length(d);
+    float beta = asin(min(1.0, uOcc[i].w / l));
+    // 離角は atan2 で（acos は 1 の近くで float の精度が足りない）
+    float theta = atan(length(cross(d, sunDir)), along);
+    vis *= 1.0 - ecl_overlap(sunRadius, beta, theta);
+  }
+  return vis;
+}
+`;
+
+/** prefix 付きの関数群（at_scatter / at_sunTransmittance など）を返す。eclipse なら日食の遮蔽（GLSL_ECLIPSE）を光に掛ける */
+export function atmosphereGlsl(a: AtmosphereParams, opts: { eclipse?: boolean } = {}): string {
   const R = a.planetRadiusM;
+  const ecl = opts.eclipse === true;
   return /* glsl */ `
 const float AT_TOP = ${f(1 + a.topM / R)};
 const vec3 AT_BR = ${v3(a.rayleighScatteringPerM, R)};
@@ -72,6 +112,15 @@ vec3 at_transLut(float r, float mu) {
 
 // 太陽の円盤の見かけの半径 [rad]（0 なら 1 au から見た太陽 0.00465）。呼ぶ側が uniform で渡す
 uniform float uAtSunRadius;
+${ecl ? GLSL_ECLIPSE : ''}
+// 日食で見えている円盤の割合（遮蔽天体がなければ 1）
+float at_eclipseVis(vec3 p, vec3 sunDir) {
+  ${ecl ? 'return uOccN > 0 ? at_eclipse(p, sunDir, uAtSunRadius > 0.0 ? uAtSunRadius : 0.00465) : 1.0;' : 'return 1.0;'}
+}
+// 空の光（多重散乱・天空照度）の日食での弱まり。本影の中でも周りの日の当たる大気から回り込む光があるので下限を置く [ILLUSTRATIVE]
+float at_skyVis(vec3 p, vec3 sunDir) {
+  ${ecl ? 'return uOccN > 0 ? max(at_eclipseVis(p, sunDir), 0.003) : 1.0;' : 'return 1.0;'}
+}
 
 // 半径 r の点から、天頂角の余弦 μ の向きの太陽の円盤のうち地平線より上に出ている割合（線形の近似）[APPROXIMATION]
 float at_sunVisible(float r, float mu) {
@@ -85,7 +134,7 @@ float at_sunVisible(float r, float mu) {
 vec3 at_sunTransmittance(vec3 p, vec3 sunDir) {
   float r = max(length(p), 1.0);
   float mu = dot(p, sunDir) / length(p);
-  float vis = at_sunVisible(r, mu);
+  float vis = at_sunVisible(r, mu) * at_eclipseVis(p, sunDir);
   if (vis <= 0.0) return vec3(0.0);
   if (r > AT_TOP) {
     // 大気の外：大気に入る点から
@@ -144,7 +193,9 @@ vec3 at_scatter(vec3 ro, vec3 rd, float tA, float tB, vec3 sunDir, int n, int wa
     vec3 tView = exp(-(od + 0.5 * ext));
     vec3 tSun = at_sunTransmittance(p, sunDir);
     vec3 scat = AT_BR * d.x + vec3(AT_BM_S * d.y);
-    sum += tView * (tSun * (AT_BR * d.x * pR + vec3(AT_BM_S * d.y * pM)) + at_ms(r, dot(p, sunDir) / r) * scat) * dt;
+    // 多重散乱は標本の点の日食の見え方で弱める
+    float msVis = at_skyVis(p, sunDir);
+    sum += tView * (tSun * (AT_BR * d.x * pR + vec3(AT_BM_S * d.y * pM)) + at_ms(r, dot(p, sunDir) / r) * scat * msVis) * dt;
     od += ext;
   }
   trans = exp(-od);

@@ -156,7 +156,7 @@ describe('6C（ADR 0021 §6）：シーンの視点（方位角・仰角・視�
       elevationDeg: 12,
       fovDeg: 48,
     });
-    expect(withView({ focus: 1, distance: 5, elevationDeg: 120, fovDeg: 5 }).view).toMatchObject({ elevationDeg: 89, fovDeg: 20 });
+    expect(withView({ focus: 1, distance: 5, elevationDeg: 120, fovDeg: 0.5 }).view).toMatchObject({ elevationDeg: 89, fovDeg: 1 });
   });
 
   it('書いていなければ持たない（6B までのシーンはそのまま）', () => {

@@ -1,0 +1,94 @@
+/**
+ * 日食の幾何（ADR 0029）
+ *
+ * - discOverlapFraction：角半径 α の太陽円盤のうち、角半径 β・中心離角 θ の月円盤に隠される面積の割合。
+ *   小角近似の平面円 2 つの交わり（レンズ形）の面積公式。[ESTABLISHED]
+ * - eclipseVisibility：観測点から見た太陽円盤の見えている割合（周辺減光は無視）。
+ * - umbraRadiusAt：月の後方 x の位置での本影の半径（負なら本影が届かない＝金環）。相似三角形。[ESTABLISHED]
+ * - baumbachCorona：K+F コロナの面輝度（太陽円盤中心に対する比）。r は太陽半径単位の天球面上の距離。
+ *   出典 Baumbach (1937), Astron. Nachr. 263, 121：B(r)/B☉ = 1e-6 (0.0532 r^-2.5 + 1.425 r^-7 + 2.565 r^-17)。
+ *   本来は円盤の平均輝度に対する比だが、ここでは中心輝度との差（周辺減光 ~0.8 倍）を無視する。[APPROXIMATE]
+ *
+ * 単位：角度はラジアン、距離は同じ単位ならなんでもよい（テストでは km）。
+ */
+
+export type Vec3 = readonly [number, number, number];
+
+/** 太陽円盤（α）のうち月円盤（β、離角 θ）に覆われる面積の割合 0..1 */
+export function discOverlapFraction(alpha: number, beta: number, theta: number): number {
+  if (alpha <= 0) return 0;
+  const d = Math.abs(theta);
+  if (d >= alpha + beta) return 0;
+  if (d <= beta - alpha) return 1; // 月が太陽を完全に覆う
+  if (d <= alpha - beta) return (beta * beta) / (alpha * alpha); // 月が太陽の内側
+  // レンズ形の面積
+  const a2 = alpha * alpha, b2 = beta * beta;
+  const ca = Math.min(1, Math.max(-1, (d * d + a2 - b2) / (2 * d * alpha)));
+  const cb = Math.min(1, Math.max(-1, (d * d + b2 - a2) / (2 * d * beta)));
+  const k = Math.sqrt(Math.max(0, (-d + alpha + beta) * (d + alpha - beta) * (d - alpha + beta) * (d + alpha + beta)));
+  const area = a2 * Math.acos(ca) + b2 * Math.acos(cb) - 0.5 * k;
+  return Math.min(1, Math.max(0, area / (Math.PI * a2)));
+}
+
+function sub(a: Vec3, b: Vec3): [number, number, number] {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+function len(a: Vec3): number {
+  return Math.hypot(a[0], a[1], a[2]);
+}
+
+/** 観測点 p から見た太陽（中心 s・半径 rs）の、遮蔽天体（中心 m・半径 rm）に隠されずに見える割合 */
+export function eclipseVisibility(p: Vec3, s: Vec3, rs: number, m: Vec3, rm: number): number {
+  const ds = sub(s, p), dm = sub(m, p);
+  const ls = len(ds), lm = len(dm);
+  if (lm >= ls || lm <= rm) return lm <= rm ? 0 : 1; // 遮蔽天体が太陽より遠い／観測点が内部
+  const alpha = Math.asin(Math.min(1, rs / ls));
+  const beta = Math.asin(Math.min(1, rm / lm));
+  const c = (ds[0] * dm[0] + ds[1] * dm[1] + ds[2] * dm[2]) / (ls * lm);
+  const theta = Math.acos(Math.min(1, Math.max(-1, c)));
+  return 1 - discOverlapFraction(alpha, beta, theta);
+}
+
+/** 太陽–月の距離 D、半径 rs・rm、月の後方 x での本影の半径（負なら本影が届かない） */
+export function umbraRadiusAt(D: number, rs: number, rm: number, x: number): number {
+  return rm - (x * (rs - rm)) / D;
+}
+
+/** Baumbach のコロナ面輝度（太陽円盤の面輝度に対する比）。r は太陽半径単位（r ≥ 1） */
+export function baumbachCorona(r: number): number {
+  const x = Math.max(1, r);
+  return 1e-6 * (0.0532 * x ** -2.5 + 1.425 * x ** -7 + 2.565 * x ** -17);
+}
+
+/** 日食の遮蔽天体の最大数（シェーダーの uOcc の数と同じ） */
+export const ECLIPSE_MAX_OCCLUDERS = 2;
+
+/**
+ * 惑星（中心 planet・半径 rp）のどこかから見て恒星の円盤に掛かりうる天体を、見かけの大きい順に最大 2 個。
+ * 位置は惑星の中心から、惑星の半径の単位で返す。条件は惑星の中心から見た離角 ≤ α + β + 視差（rp / 距離）。
+ */
+export function eclipseOccluders(
+  planet: Vec3,
+  rp: number,
+  star: { pos: Vec3; radius: number },
+  bodies: readonly { pos: Vec3; radius: number; id?: number }[],
+): { pos: [number, number, number]; radius: number; id?: number }[] {
+  const ds = sub(star.pos, planet);
+  const ls = len(ds);
+  if (!(ls > 0) || !(rp > 0)) return [];
+  const alpha = Math.asin(Math.min(1, star.radius / ls));
+  const out: { pos: [number, number, number]; radius: number; beta: number; id?: number }[] = [];
+  for (const b of bodies) {
+    const dm = sub(b.pos, planet);
+    const lm = len(dm);
+    if (!(lm > rp) || lm >= ls) continue;
+    const along = (dm[0] * ds[0] + dm[1] * ds[1] + dm[2] * ds[2]) / ls;
+    if (along <= 0) continue;
+    const beta = Math.asin(Math.min(1, b.radius / lm));
+    const theta = Math.acos(Math.min(1, Math.max(-1, along / lm)));
+    if (theta > alpha + beta + Math.asin(Math.min(1, rp / lm))) continue;
+    out.push({ pos: [dm[0] / rp, dm[1] / rp, dm[2] / rp], radius: b.radius / rp, beta, ...(b.id !== undefined ? { id: b.id } : {}) });
+  }
+  out.sort((a, b) => b.beta - a.beta);
+  return out.slice(0, ECLIPSE_MAX_OCCLUDERS).map(({ beta: _b, ...o }) => o);
+}

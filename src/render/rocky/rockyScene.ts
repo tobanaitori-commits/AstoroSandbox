@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
 import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
+import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
@@ -27,6 +28,8 @@ export interface RockyBody {
   atmoSteps: number;
   /** 地表に立つとき：目の高さ（惑星の半径の単位）。null なら外から見る */
   eyeHeight?: number | null;
+  /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
+  occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
 }
 
 export class RockyScene {
@@ -56,6 +59,8 @@ export class RockyScene {
     uSunRadius: { value: 0.00465 },
     uAtSunRadius: { value: 0.00465 },
     uEyeH: { value: 1e-5 },
+    uOcc: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
+    uOccN: { value: 0 },
   };
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
   /** 地表に立つときの全天（区分ごと、最初に使うときに作る） */
@@ -164,6 +169,10 @@ export class RockyScene {
     this.body.uDilution.value = b.dilution;
     this.body.uSunRadius.value = b.sunAngularRadius;
     this.body.uAtSunRadius.value = b.sunAngularRadius;
+    const occ = b.occluders ?? [];
+    const n = Math.min(occ.length, MAX_OCCLUDERS);
+    for (let i = 0; i < n; i++) this.body.uOcc.value[i].set(occ[i].pos[0], occ[i].pos[1], occ[i].pos[2], occ[i].radius);
+    this.body.uOccN.value = n;
   }
 
   dispose(): void {

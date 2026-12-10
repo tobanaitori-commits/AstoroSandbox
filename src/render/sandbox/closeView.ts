@@ -42,6 +42,7 @@ export class CloseView {
   private readonly axis = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
   private readonly tmpSun = new THREE.Vector3();
+  private readonly tmpOcc = new THREE.Vector3();
 
   constructor(
     private readonly noise: THREE.Data3DTexture,
@@ -91,6 +92,8 @@ export class CloseView {
       frame?: number;
       /** 岩石惑星のとき：模様の種（天体の ID）と大気の行進の歩数、地表に立つときの目の高さ（半径の単位） */
       rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null };
+      /** 日食の遮蔽天体（ADR 0029）：中心（天体から、赤道半径の単位。回す前の向き）と半径 */
+      occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
     },
   ): void {
     const p = o.params;
@@ -138,6 +141,10 @@ export class CloseView {
         seed: o.rocky?.seed ?? 0,
         atmoSteps: o.rocky?.atmoSteps ?? 12,
         eyeHeight: o.rocky?.eyeHeight ?? null,
+        occluders: (o.occluders ?? []).map((c) => {
+          const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
+          return { pos: [v.x, v.y, v.z] as const, radius: c.radius };
+        }),
       });
       r.shared.uFrame.value = o.frame ?? 0;
       ({ scene, shared, sky, pixelAngle } = { scene: r.scene, shared: r.shared, sky: r.sky, pixelAngle: r.pixelAngle });

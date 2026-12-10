@@ -1,0 +1,79 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "name": "",
+      "class": "planet",
+      "mass": 0.000003003489,
+      "radius": 0.009157682909299986,
+      "flattening": 0,
+      "rotationHours": 23.9345,
+      "ring": 0,
+      "obliquityDeg": 23.44,
+      "position": [
+        0.025687569743693666,
+        1.432158327512401e-10,
+        -215.0321541266342
+      ],
+      "velocity": [
+        -0.06819443822449285,
+        -7.604085053184955e-10,
+        -0.000008197452043330815
+      ]
+    },
+    {
+      "id": 3,
+      "name": "",
+      "class": "planet",
+      "mass": 3.69430261294419e-8,
+      "radius": 0.0024973408078194626,
+      "flattening": 0,
+      "rotationHours": 655.72,
+      "ring": 0,
+      "obliquityDeg": 0,
+      "position": [
+        0.025081728006717968,
+        0.007781619066257152,
+        -214.51000456129765
+      ],
+      "velocity": [
+        -0.06571711414642017,
+        6.211860600830785e-8,
+        -0.000005590845214066998
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 2,
+    "distance": 0.05,
+    "yawDeg": -178.651,
+    "elevationDeg": 31.546,
+    "fovDeg": 8
+  },
+  "time": {
+    "log10Rate": 1
+  },
+  "standOn": 2
+}

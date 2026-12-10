@@ -69,6 +69,7 @@ import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
 import { ROCKY_STAND_LAT_DEG, chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
+import { eclipseOccluders } from '../../physics/eclipse';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
 import {
   BAND_EXPOSURE as SUN_BAND_EXPOSURE,
@@ -1117,6 +1118,26 @@ class SandboxExperiment implements ExperimentModule {
     return [best.d[0] / n, best.d[1] / n, best.d[2] / n];
   }
 
+  /** 近接描画の岩石惑星に日食の影を落としうる天体（ADR 0029）：いちばん明るい恒星の前にある、恒星・BH 以外の天体 */
+  private closeOccluders(id: number): { light: number | null; occ: { pos: [number, number, number]; radius: number; id?: number }[] } {
+    const p = this.world.position(id);
+    const self = this.world.body(id);
+    let star: { L: number; pos: Float64Vec3; radius: number; id: number } | null = null;
+    const others: { pos: Float64Vec3; radius: number; id: number }[] = [];
+    for (const b of this.world.bodies) {
+      if (b.spec.id === id) continue;
+      if (b.spec.class === 'star') {
+        if (b.derived.teffK === null) continue;
+        const L = b.derived.radius ** 2 * b.derived.teffK ** 4;
+        if (!star || L > star.L) star = { L, pos: this.world.position(b.spec.id), radius: b.derived.radius, id: b.spec.id };
+      } else if (b.spec.class !== 'black_hole' && b.derived.radius > 0) {
+        others.push({ pos: this.world.position(b.spec.id), radius: b.derived.radius, id: b.spec.id });
+      }
+    }
+    if (!star || !self) return { light: null, occ: [] };
+    return { light: star.id, occ: eclipseOccluders(p, self.derived.radius, star, others) };
+  }
+
   /** 近接描画の岩石惑星の気候（テレメトリ） */
   private rockyState(): Record<string, TelemetryValue> {
     const b = this.closeId !== null && this.closeKind() === 'rocky' ? this.world.body(this.closeId) : undefined;
@@ -1195,13 +1216,21 @@ class SandboxExperiment implements ExperimentModule {
         atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
         eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived) : null,
       },
+      occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
     });
   }
 
   /** 厳密に描く BH・近接描画の天体以外を、カメラの位置からの全天キューブマップへ（◆・格子は描かない） */
   private renderExactSky(renderer: THREE.WebGLRenderer, raster: SandboxScene, size: number): void {
     const skip = this.exactId ?? this.closeId;
-    const bodies = this.renderBodies().filter((b) => b.id !== skip);
+    // 岩石惑星の地表に立つときは、照らす恒星と日食の遮蔽天体を地表の空のシェーダーが描くので、キューブマップには描かない（ADR 0029）
+    const drawnBySky = new Set<number>();
+    if (this.exactId === null && this.closeId !== null && this.standBody()?.id === this.closeId && this.closeKind() === 'rocky') {
+      const o = this.closeOccluders(this.closeId);
+      if (o.light !== null) drawnBySky.add(o.light);
+      for (const c of o.occ) if (c.id !== undefined) drawnBySky.add(c.id);
+    }
+    const bodies = this.renderBodies().filter((b) => b.id !== skip && !drawnBySky.has(b.id));
     raster.update({
       bodies,
       camPos: this.camPos,
@@ -1663,6 +1692,12 @@ class SandboxExperiment implements ExperimentModule {
       if (this.standBody()?.id === this.closeId) {
         badges.push({ elementKey: 'badges.sbRockyStandSky', badge: 'APPROXIMATION' });
         badges.push({ elementKey: 'badges.sbRockyStandGround', badge: 'ILLUSTRATIVE' });
+      }
+      // 日食（ADR 0029）：遮蔽天体があるとき
+      if (this.closeOccluders(this.closeId).occ.length > 0) {
+        badges.push({ elementKey: 'badges.sbEclipseGeometry', badge: 'ESTABLISHED' });
+        badges.push({ elementKey: 'badges.sbEclipseSky', badge: 'APPROXIMATION' });
+        badges.push({ elementKey: 'badges.sbEclipseCorona', badge: 'ILLUSTRATIVE' });
       }
     } else if (this.closeId !== null) {
       badges.push({ elementKey: 'badges.sbCloseView', badge: 'ESTABLISHED' });

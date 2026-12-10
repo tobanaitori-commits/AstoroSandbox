@@ -20,7 +20,7 @@
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
-import { atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
+import { GLSL_ECLIPSE, MAX_OCCLUDERS, atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
 import { GLSL_SKYFIELD } from '../raytracer/skyfield';
 
 /** 区分ごとの大気（airless は大気なし） */
@@ -134,7 +134,7 @@ vec3 bumpNormal(vec3 n, vec3 grad, float s) {
 const ATMO_HELPERS = /* glsl */ `
 vec3 groundIllum(vec3 n, vec3 nb, vec3 sunDir) {
   vec3 sunAt = at_sunTransmittance(n * 1.00002, sunDir);
-  return sunAt * max(dot(nb, sunDir), 0.0) + at_skyIrradiance(dot(n, sunDir));
+  return sunAt * max(dot(nb, sunDir), 0.0) + at_skyIrradiance(dot(n, sunDir)) * at_skyVis(n * 1.00002, sunDir);
 }
 // 地表の放射輝度は albedo·E·SUN_E（1/π を SUN_E に含めた単位）なので、空の放射輝度 L は π·SUN_E を掛ける
 vec3 aerial(vec3 col, vec3 worldPos, vec3 V) {
@@ -281,6 +281,8 @@ function shadeGlsl(regime: PlanetRegime): string {
 // 地表に立つときの溶岩の割れ目の近景（外から見るときは使わない）
 float gCrackK = 0.0;
 float gCrackW = 0.0;
+// 地表に立つときの日食の目の順応（ADR 0029、rockySurfaceFragment が決める）
+float gEyeGain = 1.0;
 vec3 shadeGround(vec3 n, vec3 V, vec3 vWorld, out float outT, out vec4 outGains) {
   float mu = clamp(dot(n, V), 0.0, 1.0);
   vec3 q = rotY(n, -uSpin);
@@ -320,12 +322,75 @@ function fragmentPrelude(regime: PlanetRegime): string {
   const atmo = REGIME_ATMOSPHERE[regime];
   return /* glsl */ `
 ${HEADER}
-${atmo ? atmosphereGlsl(atmo) : ''}
+${atmo ? atmosphereGlsl(atmo, { eclipse: true }) : GLSL_ECLIPSE}
 ${atmo ? ATMO_HELPERS : ''}
 ${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
 ${shadeGlsl(regime)}
 `;
 }
+
+/**
+ * 地表から見上げる日食（ADR 0029）。単位・向きは rockySurfaceFragment と同じ（惑星の半径 = 1、自転しない傾いた座標系）。
+ * - 月の円盤：Lommel–Seeliger の反射（アルベド 0.12）＋地球照（昼の面の 2×10⁻⁴、[APPROXIMATION]）。縁は 1 画素でぼかす
+ * - コロナ：Baumbach (1937) の面輝度 × 恒星の円盤の（上限で切らない）放射輝度。筋（ストリーマー）の模様は [ILLUSTRATIVE]
+ * - 彩層・紅炎：縁のすぐ外の Hα の赤い輪（明るさ 2×10⁻⁴、模様は [ILLUSTRATIVE]）
+ */
+const GLSL_SURFACE_ECLIPSE = /* glsl */ `
+const float MOON_ALBEDO = 0.12;
+const float EARTHSHINE = 2e-4;
+float sf_occluders(vec3 ro, vec3 rd, out vec3 L) {
+  L = vec3(0.0);
+  float cover = 0.0;
+  for (int i = 0; i < ${MAX_OCCLUDERS}; i++) {
+    if (i >= uOccN) break;
+    vec3 dm = uOcc[i].xyz - ro;
+    float lm = length(dm);
+    vec3 c = dm / lm;
+    float beta = asin(min(1.0, uOcc[i].w / lm));
+    float ang = atan(length(cross(rd, c)), dot(rd, c));
+    float k = 1.0 - smoothstep(beta - uPixelAngle, beta + uPixelAngle, ang);
+    if (k <= 0.0) continue;
+    // 円盤の上の点の法線：中心からの離れ q と、視線の向きの接線成分
+    float q = clamp(ang / beta, 0.0, 1.0);
+    vec3 perp = rd - c * dot(rd, c);
+    perp = length(perp) > 1e-9 ? normalize(perp) : vec3(0.0);
+    vec3 nm = normalize(-c * sqrt(1.0 - q * q) + perp * q);
+    float mu0 = max(dot(nm, uSunDir), 0.0);
+    float mu = max(dot(nm, -rd), 1e-3);
+    float ls = 2.0 * mu0 / (mu0 + mu);
+    vec3 Li = MOON_ALBEDO * SUN_E * starColor() * (ls + EARTHSHINE);
+    L = mix(L, Li, k);
+    cover = max(cover, k);
+  }
+  return cover;
+}
+float sf_corona_b(float r) {
+  float x = max(r, 1.0);
+  return 1e-6 * (0.0532 * pow(x, -2.5) + 1.425 * pow(x, -7.0) + 2.565 * pow(x, -17.0));
+}
+vec3 sf_corona(vec3 rd, float a) {
+  float r = a / max(uSunRadius, 1e-6);
+  if (r <= 1.0 || r > 12.0) return vec3(0.0);
+  // 恒星のまわりの位置角
+  vec3 ax = abs(uSunDir.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  vec3 e1 = normalize(cross(ax, uSunDir));
+  vec3 e2 = cross(uSunDir, e1);
+  float phi = atan(dot(rd, e2), dot(rd, e1));
+  vec2 cs = vec2(cos(phi), sin(phi));
+  // 筋：位置角に細かく、半径に沿ってゆっくり変わる模様。赤道方向（e1 の軸）に寄せる [ILLUSTRATIVE]
+  float rays = p1FbmRot(vec3(cs * 7.0, log(r) * 1.2) + uSeed, 4);
+  float big = p1FbmRot(vec3(cs * 1.6, log(r) * 0.4) + uSeed.zxy, 3);
+  float eq = 0.35 + 1.3 * cs.x * cs.x;
+  float m = eq * mix(0.25, 2.6, smoothstep(0.35, 0.72, rays)) * mix(0.5, 1.6, big);
+  float discL = SUN_E / max(uSunRadius * uSunRadius, 1e-8);
+  vec3 col = sf_corona_b(r) * m * discL * vec3(1.0, 0.98, 0.95) * starColor();
+  // 彩層と紅炎（Hα 656 nm の赤）
+  float prom = smoothstep(0.62, 0.8, p1FbmRot(vec3(cs * 14.0, 0.0) + uSeed.yzx, 4));
+  float h = (r - 1.0) / (0.012 + 0.05 * prom);
+  col += 2e-4 * discL * exp(-h * h) * vec3(1.0, 0.18, 0.28);
+  return col;
+}
+`;
 
 /** 区分ごとの惑星の表面のフラグメントシェーダー */
 export function rockyFragment(regime: PlanetRegime): string {
@@ -352,7 +417,7 @@ export function rockyRimFragment(regime: PlanetRegime): string {
   if (!atmo) throw new Error('airless planet has no atmosphere rim');
   return /* glsl */ `
 ${HEADER}
-${atmosphereGlsl(atmo)}
+${atmosphereGlsl(atmo, { eclipse: true })}
 in vec3 vObj;
 in vec3 vWorld;
 void main() {
@@ -500,7 +565,7 @@ vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float 
       S += ak * ph[k] * exp(-tauL * ak);
     }
     float h01 = clamp((alt - CL_BASE) / (CL_TOP - CL_BASE), 0.0, 1.0);
-    vec3 amb = at_skyIrradiance(dot(normalize(P), uSunDir)) * SUN_E * starColor() * mix(0.35, 1.0, h01);
+    vec3 amb = at_skyIrradiance(dot(normalize(P), uSunDir)) * at_skyVis(normalize(P), uSunDir) * SUN_E * starColor() * mix(0.35, 1.0, h01);
     vec3 Lin = sig * (sunT * sunCol * S + amb);
     float tr = exp(-sig * dt * Rkm);
     L += T * Lin * (1.0 - tr) / max(sig, 1e-4);
@@ -513,7 +578,7 @@ vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float 
   // 大気遠近法：雲の重みつき平均の距離まで
   vec3 tva;
   vec3 insa = at_scatter(ro, rd, 0.0, tSum / wSum, uSunDir, max(uAtmoSteps / 2, 4), 2, tva);
-  return col * T + L * tva + insa * SUN_E * AT_PI * starColor() * cloudA;
+  return col * T + (L * tva + insa * SUN_E * AT_PI * starColor() * cloudA) * gEyeGain;
 }
 `;
 
@@ -565,6 +630,8 @@ vec2 sf_unitSphere(vec3 ro, vec3 rd) {
   return vec2(-b - s, -b + s);
 }
 
+${GLSL_SURFACE_ECLIPSE}
+
 void main() {
   vec3 rd = normalize(vBody);
   vec3 ro = cameraPosition;
@@ -585,6 +652,10 @@ void main() {
   bool onSphere = g.x < g.y && g.y > 0.0;
   vec3 col;
   float T = 0.0;
+  // 日食のときの目の順応（ADR 0029）：観測者から見えている円盤の割合 v で全体を明るく見せる。g = max(v, 0.03)^-0.6（最大約 8 倍）[ILLUSTRATIVE]。
+  // 星空は順応の前の空の明るさで出るので掛けない
+  float eyeGain = uOccN > 0 ? pow(max(at_eclipse(ro, uSunDir, uSunRadius), 0.03), -0.6) : 1.0;
+  gEyeGain = eyeGain;
   if (onSphere || el < ridge - dip) {
     // 地面：球との交点、または地平線の丘（地平線までの距離の点で塗る）
     float t = onSphere ? max(g.x, 0.0) : sqrt(max(r * r - 1.0, 0.0));
@@ -605,7 +676,7 @@ void main() {
     // 丘は少し暗く（斜面の陰影の平均）
     if (!onSphere) col *= 0.8;
     if (uBand == 4) col = vec3(infrared(max(T, 0.25 * uTss)));
-    col = bandMix(col, gains);
+    col = bandMix(col, gains) * eyeGain;
   } else {
     vec3 tv = vec3(1.0);
     col = vec3(0.0);
@@ -617,17 +688,25 @@ void main() {
         : ''
     }
     vec3 scat = col;
+    // 日食の遮蔽天体（月）の円盤：覆う割合 occ と、その面の明るさ moonL（ADR 0029）
+    vec3 moonL;
+    float occ = sf_occluders(ro, rd, moonL);
     // 恒星の円盤（周縁のぼかしは 1 画素）
-    float a = acos(clamp(dot(rd, uSunDir), -1.0, 1.0));
+    float a = atan(length(cross(rd, uSunDir)), dot(rd, uSunDir));
     float disc = 1.0 - smoothstep(uSunRadius - uPixelAngle, uSunRadius + uPixelAngle, a);
-    col += disc * min(SUN_E / max(uSunRadius * uSunRadius, 1e-8), SUN_DISC_MAX) * starColor() * tv;
+    // 円盤は表示の上限で切ってあるので目の順応を掛けない（掛けるとにじみで欠けた形が消える）
+    vec3 discL = disc * (1.0 - occ) * min(SUN_E / max(uSunRadius * uSunRadius, 1e-8), SUN_DISC_MAX) * starColor() * tv / eyeGain;
+    col += discL;
+    // コロナと彩層（月に隠されない所だけ。昼の空より暗いので、皆既のときだけ見える）
+    if (uOccN > 0) col += sf_corona(rd, a) * (1.0 - occ) * tv;
+    col += moonL * occ * tv;
     // 星空の見え方は空の明るさへの目の順応で決める：昼の空（表示の輝度 ~0.1 以上）では見えず、薄明で現れる [APPROXIMATION]。
     // 背景のキューブマップの明るさは演出の単位なので、恒星の円盤と同じ物理の比（約 10⁻¹¹）にはしない
     float skyY = dot(scat, vec3(0.2126, 0.7152, 0.0722));
     float adapt = 1.0 / (1.0 + skyY * skyY / (STAR_ADAPT_Y * STAR_ADAPT_Y));
-    col = uBand == 4 ? vec3(0.0) : bandMix(col, vec4(0.2, 1.1, 0.02, 0.0));
+    col = uBand == 4 ? vec3(0.0) : bandMix(col, vec4(0.2, 1.1, 0.02, 0.0)) * eyeGain;
     // 星空・ほかの天体（帯域の扱いはキューブマップの側）
-    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt;
+    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt * (1.0 - occ);
     ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS : ''}
   }
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);

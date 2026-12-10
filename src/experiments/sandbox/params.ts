@@ -20,6 +20,7 @@ import pythagorean from '../../data/scenes/pythagorean.json';
 import pulsarLensing from '../../data/scenes/pulsar-lensing.json';
 import nsBinary from '../../data/scenes/neutron-star-binary.json';
 import sunEarth from '../../data/scenes/sun-earth.json';
+import totalSolarEclipse from '../../data/scenes/total-solar-eclipse.json';
 import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../../world/scene';
 
 /**
@@ -59,6 +60,9 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *     - solar-overview・photosphere-halpha・solar-interior-walk：sun-showcase の同名のプリセット（1 M☉・4.6 Gyr の恒星（MIST）、
  *       カメラは恒星の半径の単位の距離・方位・仰角・視野角、光球に立つ・断面、ADR 0025）。
  *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
+ *   - total-solar-eclipse（ADR 0029）：太陽（1 M☉・4.6 Gyr）・地球（1 au の円軌道、赤道傾斜 23.44°、1 恒星日 23.9345 h）・
+ *     月（近地点 363,300 km、相対速度 1.082 km/s、質量 0.0123 M⊕・半径 1737.4 km）。地表の観測者（緯度 35°）から見て 600 秒後に
+ *     月と太陽の中心が重なるよう scripts/genEclipsePreset.ts で作った（N 体計算で確かめて直す）。観測の日付ではない。
  */
 
 export const SANDBOX_PRESET_IDS = [
@@ -83,6 +87,7 @@ export const SANDBOX_PRESET_IDS = [
   'bh-hover-vs-fall',
   'bh-planet-surface',
   'bh-time-clocks',
+  'total-solar-eclipse',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -110,6 +115,7 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'bh-hover-vs-fall': bhHoverVsFall,
   'bh-planet-surface': bhPlanetSurface,
   'bh-time-clocks': bhTimeClocks,
+  'total-solar-eclipse': totalSolarEclipse,
   empty,
 };
 

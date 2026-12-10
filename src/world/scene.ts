@@ -64,7 +64,8 @@ export interface SceneView {
 
 /** 視点の範囲（仰角は真上・真下を避ける） */
 export const VIEW_ELEVATION_MAX_DEG = 89;
-export const VIEW_FOV_RANGE = { min: 20, max: 120, default: 45 } as const;
+// 下限 1°：地表から日食・月などを双眼鏡のように拡大して見る（ADR 0029。以前は 20°）
+export const VIEW_FOV_RANGE = { min: 1, max: 120, default: 45 } as const;
 
 export function emptyScene(): SceneDoc {
   return { format: 'astrosandbox-scene', version: 1, bodies: [], gravity: { onePN: true } };

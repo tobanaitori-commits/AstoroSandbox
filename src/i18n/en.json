@@ -1161,6 +1161,9 @@
     "sbRockySurface": "Rocky-planet patterns (continents, clouds, crater placement, polar caps, Venus's UV streaks), the thin/thick atmosphere boundary, per-class albedos and the infrared brightness normalization are illustrative",
     "sbRockyStandSky": "Sky seen from the surface: single + multiple scattering from the observer to the top of the atmosphere (Hillaire 2020 precomputed tables); the stellar disc has radiance E/Ω (capped for display). Stars appear at twilight through adaptation to the sky brightness",
     "sbRockyStandGround": "Observer on the surface: 50 m high at 35° N (the cloud tops for Venus-like planets). The horizon hills, ground texture and cumulus shapes are illustrative (cloud lighting approximates volumetric scattering)",
+    "sbEclipseGeometry": "Eclipse geometry: overlap of the lunar and solar discs (from apparent radii and separation); umbra and penumbra come straight from the N-body positions",
+    "sbEclipseSky": "Eclipse sky: single scattering at each point in the atmosphere is scaled by the visible fraction of the Sun. Multiple scattering and sky irradiance use the local fraction with a 0.3% floor inside the umbra (approximating light from outside). Corona brightness follows Baumbach (1937)",
+    "sbEclipseCorona": "Eclipse illustration: corona streamers and prominence patterns, earthshine on the Moon, and eye adaptation (v^−0.6 for visible fraction v, up to about 8×)",
     "sbSunModel": "Sun close-up: limb darkening (Neckel & Labs 1994) and interior temperature and density (standard solar model BS05), as in sun-showcase",
     "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move"
   },
@@ -1698,6 +1701,10 @@
       "bh-planet-surface": {
         "title": "Looking up from a planet's surface (from bh-showcase, 10⁸ M☉, r = 10 r_s)",
         "desc": "Look up at the black hole and its accretion disk from the surface of a planet orbiting a 10⁸ M☉ black hole at 10 r_s. The planet's size is exaggerated for visibility."
+      },
+      "total-solar-eclipse": {
+        "title": "Total solar eclipse (from the ground)",
+        "desc": "Stand on the ground at latitude 35° and look up as the Moon near perigee covers the Sun. It starts as a thin partial crescent; after about 8 minutes comes roughly 3 minutes of totality (corona, prominences, a darkened sky and a sunset-like ring on the horizon). The Moon's shadow moves by the N-body simulation itself. The corona streamers and prominence patterns are illustrative."
       },
       "empty": {
         "title": "Empty",
