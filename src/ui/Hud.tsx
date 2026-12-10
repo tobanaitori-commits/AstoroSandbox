@@ -664,6 +664,31 @@ export function Hud({
           </ToggleButton>
         ))}
       </div>
+      <div className="mt-2">
+        <ToggleButton
+          active={tel.autoExposure === true}
+          onClick={() => engine?.dispatch({ type: 'setAutoExposure', enabled: !tel.autoExposure, ev: tel.exposureEv ?? 0 })}
+        >
+          {t('hud.autoExposure.toggle')}
+        </ToggleButton>
+        {tel.autoExposure && (
+          <label className="mt-1 flex items-center gap-2 text-[11px] text-slate-300">
+            <span>{t('hud.autoExposure.ev')}</span>
+            <input
+              type="range"
+              min={-3}
+              max={3}
+              step={0.5}
+              value={tel.exposureEv ?? 0}
+              aria-label={t('hud.autoExposure.ev')}
+              onChange={(e) => engine?.dispatch({ type: 'setAutoExposure', enabled: true, ev: Number(e.target.value) })}
+              className="flex-1"
+            />
+            <span className="font-mono-num w-10 text-right">{(tel.exposureEv ?? 0).toFixed(1)}</span>
+          </label>
+        )}
+        <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('hud.autoExposure.note')}</p>
+      </div>
       {tel.qualitySource && tel.qualitySource !== 'user' && (
         <p className="mt-1 text-[10px] leading-snug text-slate-500">
           {t(`hud.qualityAuto.${tel.qualitySource}`, { gpu: t(`hud.gpuClass.${tel.gpuClass ?? 'unknown'}`) })}

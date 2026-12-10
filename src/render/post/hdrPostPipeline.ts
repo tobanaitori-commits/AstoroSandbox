@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { QualityPreset } from '../../core/types';
 import { onlineAverageWeight } from './offlineAccumulation';
 import { TONE_MAPPING_INDEX, haltonJitterSequence, type ToneMappingMode } from './postMath';
+import { AUTO_EXPOSURE, GLSL_AUTO_EXPOSURE, POST_SETTINGS } from './autoExposure';
 
 /**
  * HDR ポストプロセス基盤（SPEC §4, §9.1）。WebGL2。
@@ -173,6 +174,55 @@ void main() {
 }
 `;
 
+// 自動露出（ADR 0027 V1、式は autoExposure.ts）：測光（64×64 に縮めて log2 L の重み付き和）
+const meterFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uSrc;
+uniform float uBase;
+uniform float uDecodeLdr;
+void main() {
+  vec2 o = vec2(0.25 / ${AUTO_EXPOSURE.meterSize}.0);
+  float acc = 0.0;
+  float w = 0.0;
+  for (int k = 0; k < 4; k++) {
+    vec2 d = vec2(k == 1 || k == 3 ? 1.0 : -1.0, k >= 2 ? 1.0 : -1.0) * o;
+    vec3 c = texture(uSrc, vUv + d).rgb;
+    if (uDecodeLdr > 0.5) c = c / max(1.0 - c, vec3(1e-3));
+    float L = luma(c) * uBase;
+    if (L > ${AUTO_EXPOSURE.blackCutoff.toExponential()}) { acc += log2(L); w += 1.0; }
+  }
+  vec2 cv = vUv - 0.5;
+  float cw = exp(-dot(cv, cv) * 4.0); // 中央重点
+  fragColor = vec4(acc * cw, w * cw, 0.0, 1.0);
+}
+`;
+
+// 順応（1×1）：測光の平均を前の値と一次遅れで混ぜる
+const adaptFrag = /* glsl */ `
+${GLSL_HEAD}
+${GLSL_AUTO_EXPOSURE}
+uniform sampler2D uMeter;
+uniform sampler2D uPrev;
+uniform float uDt;
+uniform float uReset;
+void main() {
+  float s = 0.0;
+  float w = 0.0;
+  for (int y = 0; y < ${AUTO_EXPOSURE.meterSize}; y++) {
+    for (int x = 0; x < ${AUTO_EXPOSURE.meterSize}; x++) {
+      vec4 m = texelFetch(uMeter, ivec2(x, y), 0);
+      s += m.r;
+      w += m.g;
+    }
+  }
+  float prev = uReset > 0.5 ? log2(AE_KEY) : texelFetch(uPrev, ivec2(0), 0).r;
+  float meas = w > 1e-3 ? s / w : prev;
+  float tau = meas > prev ? AE_TAU_UP : AE_TAU_DOWN;
+  float a = uReset > 0.5 ? 1.0 : 1.0 - exp(-uDt / tau);
+  fragColor = vec4(prev + (meas - prev) * a, 0.0, 0.0, 1.0);
+}
+`;
+
 const compositeFrag = /* glsl */ `
 ${GLSL_HEAD}
 uniform sampler2D uScene;
@@ -180,6 +230,9 @@ uniform sampler2D uBloom;
 uniform vec2 uBloomTexel;
 uniform float uBloomStrength;
 uniform float uExposure;
+uniform float uAutoExposure;
+uniform float uExposureEv;
+uniform sampler2D uAdapt;
 uniform float uVignette;
 uniform float uDecodeLdr;
 uniform float uFrame;
@@ -211,6 +264,8 @@ vec3 pbrNeutral(vec3 color) {
   float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
   return mix(color, vec3(newPeak), g);
 }
+
+${GLSL_AUTO_EXPOSURE}
 
 uniform int uToneMap; // 0: 映像 ACES Filmic, 1: 科学 Khronos PBR Neutral
 vec3 toneMap(vec3 c) { return uToneMap == 1 ? clamp(pbrNeutral(max(c, vec3(0.0))), 0.0, 1.0) : aces(c); }
@@ -255,7 +310,9 @@ void main() {
   if (uDecodeLdr > 0.5) hdr = hdr / max(1.0 - hdr, vec3(1e-3));
   vec3 c = hdr;
   if (uBloomStrength > 0.0) c += tentBloom(vUv) * uBloomStrength;
-  c *= uExposure;
+  float expo = uExposure;
+  if (uAutoExposure > 0.5) expo *= aeFactor(texelFetch(uAdapt, ivec2(0), 0).r, uExposureEv);
+  c *= expo;
   vec2 cv = vUv - 0.5;
   c *= mix(1.0, smoothstep(0.95, 0.15, length(cv * vec2(1.25, 1.0))), uVignette);
   vec3 o;
@@ -309,6 +366,14 @@ export class HdrPostPipeline {
   private readonly upMat: THREE.ShaderMaterial;
   private readonly compositeMat: THREE.ShaderMaterial;
   private readonly accumMat: THREE.ShaderMaterial;
+  private readonly meterMat: THREE.ShaderMaterial;
+  private readonly adaptMat: THREE.ShaderMaterial;
+  private meter: THREE.WebGLRenderTarget | null = null;
+  private adapt: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null = null;
+  private adaptRead = 0;
+  /** 順応の値が有効か（自動露出を入れた直後・撮影の始めは測った値から始める） */
+  private adaptValid = false;
+  private lastAdaptMs = -1;
   /** 撮影モードの蓄積バッファ（ping-pong）。撮影開始時に遅延確保し、releaseOffline() で解放（リアルタイムのメモリを増やさない） */
   private accum: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null = null;
   private accumRead = 0;
@@ -370,12 +435,23 @@ export class HdrPostPipeline {
       uBloomTexel: { value: new THREE.Vector2() },
       uBloomStrength: { value: 0 },
       uExposure: { value: 1 },
+      uAutoExposure: { value: 0 },
+      uExposureEv: { value: 0 },
+      uAdapt: { value: null },
       uVignette: { value: 0.3 },
       uDecodeLdr: { value: this.supportsFloat ? 0 : 1 },
       uFrame: { value: 0 },
       uBand: { value: 0 },
       uToneMap: { value: 0 },
     });
+    this.meterMat = makeMaterial(meterFrag, { uSrc: { value: null }, uBase: { value: 1 }, uDecodeLdr: { value: 0 } });
+    this.adaptMat = makeMaterial(adaptFrag, { uMeter: { value: null }, uPrev: { value: null }, uDt: { value: 0 }, uReset: { value: 1 } });
+    if (this.supportsFloat) {
+      const n = AUTO_EXPOSURE.meterSize;
+      const opts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false } as const;
+      this.meter = new THREE.WebGLRenderTarget(n, n, opts);
+      this.adapt = [new THREE.WebGLRenderTarget(1, 1, opts), new THREE.WebGLRenderTarget(1, 1, opts)];
+    }
     this.accumMat = makeMaterial(accumFrag, {
       uSample: { value: null },
       uPrev: { value: null },
@@ -460,7 +536,10 @@ export class HdrPostPipeline {
     }
 
     // 2) ブルーム → 3) 合成（画面へ）
-    this.bloomAndComposite(renderer, resolved, null, this.frameIndex);
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    const dt = this.lastAdaptMs < 0 ? 0 : Math.min(0.25, (now - this.lastAdaptMs) / 1000);
+    this.lastAdaptMs = now;
+    this.bloomAndComposite(renderer, resolved, null, this.frameIndex, POST_SETTINGS.autoExposure ? dt : -1);
     this.frameIndex++;
   }
 
@@ -508,7 +587,10 @@ export class HdrPostPipeline {
    */
   finishOfflineFrame(renderer: THREE.WebGLRenderer, outTarget: THREE.WebGLRenderTarget, frameIndex: number): void {
     if (!this.accum) throw new Error('beginOfflineFrame() has not been called');
-    this.bloomAndComposite(renderer, this.accum[this.accumRead].texture, outTarget, frameIndex);
+    // 自動露出：撮影の刻みは 1/fps（決定的）。科学モードの撮影では固定（ADR 0027 §2.2）
+    const auto = POST_SETTINGS.autoExposure && this.toneMapping !== 'scientific';
+    if (frameIndex === 0) this.adaptValid = false;
+    this.bloomAndComposite(renderer, this.accum[this.accumRead].texture, outTarget, frameIndex, auto ? 1 / Math.max(1, POST_SETTINGS.captureFps) : -1);
     renderer.setRenderTarget(null);
   }
 
@@ -524,7 +606,29 @@ export class HdrPostPipeline {
     resolved: THREE.Texture,
     target: THREE.WebGLRenderTarget | null,
     ditherFrame: number,
+    /** 自動露出の時間刻み [s]。負なら自動露出を使わない */
+    adaptDt = -1,
   ): void {
+    // 1') 自動露出の測光と順応（GPU だけ、読み戻しなし）
+    const auto = adaptDt >= 0 && this.meter !== null && this.adapt !== null;
+    if (auto) {
+      const mu = this.meterMat.uniforms;
+      mu.uSrc.value = resolved;
+      mu.uBase.value = this.exposure;
+      mu.uDecodeLdr.value = this.supportsFloat ? 0 : 1;
+      this.pass(renderer, this.meterMat, this.meter);
+      const au = this.adaptMat.uniforms;
+      au.uMeter.value = this.meter!.texture;
+      au.uPrev.value = this.adapt![this.adaptRead].texture;
+      au.uDt.value = adaptDt;
+      au.uReset.value = this.adaptValid ? 0 : 1;
+      this.pass(renderer, this.adaptMat, this.adapt![1 - this.adaptRead]);
+      this.adaptRead = 1 - this.adaptRead;
+      this.adaptValid = true;
+    } else {
+      this.adaptValid = false;
+    }
+
     // 2) ブルーム
     const levels = this.bloomLevels;
     if (levels > 0 && this.down.length === levels) {
@@ -568,6 +672,9 @@ export class HdrPostPipeline {
       cu.uBloomStrength.value = 0;
     }
     cu.uExposure.value = this.exposure;
+    cu.uAutoExposure.value = auto ? 1 : 0;
+    cu.uExposureEv.value = POST_SETTINGS.exposureEv;
+    cu.uAdapt.value = auto ? this.adapt![this.adaptRead].texture : null;
     cu.uVignette.value = this.vignette;
     cu.uBand.value = this.band;
     cu.uToneMap.value = TONE_MAPPING_INDEX[this.toneMapping];
@@ -582,7 +689,9 @@ export class HdrPostPipeline {
     this.accum = null;
     for (const t of [...this.down, ...this.up]) t.dispose();
     this.quad.geometry.dispose();
-    for (const m of [this.taaMat, this.downMat, this.upMat, this.compositeMat, this.accumMat]) m.dispose();
+    this.meter?.dispose();
+    this.adapt?.forEach((t) => t.dispose());
+    for (const m of [this.taaMat, this.downMat, this.upMat, this.compositeMat, this.accumMat, this.meterMat, this.adaptMat]) m.dispose();
   }
 
   private pass(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {

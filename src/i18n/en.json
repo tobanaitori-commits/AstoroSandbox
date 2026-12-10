@@ -12,6 +12,11 @@
     "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
   },
   "hud": {
+    "autoExposure": {
+      "toggle": "Auto exposure (camera adaptation)",
+      "ev": "Exposure compensation EV",
+      "note": "Meters the image and adjusts exposure like a camera or the eye (adapts to brightness in ~0.6 s, to darkness in ~2.5 s), so stars sink when a fireball or flash appears. An approximation [APPROXIMATION]. Fixed when capturing in scientific mode."
+    },
     "qualityAuto": {
       "gpu": "Chosen automatically from your GPU (estimated: {gpu}). If you pick another, it will be used from next time.",
       "saved": "The quality you chose last time."

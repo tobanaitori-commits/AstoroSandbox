@@ -1,3 +1,4 @@
+import { POST_SETTINGS } from '../render/post/autoExposure';
 import { classifyGpu, initialQuality, loadSavedQuality, rendererString, saveQuality, type GpuClass } from './gpuTier';
 import * as THREE from 'three';
 import { evaluateCameraPath, type CameraKeyframe } from './cameraPath';
@@ -291,6 +292,8 @@ export class CoreEngine {
       quality: this.quality,
       gpuClass: this.gpuClass,
       qualitySource: this.qualitySource,
+      autoExposure: POST_SETTINGS.autoExposure,
+      exposureEv: POST_SETTINGS.exposureEv,
       physicsHz: this.physicsHz,
       publishHz: this.store.publishCountPerSec,
       reactHz: this.store.notifyCountPerSec,
@@ -551,6 +554,10 @@ export class CoreEngine {
           this.applyQuality(cmd.quality);
           this.qualitySource = 'user';
           saveQuality(cmd.quality);
+          break;
+        case 'setAutoExposure':
+          POST_SETTINGS.autoExposure = cmd.enabled;
+          POST_SETTINGS.exposureEv = Math.max(-4, Math.min(4, Number.isFinite(cmd.ev) ? cmd.ev : 0));
           break;
         case 'setDynamicResolution':
           this.dynamicResolution = cmd.enabled;

@@ -1,3 +1,4 @@
+import { POST_SETTINGS } from '../render/post/autoExposure';
 import { CameraPath, evaluateCameraPath, type CameraKeyframe } from './cameraPath';
 import {
   CAPTURE_PRESETS,
@@ -197,6 +198,7 @@ export class CaptureController {
     const s = this.state.settings;
     const res = CAPTURE_PRESETS[s.aspect];
     const total = totalFrameCount(s.durationSec, s.fps);
+    POST_SETTINGS.captureFps = s.fps; // 自動露出の順応の刻み（決定的、ADR 0027）
     const keyframes = [...this.path.keyframes];
     const experimentId = this.engine.experimentId ?? 'experiment';
     this.revokeResult();

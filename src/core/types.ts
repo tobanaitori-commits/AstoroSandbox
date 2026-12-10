@@ -154,6 +154,9 @@ export interface EngineTelemetry {
   contextLost: boolean;
   /** 動的解像度が有効か（SPEC §2：目標 33.3 ms を保つよう renderScale を 0.40x〜品質上限で自動調整） */
   dynamicResolution: boolean;
+  /** 自動露出（ADR 0027 V1）と露出補正 [EV] */
+  autoExposure?: boolean;
+  exposureEv?: number;
   /** 読み込み中の実験が撮影モード（オフライン描画・カメラキーフレーム）に対応しているか（Milestone 1C） */
   captureSupported: boolean;
   /** カメラパスをリアルタイムでプレビュー再生中か */
@@ -164,6 +167,8 @@ export interface EngineTelemetry {
 export type EngineCommand =
   | { type: 'setQuality'; quality: QualityPreset }
   | { type: 'setDynamicResolution'; enabled: boolean }
+  /** 自動露出と露出補正 [EV]（ADR 0027 V1、全実験で共有） */
+  | { type: 'setAutoExposure'; enabled: boolean; ev: number }
   | { type: 'resetCamera' }
   /** カメラパスのリアルタイム・プレビュー（null で停止） */
   | { type: 'previewCameraPath'; keyframes: readonly CameraKeyframe[] | null }
