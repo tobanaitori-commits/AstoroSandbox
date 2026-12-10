@@ -1619,6 +1619,8 @@ class SandboxExperiment implements ExperimentModule {
       } else badges.push({ elementKey: 'badges.sbExactBh', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbExactSky', badge: 'APPROXIMATION' });
       if (this.observer) badges.push({ elementKey: 'badges.sbObserverOneBody', badge: 'APPROXIMATION' });
+      // 惑星の地表に立つ観測者の空（bh-showcase と同じ式、ADR 0027 §8）
+      if (this.observer?.surface) badges.push({ elementKey: 'badges.surfaceSky', badge: 'APPROXIMATION' });
       if (this.clockSet) badges.push({ elementKey: 'badges.sbClocksOneBody', badge: 'APPROXIMATION' });
     }
     if (this.closeId !== null && this.closeKind() === 'sun') {

@@ -1574,6 +1574,7 @@ class BhShowcaseExperiment implements ExperimentModule {
     list.push({ elementKey: 'badges.milkyWay', badge: 'ILLUSTRATIVE' });
     list.push({ elementKey: 'badges.proceduralStars', badge: 'ILLUSTRATIVE' });
     if (this.view === 'surface') {
+      list.push({ elementKey: 'badges.surfaceSky', badge: 'APPROXIMATION' });
       list.push({ elementKey: 'badges.planetAtmosphere', badge: 'ILLUSTRATIVE' });
     } else if (this.view !== 'clocks') {
       list.push({ elementKey: 'badges.planetExaggerated', badge: 'ILLUSTRATIVE' });

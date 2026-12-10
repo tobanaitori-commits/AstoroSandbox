@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { PAGE_THORNE_PEAK_FLUX } from '../../physics/schwarzschild';
 import { GLSL_P1_COMMON } from './glslPhase1Common';
 import { GLSL_SKYFIELD } from './skyfield';
+import { EARTH_ATMOSPHERE } from '../../physics/atmosphereScattering';
+import { ATMOSPHERE_STEPS, atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
+import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
 
 /**
  * Phase 1 フルスクリーン・レイトレーサー（Painlevé–Gullstrand 座標, Milestone 1A）。
@@ -28,7 +31,9 @@ import { GLSL_SKYFIELD } from './skyfield';
  * - 降着円盤のガスの 4 元速度はケプラー円運動（r < r_isco は円運動のまま近似）。
  *   輻射輸送は「源関数＝観測系の黒体 B_ν(ν; gT)」と座標長での光学的厚みによる簡易モデル。
  *   帯域モードの物理温度は Page & Thorne（0.1 L_Edd、色補正なし）。
- * - 反射光のドップラーは g³ の明るさ補正のみ。地表観測者の大気はレイリー＋ミー単散乱の解析近似（Kasten & Young 1989）。
+ * - 反射光のドップラーは g³ の明るさ補正のみ。地表観測者の空は地球の大気の単散乱＋多重散乱の表（Hillaire 2020、
+ *   ADR 0027 §8）で、円盤の光を BH の見かけの方向の点光源とみなす（円盤の広がりは無視）。地面を照らす光の赤化は
+ *   大気の路程（Kasten & Young 1989）。
  *
  * ── 演出 [ILLUSTRATIVE] ───────────────────────────────────────────────────────
  * - 円盤の密度・乱流・フィラメント・ホットスポット（FBM）と、それによる温度の揺らぎ。可視の表示温度（T_peak = 9000 K）。
@@ -43,11 +48,15 @@ void main() {
 }
 `;
 
+/** 地表視点の空（地球の大気、ADR 0027 §8） */
+const SURFACE_ATMO = atmosphereGlsl(EARTH_ATMOSPHERE);
+
 const fragmentShader = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler3D;
 ${GLSL_P1_COMMON}
+${SURFACE_ATMO}
 ${GLSL_SKYFIELD}
 
 in vec2 vNdc;
@@ -111,6 +120,7 @@ uniform vec3 uLocalUp;
 uniform vec3 uLocalNorth;
 uniform vec3 uLocalEast;
 uniform vec3 uBhDirLocal;
+uniform int uAtmoSteps;
 uniform vec3 uAtmoTau;
 uniform vec3 uDiskLightAtmo;
 
@@ -680,16 +690,16 @@ void main() {
     if (isGround) {
       col = groundShade(elevA, az, sky, ign);
     } else if (uBand == 0) {
-      // 大気：透過（レイリー τ ∝ λ⁻⁴）＋ BH/円盤光の単散乱（レイリー＋ミー前方散乱）[APPROXIMATION]
-      float e = max(elevA, 0.0);
-      float X = 1.0 / (sin(e) + 0.50572 * pow(degrees(e) + 6.07995, -1.6364)); // Kasten & Young (1989)
-      vec3 T = exp(-uAtmoTau * X);
-      float cosT = dot(d, uBhDirLocal);
-      float phaseR = 0.0596831 * (1.0 + cosT * cosT);
-      float gm = 0.76;
-      float phaseM = 0.0795775 * (1.0 - gm * gm) / pow(1.0 + gm * gm - 2.0 * gm * cosT, 1.5);
-      vec3 ins = (1.0 - T) * uDiskLightAtmo * (phaseR * 1.6 + phaseM * 0.35 * (1.0 - T.r));
-      col = col * T + ins;
+      // 大気：観測者（海抜 0、惑星の半径 = 1 の局所座標 (東, 上, 北)）から上端までの単散乱 + 多重散乱（表）。
+      // 光源は BH の見かけの方向の円盤の光（大気の上端での色 uDiskLight）。星の光は透過率で減る [APPROXIMATION]
+      vec3 dl = vec3(dot(d, uLocalEast), max(dot(d, uLocalUp), 0.002), dot(d, uLocalNorth));
+      dl = normalize(dl);
+      vec3 sl = normalize(vec3(dot(uBhDirLocal, uLocalEast), dot(uBhDirLocal, uLocalUp), dot(uBhDirLocal, uLocalNorth)));
+      vec3 ro = vec3(0.0, 1.0 + 1e-6, 0.0);
+      vec3 T;
+      vec3 ins = at_scatter(ro, dl, 0.0, at_sphere(ro, dl, AT_TOP).y, sl, uAtmoSteps, 2, T);
+      // 表示の明るさの単位は以前の解析近似と同程度（放射輝度 / 放射照度 × 光の色）
+      col = col * T + ins * uDiskLight;
     }
   }
 
@@ -774,6 +784,8 @@ export class BhPhase1Raytracer {
       uBhDirLocal: v3(0, 0, -1),
       uAtmoTau: v3(0.03, 0.07, 0.17),
       uDiskLightAtmo: v3(1, 1, 1),
+      uAtmoSteps: n(ATMOSPHERE_STEPS.medium),
+      ...atmosphereUniforms(EARTH_ATMOSPHERE),
       uProbeCount: n(0),
       uProbeKind: { value: [-1, -1, -1, -1] },
       uProbeE1: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(1, 0, 0)) },
