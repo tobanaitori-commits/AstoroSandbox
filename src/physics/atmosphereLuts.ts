@@ -21,10 +21,11 @@ export const DEFAULT_GROUND_ALBEDO = 0.3;
 
 const TRANS_STEPS = 64;
 const MS_DIRS = 64;
-const MS_STEPS = 20;
-const IRR_THETA = 12;
-const IRR_PHI = 24;
-const IRR_STEPS = 24;
+const MS_STEPS = 16;
+const IRR_THETA = 10;
+/** 方位角は太陽を含む面に対して対称なので、半周（0〜π）だけ積分して 2 倍する */
+const IRR_PHI_HALF = 10;
+const IRR_STEPS = 20;
 
 export interface AtmosphereLuts {
   /** 大気の上端の半径（惑星の半径 = 1） */
@@ -135,8 +136,14 @@ function bilinear(tex: Float32Array, w: number, h: number, x: number, y: number,
 }
 
 function lutTransmittance(trans: Float32Array, top: number, r: number, mu: number, out: number[]): number[] {
-  const [x, y] = transmittanceUv(Math.min(r, top), mu, top);
-  return bilinear(trans, TRANS_LUT_W, TRANS_LUT_H, x, y, out);
+  // transmittanceUv と同じ式（配列を作らない）
+  const rr = Math.min(r, top);
+  const H = Math.sqrt(top * top - 1);
+  const rho = Math.sqrt(Math.max(rr * rr - 1, 0));
+  const d = distToTop(rr, mu, top);
+  const dMin = top - rr;
+  const dMax = rho + H;
+  return bilinear(trans, TRANS_LUT_W, TRANS_LUT_H, dMax > dMin ? (d - dMin) / (dMax - dMin) : 0, rho / H, out);
 }
 
 /** 点（半径 r、太陽の天頂角の余弦 μ_s）から太陽への透過率（惑星に遮られれば 0） */
@@ -150,22 +157,24 @@ function sunTransmittance(trans: Float32Array, top: number, r: number, muS: numb
 
 function buildTransmittance(m: Medium): Float32Array {
   const out = new Float32Array(TRANS_LUT_W * TRANS_LUT_H * 4);
-  const scat = [0, 0, 0];
-  const ext = [0, 0, 0];
   for (let j = 0; j < TRANS_LUT_H; j++) {
     for (let i = 0; i < TRANS_LUT_W; i++) {
       const [r, mu] = transmittanceRMu(i / (TRANS_LUT_W - 1), j / (TRANS_LUT_H - 1), m.top);
       const d = distToTop(r, mu, m.top);
       const dt = d / TRANS_STEPS;
-      const od = [0, 0, 0];
+      // 光学的厚さは成分ごとの密度の積分の線形結合なので、密度の積分（3 つ）だけを行進する
+      let iR = 0;
+      let iM = 0;
+      let iO = 0;
       for (let k = 0; k < TRANS_STEPS; k++) {
         const t = (k + 0.5) * dt;
-        const rr = Math.sqrt(r * r + t * t + 2 * r * mu * t);
-        sampleMedium(m, rr - 1, scat, ext);
-        for (let c = 0; c < 3; c++) od[c] += ext[c] * dt;
+        const h = Math.max(Math.sqrt(r * r + t * t + 2 * r * mu * t) - 1, 0);
+        iR += Math.exp(-h / m.hr);
+        iM += Math.exp(-h / m.hm);
+        iO += Math.max(0, 1 - Math.abs(h - m.oc) / m.ow);
       }
       const o = (j * TRANS_LUT_W + i) * 4;
-      for (let c = 0; c < 3; c++) out[o + c] = Math.exp(-od[c]);
+      for (let c = 0; c < 3; c++) out[o + c] = Math.exp(-(m.br[c] * iR + (m.bmE + m.bmA[c]) * iM + m.bo[c] * iO) * dt);
       out[o + 3] = 1;
     }
   }
@@ -210,10 +219,12 @@ function buildMultiScattering(m: Medium, trans: Float32Array): { lut: Float32Arr
         const f = [0, 0, 0];
         for (let k = 0; k < MS_STEPS; k++) {
           const t = (k + 0.5) * dt;
-          const p: [number, number, number] = [w[0] * t, r + w[1] * t, w[2] * t];
-          const rp = Math.hypot(p[0], p[1], p[2]);
+          const px = w[0] * t;
+          const py = r + w[1] * t;
+          const pz = w[2] * t;
+          const rp = Math.sqrt(px * px + py * py + pz * pz);
           sampleMedium(m, rp - 1, scat, ext);
-          const muSp = (p[0] * sun[0] + p[1] * sun[1]) / rp;
+          const muSp = (px * sun[0] + py * sun[1]) / rp;
           sunTransmittance(trans, m.top, rp, muSp, sunT);
           for (let c = 0; c < 3; c++) {
             const segT = Math.exp(-ext[c] * dt);
@@ -271,9 +282,9 @@ function buildSkyIrradiance(m: Medium, trans: Float32Array, ms: Float32Array): F
     for (let a = 0; a < IRR_THETA; a++) {
       // 天頂角 θ の帯（cosθ で重みづけ）
       const th = ((a + 0.5) / IRR_THETA) * (Math.PI / 2);
-      const dOmegaRing = (Math.PI / 2 / IRR_THETA) * Math.sin(th) * ((2 * Math.PI) / IRR_PHI);
-      for (let b = 0; b < IRR_PHI; b++) {
-        const ph = ((b + 0.5) / IRR_PHI) * 2 * Math.PI;
+      const dOmegaRing = (Math.PI / 2 / IRR_THETA) * Math.sin(th) * ((2 * Math.PI) / (2 * IRR_PHI_HALF));
+      for (let b = 0; b < IRR_PHI_HALF; b++) {
+        const ph = ((b + 0.5) / IRR_PHI_HALF) * Math.PI;
         const w: [number, number, number] = [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
         const nu = w[0] * sun[0] + w[1] * sun[1];
         const pR = rayleighPhase(nu);
@@ -289,10 +300,12 @@ function buildSkyIrradiance(m: Medium, trans: Float32Array, ms: Float32Array): F
           const t1 = tMax * u1 * u1;
           const t = 0.5 * (t0 + t1);
           const seg = t1 - t0;
-          const p: [number, number, number] = [w[0] * t, r0 + w[1] * t, w[2] * t];
-          const rp = Math.hypot(p[0], p[1], p[2]);
+          const px = w[0] * t;
+          const py = r0 + w[1] * t;
+          const pz = w[2] * t;
+          const rp = Math.sqrt(px * px + py * py + pz * pz);
           const [dR, dM] = sampleMedium(m, rp - 1, scat, ext);
-          const muSp = (p[0] * sun[0] + p[1] * sun[1]) / rp;
+          const muSp = (px * sun[0] + py * sun[1]) / rp;
           sunTransmittance(trans, m.top, rp, muSp, sunT);
           bilinear(ms, MS_LUT_SIZE, MS_LUT_SIZE, (muSp + 1) / 2, (rp - 1) / (m.top - 1), psi);
           for (let c = 0; c < 3; c++) {
@@ -303,7 +316,7 @@ function buildSkyIrradiance(m: Medium, trans: Float32Array, ms: Float32Array): F
             T[c] *= segT;
           }
         }
-        for (let c = 0; c < 3; c++) E[c] += L[c] * Math.cos(th) * dOmegaRing;
+        for (let c = 0; c < 3; c++) E[c] += 2 * L[c] * Math.cos(th) * dOmegaRing;
       }
     }
     for (let c = 0; c < 3; c++) out[i * 4 + c] = E[c];
