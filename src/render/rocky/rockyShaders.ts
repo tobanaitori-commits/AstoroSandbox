@@ -21,6 +21,7 @@ import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type Atm
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
 import { atmosphereGlsl } from '../atmosphere/atmosphereGlsl';
+import { GLSL_SKYFIELD } from '../raytracer/skyfield';
 
 /** 区分ごとの大気（airless は大気なし） */
 export const REGIME_ATMOSPHERE: Record<PlanetRegime, AtmosphereParams | null> = {
@@ -270,20 +271,14 @@ float cloudCover(vec3 n) {
 `;
 }
 
-/** 区分ごとの惑星の表面のフラグメントシェーダー */
-export function rockyFragment(regime: PlanetRegime): string {
-  const atmo = REGIME_ATMOSPHERE[regime];
+/**
+ * 区分ごとの地表の陰影：法線 n（惑星の座標系）、視線の逆向き V、地表の点 vWorld から、表示の放射輝度と温度 T・帯域の割合 gains。
+ * 惑星を外から見るとき（rockyFragment）と地表に立つとき（rockySurfaceFragment）で共通
+ */
+function shadeGlsl(regime: PlanetRegime): string {
   const lava = regime !== 'runaway';
   return /* glsl */ `
-${HEADER}
-${atmo ? atmosphereGlsl(atmo) : ''}
-${atmo ? ATMO_HELPERS : ''}
-${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
-in vec3 vObj;
-in vec3 vWorld;
-void main() {
-  vec3 n = normalize(vObj);
-  vec3 V = normalize(cameraPosition - vWorld);
+vec3 shadeGround(vec3 n, vec3 V, vec3 vWorld, out float outT, out vec4 outGains) {
   float mu = clamp(dot(n, V), 0.0, 1.0);
   vec3 q = rotY(n, -uSpin);
 ${surface(regime)}
@@ -307,6 +302,37 @@ ${surface(regime)}
   }`
       : ''
   }
+  outT = T;
+  outGains = gains;
+  return col;
+}
+`;
+}
+
+function fragmentPrelude(regime: PlanetRegime): string {
+  const atmo = REGIME_ATMOSPHERE[regime];
+  return /* glsl */ `
+${HEADER}
+${atmo ? atmosphereGlsl(atmo) : ''}
+${atmo ? ATMO_HELPERS : ''}
+${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
+${shadeGlsl(regime)}
+`;
+}
+
+/** 区分ごとの惑星の表面のフラグメントシェーダー */
+export function rockyFragment(regime: PlanetRegime): string {
+  return /* glsl */ `
+${fragmentPrelude(regime)}
+in vec3 vObj;
+in vec3 vWorld;
+void main() {
+  vec3 n = normalize(vObj);
+  vec3 V = normalize(cameraPosition - vWorld);
+  float mu = clamp(dot(n, V), 0.0, 1.0);
+  float T;
+  vec4 gains;
+  vec3 col = shadeGround(n, V, vWorld, T, gains);
   if (uBand == 4) col = vec3(infrared(max(T, 0.25 * uTss)) * (0.55 + 0.45 * mu));
   fragColor = rockyOutput(col, gains, 1.0);
 }
@@ -346,3 +372,130 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }
 `;
+
+/**
+ * 地表に立つ観測者の全天（ADR 0027 V4）。メッシュは skyDome と同じく天体の座標系へ回した球で、
+ * vDir は天球の向き（背景のキューブマップ）、vBody は惑星の座標系での視線の向き。
+ */
+export const rockySurfaceVertex = /* glsl */ `
+out vec3 vDir;
+out vec3 vBody;
+void main() {
+  vDir = position;
+  vBody = mat3(modelMatrix) * position;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vBody + cameraPosition, 1.0);
+}
+`;
+
+/**
+ * 地表に立つ観測者（カメラが目の高さ uEyeH、惑星の半径 = 1）から見た空と地面（ADR 0027 V4）。
+ *   空    ：カメラから大気の上端までの単散乱 + 多重散乱の表（Hillaire 2020）。標本は手前に寄せる（warp 2）。
+ *           星空・ほかの天体（キューブマップ）は視線の透過率で減光。恒星の円盤は放射輝度 E/Ω = SUN_E/α²（上限あり）。
+ *   地面  ：球との交点を外から見るときと同じ shadeGround で（大気遠近法も同じ）。
+ *           地平線の丘のシルエットと足元の細かいむらは演出 [ILLUSTRATIVE]
+ *   大気のない天体は空が黒く、星が昼でも見える。
+ */
+export function rockySurfaceFragment(regime: PlanetRegime): string {
+  const atmo = REGIME_ATMOSPHERE[regime];
+  return /* glsl */ `
+${fragmentPrelude(regime)}
+${GLSL_SKYFIELD}
+uniform float uPixelAngle;
+uniform float uSkyGain;
+uniform float uEyeH;
+in vec3 vDir;
+in vec3 vBody;
+
+// 恒星の円盤の放射輝度の上限（表示の単位。TAA・ブルームが飽和しすぎないように）
+const float SUN_DISC_MAX = 400.0;
+// 地平線の丘の高さの目安 [rad]（約 0.8°）[ILLUSTRATIVE]
+const float RIDGE_AMP = 0.014;
+// 星が半分の明るさに見える空の輝度（表示の単位。昼の空の約 1/100、航海薄明の頃）[APPROXIMATION]
+const float STAR_ADAPT_Y = 0.004;
+
+// 可視以外の帯域は無彩色の強度（rockyOutput と同じ）
+vec3 bandMix(vec3 c, vec4 gains) {
+  c = max(c, vec3(0.0));
+  if (uBand != 0 && uBand != 4) {
+    float g = uBand == 1 ? gains.x : uBand == 2 ? gains.y : gains.z;
+    c = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722)) * g);
+  }
+  return c;
+}
+
+// 単位球との交点の距離（近い方, 遠い方）。当たらなければ x > y
+vec2 sf_unitSphere(vec3 ro, vec3 rd) {
+  float b = dot(ro, rd);
+  float c = dot(ro, ro) - 1.0;
+  float D = b * b - c;
+  if (D < 0.0) return vec2(1.0, -1.0);
+  float s = sqrt(D);
+  return vec2(-b - s, -b + s);
+}
+
+void main() {
+  vec3 rd = normalize(vBody);
+  vec3 ro = cameraPosition;
+  float r = length(ro);
+  vec3 up = ro / r;
+  // 地平線の座標（観測者とともに自転する東・北）
+  vec3 ax = abs(up.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  vec3 east = normalize(cross(ax, up));
+  vec3 north = cross(up, east);
+  float el = asin(clamp(dot(rd, up), -1.0, 1.0));
+  // 球の地平線の伏角
+  float dip = acos(clamp(1.0 / r, -1.0, 1.0));
+  vec2 hz = vec2(dot(rd, east), dot(rd, north));
+  hz /= max(length(hz), 1e-6);
+  float ridge = RIDGE_AMP * (smoothstep(0.35, 0.75, p1FbmRot(vec3(hz * 1.7, 0.0) + uSeed, 5)) * 0.8
+      + 0.2 * p1FbmRot(vec3(hz * 9.0, 3.0) + uSeed, 3));
+  vec2 g = sf_unitSphere(ro, rd);
+  bool onSphere = g.x < g.y && g.y > 0.0;
+  vec3 col;
+  float T = 0.0;
+  if (onSphere || el < ridge - dip) {
+    // 地面：球との交点、または地平線の丘（地平線までの距離の点で塗る）
+    float t = onSphere ? max(g.x, 0.0) : sqrt(max(r * r - 1.0, 0.0));
+    vec3 n = normalize(ro + rd * t);
+    vec3 wp = onSphere ? ro + rd * t : n;
+    vec4 gains;
+    col = shadeGround(n, -rd, wp, T, gains);
+    // 足元のむら（約 2 × 目の高さと 30 倍の大きさ）。画素より細かくなる遠くでは消す [ILLUSTRATIVE]
+    vec3 q = rotY(n, -uSpin);
+    float k = 0.5 / uEyeH;
+    float foot = t * uPixelAngle / max(-dot(rd, n), 0.03);
+    float near = 1.0 - smoothstep(0.15, 0.6, foot * k);
+    float mid = 1.0 - smoothstep(0.15, 0.6, foot * k / 30.0);
+    col *= mix(1.0, 0.7 + 0.6 * p1FbmRot(q * k + uSeed, 4), near * 0.8) * mix(1.0, 0.75 + 0.5 * p1FbmRot(q * (k / 30.0) + uSeed.zxy, 4), mid * 0.6);
+    // 丘は少し暗く（斜面の陰影の平均）
+    if (!onSphere) col *= 0.8;
+    if (uBand == 4) col = vec3(infrared(max(T, 0.25 * uTss)));
+    col = bandMix(col, gains);
+  } else {
+    vec3 tv = vec3(1.0);
+    col = vec3(0.0);
+    ${
+      atmo
+        ? `vec2 top = at_sphere(ro, rd, AT_TOP);
+    vec3 ins = at_scatter(ro, rd, 0.0, max(top.y, 0.0), uSunDir, uAtmoSteps, 2, tv);
+    col = ins * SUN_E * AT_PI * starColor();`
+        : ''
+    }
+    vec3 scat = col;
+    // 恒星の円盤（周縁のぼかしは 1 画素）
+    float a = acos(clamp(dot(rd, uSunDir), -1.0, 1.0));
+    float disc = 1.0 - smoothstep(uSunRadius - uPixelAngle, uSunRadius + uPixelAngle, a);
+    col += disc * min(SUN_E / max(uSunRadius * uSunRadius, 1e-8), SUN_DISC_MAX) * starColor() * tv;
+    // 星空の見え方は空の明るさへの目の順応で決める：昼の空（表示の輝度 ~0.1 以上）では見えず、薄明で現れる [APPROXIMATION]。
+    // 背景のキューブマップの明るさは演出の単位なので、恒星の円盤と同じ物理の比（約 10⁻¹¹）にはしない
+    float skyY = dot(scat, vec3(0.2126, 0.7152, 0.0722));
+    float adapt = 1.0 / (1.0 + skyY * skyY / (STAR_ADAPT_Y * STAR_ADAPT_Y));
+    col = uBand == 4 ? vec3(0.0) : bandMix(col, vec4(0.2, 1.1, 0.02, 0.0));
+    // 星空・ほかの天体（帯域の扱いはキューブマップの側）
+    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt;
+  }
+  if (uEncodeLdr > 0.5) col = col / (1.0 + col);
+  fragColor = vec4(col, 1.0);
+}
+`;
+}

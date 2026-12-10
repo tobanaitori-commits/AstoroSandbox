@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
 import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
-import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockyVertex } from './rockyShaders';
+import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
 
 /**
  * sandbox の岩石惑星の近接描画（ADR 0027 V4）。座標系・単位系は rockyShaders.ts のとおり（惑星の半径 = 1）。
@@ -24,6 +24,8 @@ export interface RockyBody {
   seed: number;
   /** 大気の行進の歩数 */
   atmoSteps: number;
+  /** 地表に立つとき：目の高さ（惑星の半径の単位）。null なら外から見る */
+  eyeHeight?: number | null;
 }
 
 export class RockyScene {
@@ -50,8 +52,12 @@ export class RockyScene {
     uDilution: { value: 0 },
     uSunRadius: { value: 0.00465 },
     uAtSunRadius: { value: 0.00465 },
+    uEyeH: { value: 1e-5 },
   };
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
+  /** 地表に立つときの全天（区分ごと、最初に使うときに作る） */
+  private readonly surfaces = new Map<PlanetRegime, THREE.Mesh>();
+  private surfaceOn = false;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
   private regime: PlanetRegime | null = null;
@@ -107,11 +113,40 @@ export class RockyScene {
     return g;
   }
 
+  /** 地表に立つときの全天の球（skyDome と同じく天体の座標系へ回す） */
+  surfaceDome(regime: PlanetRegime): THREE.Mesh {
+    let m = this.surfaces.get(regime);
+    if (m) return m;
+    const atmo = REGIME_ATMOSPHERE[regime];
+    const luts = atmo ? atmosphereUniforms(atmo) : {};
+    m = this.mesh(
+      new THREE.SphereGeometry(50, 64, 48),
+      this.material(rockySurfaceVertex, rockySurfaceFragment(regime), { ...this.body, ...luts, ...this.sky, uPixelAngle: this.pixelAngle }, {
+        side: THREE.BackSide,
+        depthTest: false,
+        depthWrite: false,
+      }),
+      this.scene,
+      -10,
+    );
+    this.surfaces.set(regime, m);
+    return m;
+  }
+
   setBody(b: RockyBody): void {
-    if (this.regime !== b.regime) {
+    const surface = b.eyeHeight != null && b.eyeHeight > 0;
+    if (this.regime !== b.regime || this.surfaceOn !== surface) {
       for (const g of this.groups.values()) g.visible = false;
-      this.group(b.regime).visible = true;
+      for (const m of this.surfaces.values()) m.visible = false;
+      if (surface) this.surfaceDome(b.regime).visible = true;
+      else this.group(b.regime).visible = true;
+      this.skyDome.visible = !surface;
       this.regime = b.regime;
+      this.surfaceOn = surface;
+    }
+    if (surface) {
+      this.body.uEyeH.value = b.eyeHeight!;
+      this.surfaces.get(b.regime)!.quaternion.copy(this.skyDome.quaternion);
     }
     this.body.uSunDir.value.set(b.sunDir[0], b.sunDir[1], b.sunDir[2]);
     this.body.uSpin.value = b.spin;

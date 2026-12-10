@@ -8,6 +8,7 @@ import { decodeSceneCode, sceneToText } from '../world/sceneCode';
 import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '../world/observer';
 import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from '../world/units';
 import { ValueSlider } from './CometControls';
+import { GAS_GIANT_MIN_MASS } from '../render/sandbox/closeRouting';
 import { formatNumber } from './format';
 import { Panel, SubHeading, ToggleButton } from './primitives';
 import { CLASS_ICON, bodyLabel, formatLength, formatMass, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
@@ -518,6 +519,17 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
                 </ToggleButton>
               </div>
               <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.standNote')}</p>
+            </>
+          )}
+          {/* 岩石惑星の地表に立つ（ADR 0027 V4） */}
+          {row.spec.class === 'planet' && row.spec.mass < GAS_GIANT_MIN_MASS && (
+            <>
+              <div className="mt-1 flex flex-wrap gap-1">
+                <ToggleButton active={num(s.standOn) === row.id} onClick={() => send('standOn', num(s.standOn) === row.id ? -1 : row.id)}>
+                  {t(num(s.standOn) === row.id ? 'sandbox.standSurfaceOff' : 'sandbox.standSurfaceOn')}
+                </ToggleButton>
+              </div>
+              <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.standSurfaceNote')}</p>
             </>
           )}
           <Derived row={row} rows={rows} t={t} />

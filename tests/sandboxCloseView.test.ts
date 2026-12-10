@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BROWN_DWARF, EARTH_RADIUS_KM, GAS_GIANT, JUPITER_RADIUS_KM, WHITE_DWARF, gasGiantProperties, keplerAngularVelocity } from '../src/physics/compactCatalog';
-import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBody, closeKindOf, closeViewParams } from '../src/render/sandbox/closeRouting';
+import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf } from '../src/render/sandbox/closeRouting';
 import { GAS_GIANT_TIME_SCALE } from '../src/render/compact/compactScene';
 import { clampSpec, deriveBody, type BodySpec } from '../src/world/bodies';
 import { EARTH_MASS, JUPITER_MASS, KM } from '../src/world/units';
@@ -131,5 +131,48 @@ describe('太陽の近接描画（ADR 0025）', () => {
     const giant = clampSpec({ id: 8, name: '', class: 'star', initialMass: 1, ageYr: 1.2e10 });
     expect(deriveBody(giant).phase).not.toBe('ms');
     expect(closeKindOf(giant)).toBeNull();
+  });
+});
+
+describe('岩石惑星の地表に立つ観測者の姿勢（ADR 0027 V4）', () => {
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  it('傾きなし・自転角 0・緯度 0：+z の赤道、上は +z、東は +x、北は +y', () => {
+    const p = rockyStandPose(0, 0, 0, 2, 0.01);
+    expect(p.pos[2]).toBeCloseTo(2 * 1.01, 12);
+    expect(p.up[2]).toBeCloseTo(1, 12);
+    expect(p.east[0]).toBeCloseTo(1, 12);
+    expect(p.north[1]).toBeCloseTo(1, 12);
+  });
+  it('正規直交、半径 R(1 + h)、緯度は自転軸と上のなす角の余角', () => {
+    const p = rockyStandPose(26.7, 1.234, 35, 3, 0.002);
+    expect(Math.hypot(...p.pos)).toBeCloseTo(3 * 1.002, 12);
+    for (const v of [p.up, p.east, p.north]) expect(Math.hypot(...v)).toBeCloseTo(1, 12);
+    expect(dot(p.up, p.east)).toBeCloseTo(0, 12);
+    expect(dot(p.up, p.north)).toBeCloseTo(0, 12);
+    expect(dot(p.east, p.north)).toBeCloseTo(0, 12);
+    const e = (26.7 * Math.PI) / 180;
+    const axis = [Math.sin(e), Math.cos(e), 0];
+    expect(dot(p.up, axis)).toBeCloseTo(Math.sin((35 * Math.PI) / 180), 12);
+    // 北は自転軸の側
+    expect(dot(p.north, axis)).toBeGreaterThan(0);
+  });
+  it('自転で東へ回る：少し時間が進むと東の向きへ動く', () => {
+    const a = rockyStandPose(0, 0, 0, 1, 0);
+    const b = rockyStandPose(0, 0.01, 0, 1, 0);
+    const d = [b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]];
+    expect(dot(d, a.east)).toBeGreaterThan(0);
+  });
+});
+
+describe('立てる天体（ADR 0025・0027 V4）', () => {
+  it('太陽に似た恒星は光球、岩石惑星は地表、ガス惑星・白色矮星は立てない', () => {
+    const sun = clampSpec({ id: 9, name: '', class: 'star', initialMass: 1, ageYr: 4.6e9 } as BodySpec);
+    expect(standKindOf(sun)).toBe('sun');
+    expect(standKindOf(earth)).toBe('rocky');
+    expect(standKindOf(gg)).toBeNull();
+    expect(standKindOf(wd)).toBeNull();
+  });
+  it('目の高さ 50 m を地球の半径の単位で', () => {
+    expect(rockyEyeHeight(deriveBody(earth))).toBeCloseTo(50 / 6.371e6, 10);
   });
 });

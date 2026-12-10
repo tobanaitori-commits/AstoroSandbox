@@ -89,8 +89,8 @@ export class CloseView {
       sun?: SunCloseOptions;
       /** TAA のフレーム番号（SunScene の粒状斑のゆらぎ） */
       frame?: number;
-      /** 岩石惑星のとき：模様の種（天体の ID）と大気の行進の歩数 */
-      rocky?: { seed: number; atmoSteps: number };
+      /** 岩石惑星のとき：模様の種（天体の ID）と大気の行進の歩数、地表に立つときの目の高さ（半径の単位） */
+      rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null };
     },
   ): void {
     const p = o.params;
@@ -137,6 +137,7 @@ export class CloseView {
         sunAngularRadius: k.sunAngularRadius,
         seed: o.rocky?.seed ?? 0,
         atmoSteps: o.rocky?.atmoSteps ?? 12,
+        eyeHeight: o.rocky?.eyeHeight ?? null,
       });
       ({ scene, shared, sky, pixelAngle } = { scene: r.scene, shared: r.shared, sky: r.sky, pixelAngle: r.pixelAngle });
       // 大気の殻（金星で 1.01）の内側まで寄れるように

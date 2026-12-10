@@ -67,7 +67,7 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { chooseCloseBody, closeKindOf, closeViewParams, isSunLike, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
+import { ROCKY_STAND_LAT_DEG, chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
 import {
@@ -687,9 +687,9 @@ class SandboxExperiment implements ExperimentModule {
         this.post?.resetHistory();
         return;
       case 'standOn': {
-        // 光球に立つ（ADR 0025 §2.2）：太陽に似た恒星の ID、−1 で降りる
+        // 光球に立つ（ADR 0025 §2.2）・岩石惑星の地表に立つ（ADR 0027 V4）：天体の ID、−1 で降りる
         const b = typeof v === 'number' ? this.world.body(v) : undefined;
-        this.standOn = b && isSunLike(b.spec) ? v as number : null;
+        this.standOn = b && standKindOf(b.spec) !== null ? v as number : null;
         if (this.standOn !== null && this.observer) this.setObserver(null);
         this.syncObserverCamera(ctx);
         this.post?.resetHistory();
@@ -854,7 +854,26 @@ class SandboxExperiment implements ExperimentModule {
       look = sp ? surfaceLookBasis(sp, ctx.cameraRig.yaw, ctx.cameraRig.pitch) : observerLookBasis(this.obsPose.dir, ctx.cameraRig.yaw, ctx.cameraRig.pitch);
     } else {
       const stand = this.standBody();
-      if (stand) {
+      if (stand && stand.kind === 'rocky') {
+        // 岩石惑星の地表に立つ（ADR 0027 V4）：緯度 35°・経度 0 の地点が実際の自転で回る。目の高さ 50 m。
+        // 視線はその地点の東・北・上で、ヨー 0 が北、ピッチが仰角
+        const b = this.world.body(stand.id)!;
+        const bp = this.world.position(stand.id);
+        const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(stand.id)).rocky?.spin ?? 0;
+        const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
+        const pose = rockyStandPose(obl, spin, ROCKY_STAND_LAT_DEG, stand.radius, rockyEyeHeight(b.derived));
+        this.camPos = [bp[0] + pose.pos[0], bp[1] + pose.pos[1], bp[2] + pose.pos[2]];
+        this.scale = stand.radius;
+        const yaw = ctx.cameraRig.yaw;
+        const pitch = ctx.cameraRig.pitch;
+        const cp = Math.cos(pitch);
+        const sy = Math.sin(yaw) * cp;
+        const cy = Math.cos(yaw) * cp;
+        const spch = Math.sin(pitch);
+        const { east: e, north: n, up: u } = pose;
+        const fwd: Float64Vec3 = [sy * e[0] + cy * n[0] + spch * u[0], sy * e[1] + cy * n[1] + spch * u[1], sy * e[2] + cy * n[2] + spch * u[2]];
+        look = { fwd, up: u };
+      } else if (stand) {
         // 光球に立つ（ADR 0025 §2.2）：恒星の +y の極、目の高さ EYE_HEIGHT。視線は sun-showcase の光球視点と同じ
         const sp = this.world.position(stand.id);
         this.camPos = [sp[0], sp[1] + stand.radius * (1 + EYE_HEIGHT), sp[2]];
@@ -1056,10 +1075,11 @@ class SandboxExperiment implements ExperimentModule {
     if (prev !== this.exactId || prevClose !== this.closeId) this.post?.resetHistory();
   }
 
-  /** 光球に立っている恒星（太陽に似た恒星でなくなったら null、ADR 0025） */
-  private standBody(): { id: number; radius: number } | null {
+  /** 立っている天体：光球（太陽に似た恒星、ADR 0025）か岩石惑星の地表（ADR 0027 V4）。立てなくなったら null */
+  private standBody(): { id: number; radius: number; kind: 'sun' | 'rocky' } | null {
     const b = this.standOn !== null ? this.world.body(this.standOn) : undefined;
-    return b && isSunLike(b.spec) ? { id: b.spec.id, radius: b.derived.radius } : null;
+    const kind = b ? standKindOf(b.spec) : null;
+    return b && kind ? { id: b.spec.id, radius: b.derived.radius, kind } : null;
   }
 
   /** 近接描画できる天体（位置・赤道半径 R☉） */
@@ -1169,7 +1189,11 @@ class SandboxExperiment implements ExperimentModule {
       earthCompare: this.earthCompare,
       jitter,
       strip,
-      rocky: { seed: id, atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality] },
+      rocky: {
+        seed: id,
+        atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
+        eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived) : null,
+      },
     });
   }
 
@@ -1633,6 +1657,10 @@ class SandboxExperiment implements ExperimentModule {
       badges.push({ elementKey: 'badges.sbRockyClimate', badge: 'APPROXIMATION' });
       badges.push({ elementKey: 'badges.sbRockyAtmosphere', badge: 'APPROXIMATION' });
       badges.push({ elementKey: 'badges.sbRockySurface', badge: 'ILLUSTRATIVE' });
+      if (this.standBody()?.id === this.closeId) {
+        badges.push({ elementKey: 'badges.sbRockyStandSky', badge: 'APPROXIMATION' });
+        badges.push({ elementKey: 'badges.sbRockyStandGround', badge: 'ILLUSTRATIVE' });
+      }
     } else if (this.closeId !== null) {
       badges.push({ elementKey: 'badges.sbCloseView', badge: 'ESTABLISHED' });
       if (this.closeKind() === 'gas_giant') badges.push({ elementKey: 'badges.ggRingTransfer', badge: 'APPROXIMATION' });

@@ -143,3 +143,50 @@ export function sunCloseMode(standing: boolean, interior: boolean): 'overview' |
 export function sunCloseBand<B extends string>(mode: 'overview' | 'photosphere' | 'interior', band: B): B | 'visible' {
   return mode === 'interior' ? 'visible' : band;
 }
+
+/** 地表に立つ観測者の位置（天体の中心からの慣性系の変位、半径と同じ単位）と、その地点の東・北・上（単位ベクトル） */
+export interface StandPose {
+  pos: [number, number, number];
+  up: [number, number, number];
+  east: [number, number, number];
+  north: [number, number, number];
+}
+
+/**
+ * 岩石惑星の地表（経度 0、緯度 latDeg）に立つ観測者の姿勢（ADR 0027 V4）。
+ * 天体の座標系は自転軸 +y、自転角 spin で岩石のシェーダーと同じ向きに回る（rockyShaders の rotY(n, −uSpin) の逆）：
+ * 体固定の点 q = (cos φ, sin φ, …) は n = (cos φ sin s, sin φ, cos φ cos s)。
+ * 自転軸の傾き ε は +y を (sin ε, cos ε, 0) へ向ける回転（closeView の tilt と同じ、z 軸まわりに −ε）。
+ * h は半径に対する目の高さ。
+ */
+export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: number, radius: number, h: number): StandPose {
+  const e = (obliquityDeg * Math.PI) / 180;
+  const ce = Math.cos(e);
+  const se = Math.sin(e);
+  const tilt = (v: [number, number, number]): [number, number, number] => [ce * v[0] + se * v[1], -se * v[0] + ce * v[1], v[2]];
+  const phi = (latDeg * Math.PI) / 180;
+  const cp = Math.cos(phi);
+  const sp = Math.sin(phi);
+  const cs = Math.cos(spin);
+  const ss = Math.sin(spin);
+  const up = tilt([cp * ss, sp, cp * cs]);
+  const east = tilt([cs, 0, -ss]);
+  const north = tilt([-sp * ss, cp, -sp * cs]);
+  const r = radius * (1 + h);
+  return { pos: [up[0] * r, up[1] * r, up[2] * r], up, east, north };
+}
+
+/** 地表に立つ観測者の目の高さ [m]（小高い丘の上。float32 の位置の分解能 R × 1.2e-7 より十分高く）と緯度 [deg] */
+export const ROCKY_EYE_M = 50;
+export const ROCKY_STAND_LAT_DEG = 35;
+
+/** 立てる天体の種類：太陽に似た恒星の光球（ADR 0025）か岩石惑星の地表（ADR 0027 V4）。ほかは null */
+export function standKindOf(spec: BodySpec): 'sun' | 'rocky' | null {
+  if (isSunLike(spec)) return 'sun';
+  return closeKindOf(spec) === 'rocky' ? 'rocky' : null;
+}
+
+/** 目の高さ（惑星の半径の単位） */
+export function rockyEyeHeight(d: DerivedBody): number {
+  return ROCKY_EYE_M / ((d.radius / KM) * 1000);
+}
