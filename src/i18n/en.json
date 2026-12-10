@@ -1084,6 +1084,7 @@
     "snBreakoutTime": "Shock breakout set at 2.5 h (observations allow about 2–3 h)",
     "snLightCurve": "Light curve: rounded representative points, then radioactive heating",
     "snRingModel": "Rings glow at once when the flash arrives; outer-ring geometry is simplified",
+    "snRingColor": "Ring colour: emission-line ratios (Hα, Hβ, [N II], [O III], [S II]) converted to sRGB through the CIE colour-matching functions. The 1:3 doublet ratios and Hα/Hβ = 2.86 come from atomic physics; the [N II], [O III] and [S II] ratios are representative values",
     "snEjectaAppearance": "Size, clumps and colours of the star, ejecta and shock",
     "snNeutrinoShell": "Neutrino shells (neutrinos are invisible; size and speed are for display)",
     "snRemnant": "Central point marking the remnant",

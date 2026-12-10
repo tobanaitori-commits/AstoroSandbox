@@ -15,6 +15,7 @@ import {
 } from '../../physics/supernova';
 import { billboardVertex, glowFragment } from '../comet/cometShaders';
 import { ECHO_BODY_COUNT, echoBodyFrame } from './supernovaLayout';
+import { SN1987A_RING_LINES, lineChroma } from '../../physics/emissionLines';
 import {
   NEUTRINO_SHELLS,
   bodyFragment,
@@ -32,6 +33,9 @@ import {
   starFragment,
   surfaceVertex,
 } from './supernovaShaders';
+
+/** リングの表示の輝度（以前の手で選んだ色 (1.0, 0.42, 0.5) の輝度） */
+const RING_LUMINANCE = 0.55;
 
 /**
  * supernova-lab のラスタ描画（HdrPostPipeline.sceneTarget へ描く）。座標系・単位系は supernovaShaders.ts のとおり。
@@ -203,10 +207,14 @@ export class SupernovaScene {
     const axis = new THREE.Vector3(0, Math.sin(i), Math.cos(i));
     const outer = SN1987A.outerRingRadiusLy / SN1987A.ringRadiusLy;
     const offset = SN1987A.outerRingOffsetLy / SN1987A.ringRadiusLy;
+    // リングの色は輝線の比から（CIE 等色関数 → リニア sRGB、ADR 0027 V4）。輝度は以前の色（0.55）に合わせる。
+    // 外側のリングも同じ組成とみなす [APPROXIMATION]
+    const lineRgb = lineChroma(SN1987A_RING_LINES).map((x) => x * RING_LUMINANCE) as [number, number, number];
+    const ringColor = () => new THREE.Color(...lineRgb);
     const rings = [
-      { radius: 1, tube: 0.034, shift: 0, color: new THREE.Color(1.0, 0.42, 0.5), intensity: 1.5 },
-      { radius: outer, tube: 0.022, shift: offset, color: new THREE.Color(1.0, 0.62, 0.35), intensity: 0.55 },
-      { radius: outer, tube: 0.022, shift: -offset, color: new THREE.Color(1.0, 0.62, 0.35), intensity: 0.55 },
+      { radius: 1, tube: 0.034, shift: 0, color: ringColor(), intensity: 1.5 },
+      { radius: outer, tube: 0.022, shift: offset, color: ringColor(), intensity: 0.55 },
+      { radius: outer, tube: 0.022, shift: -offset, color: ringColor(), intensity: 0.55 },
     ];
     for (const r of rings) {
       const ring = this.mesh(

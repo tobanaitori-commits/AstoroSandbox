@@ -606,7 +606,7 @@ class SupernovaLabExperiment implements ExperimentModule {
       case 'sn1987a':
         add('OBSERVED', 'snProgenitor', 'snNeutrinos', 'snOpticalRise', 'snRings');
         add('ESTABLISHED', 'snRadioactive', 'snRingDelay');
-        add('APPROXIMATION', 'snBreakoutTime', 'snLightCurve', 'snRingModel');
+        add('APPROXIMATION', 'snBreakoutTime', 'snLightCurve', 'snRingModel', 'snRingColor');
         add('ILLUSTRATIVE', 'snEjectaAppearance', 'snNeutrinoShell', 'snRemnant');
         break;
       case 'type_ia':
