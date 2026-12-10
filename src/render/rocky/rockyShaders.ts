@@ -395,6 +395,39 @@ void main() {
  *           地平線の丘のシルエットと足元の細かいむらは演出 [ILLUSTRATIVE]
  *   大気のない天体は空が黒く、星が昼でも見える。
  */
+/**
+ * 地表から見上げる雲（地球型・凍結）：高さ CLOUD_H の層の底。雲の量は外からの描画と同じ cloudCover（大きな尺度）、
+ * その中の積雲の形は細かい fBm（約 CLOUD_H、少しゆがめる）で、画素より細かい所は平均に寄せる。
+ * 雲の底の明るさは 雲のアルベド × 雲の高さの照度 × (1 − 0.55 × 濃さ)（厚い雲ほど底が暗い）[ILLUSTRATIVE]。
+ * 観測者と雲の間は大気遠近法（同じ表の単散乱 + 多重散乱、歩数は半分）
+ */
+const SURFACE_CLOUDS = /* glsl */ `
+    float bc = dot(ro, rd);
+    float cc = dot(ro, ro) - (1.0 + CLOUD_H) * (1.0 + CLOUD_H);
+    float Dc = bc * bc - cc;
+    if (Dc > 0.0 && cc < 0.0) {
+      float tc = -bc + sqrt(Dc);
+      vec3 cn = normalize(ro + rd * tc);
+      float cover = cloudCover(cn);
+      vec3 cq = rotY(cn, -(uSpin * 1.04 + 0.002 * uTime));
+      float kd = 1.3 / CLOUD_H;
+      float footC = tc * uPixelAngle * kd * 8.0 / max(dot(rd, cn), 0.03);
+      float fade = 1.0 - smoothstep(0.2, 0.8, footC);
+      vec3 cw = cq * kd + uSeed.zyx;
+      cw += 0.6 * (vec3(p1FbmRot(cw * 0.5, 3), p1FbmRot(cw * 0.5 + 7.1, 3), p1FbmRot(cw * 0.5 + 3.7, 3)) - 0.5);
+      float det = mix(0.5, p1FbmRot(cw, 5), fade);
+      float thr = 1.0 - (0.32 + 0.6 * cover);
+      float d = smoothstep(thr - 0.08, thr + 0.12, det);
+      if (d > 0.0) {
+        vec3 cloudCol = 0.77 * groundIllum(cn, cn, uSunDir) * SUN_E * starColor() * (1.0 - 0.55 * d);
+        vec3 tvc;
+        vec3 insc = at_scatter(ro, rd, 0.0, tc, uSunDir, max(uAtmoSteps / 2, 4), 2, tvc);
+        cloudCol = cloudCol * tvc + insc * SUN_E * AT_PI * starColor();
+        cloudCol = uBand == 4 ? vec3(infrared(255.0)) : bandMix(cloudCol, vec4(0.5, 0.55, 0.0, 1.0));
+        col = mix(col, cloudCol, 0.95 * d);
+      }
+    }`;
+
 export function rockySurfaceFragment(regime: PlanetRegime): string {
   const atmo = REGIME_ATMOSPHERE[regime];
   return /* glsl */ `
@@ -493,6 +526,7 @@ void main() {
     col = uBand == 4 ? vec3(0.0) : bandMix(col, vec4(0.2, 1.1, 0.02, 0.0));
     // 星空・ほかの天体（帯域の扱いはキューブマップの側）
     col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt;
+    ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS : ''}
   }
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);
   fragColor = vec4(col, 1.0);
