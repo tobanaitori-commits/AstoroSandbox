@@ -777,7 +777,14 @@ void main() {
     col = uBand == 4 ? vec3(0.0) : bandMix(col, vec4(0.2, 1.1, 0.02, 0.0)) * eyeGain;
     // 星空・ほかの天体（帯域の扱いはキューブマップの側）
     float ng = nightGainAt(up);
-    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt * (1.0 - occ) * ng;
+    // 星の瞬き（大気のある天体、可視光）：エアマス X の瞬きの強さ（Young 1967 の X^1.75 則、BH の地表視点と同じ scintillation.ts）[APPROXIMATION]
+    vec4 scint = vec4(0.0);
+    ${atmo ? `if (uBand == 0 && el > 0.0) {
+      float X = p1Airmass(el);
+      float sI = p1ScintIndex(X);
+      scint = vec4(sqrt(log(1.0 + sI * sI)), p1ScintChroma(X), uTime, 0.0);
+    }` : ''}
+    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, scint) * uSkyGain, vec3(0.0)) * tv * adapt * (1.0 - occ) * ng;
     ${atmo ? `{
       // 大気光：高さ H の層を見上げる道のりの比 1/√(1 − (R/(R+H))² cos² el)
       float Rk = uRadiusKm;

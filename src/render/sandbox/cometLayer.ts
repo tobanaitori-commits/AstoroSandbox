@@ -90,6 +90,7 @@ uniform float uIonK;    // F × 表示の係数
 uniform float uIonPhase;
 uniform float uComaR;   // コマの半径 [AU]（尾の始まりを消す）
 uniform int uSteps;
+uniform float uFrame;
 // コマ：ρ = R のときの 1/x の係数（表示の値。ガスと塵）、1 画素の角度、恒星の向き（ワールド）、塵の包絡面の頂点（R の単位）
 uniform float uAmpGas;
 uniform float uAmpDust;
@@ -140,7 +141,8 @@ float fbm(vec3 p) {
 
 void main() {
   vec3 rdW = normalize(vDir);
-  float jit = ign(gl_FragCoord.xy);
+  // 標本のずらし：画素ごと（interleaved gradient noise）をフレームごとに黄金比で回す（TAA が平均する）
+  float jit = fract(ign(gl_FragCoord.xy) + 0.61803399 * mod(uFrame, 64.0));
   vec3 col = vec3(0.0);
 
   // ── 塵の尾 ──
@@ -193,6 +195,18 @@ void main() {
     float wEnd = 3.2 * sqrt(uIonS0 * uIonS0 + ${ION_SPREAD.toFixed(3)} * ${ION_SPREAD.toFixed(3)} * sEnd * sEnd);
     vec2 hit = boxHit(ro, rd, vec3(-uComaR, -wEnd, -wEnd), vec3(sEnd, wEnd, wEnd));
     if (hit.y > hit.x) {
+      // 光線が軸にいちばん近づく所 t* のまわり（その所の断面の ±4.5σ）だけを行進する。箱は尾の先の太さで決まるので、
+      // 箱全体を行進すると核の近くの細い断面が標本の間に落ちて、尾がギザギザに見えた
+      float ryz = dot(rd.yz, rd.yz);
+      if (ryz > 1e-8) {
+        float ts = -dot(ro.yz, rd.yz) / ryz;
+        float ss = clamp(ro.x + ts * rd.x, 0.0, sEnd);
+        float sg = sqrt(uIonS0 * uIonS0 + ${ION_SPREAD.toFixed(3)} * ${ION_SPREAD.toFixed(3)} * ss * ss);
+        float hw = 4.5 * sg * 1.8 / sqrt(ryz);
+        hit = vec2(max(hit.x, ts - hw), min(hit.y, ts + hw));
+      }
+    }
+    if (hit.y > hit.x) {
       float dt = (hit.y - hit.x) / float(uSteps);
       float v = 0.0;
       for (int i = 0; i < 160; i++) {
@@ -209,10 +223,10 @@ void main() {
         if (r2 > 10.0) continue;
         // 筋：断面の角度・半径の雑音を尾に沿って引き伸ばす（磁力線に沿った束）。平均は約 1
         float fil = fbm(vec3(lat / sig * 1.4 + 0.37, 0.6 * u - 0.15 * uIonPhase));
-        float rays = pow(clamp((fil - 0.38) * 2.4, 0.0, 1.0), 1.5);
+        float rays = smoothstep(0.3, 0.85, fil);
         // 外へ流れる結び目（プラズマの塊、切断現象のような濃淡）
-        float knots = 0.6 + 0.8 * vnoise(vec3(3.0 * u - uIonPhase, 0.0, 7.0));
-        float m = (0.3 + 1.7 * rays) * knots;
+        float knots = 0.8 + 0.4 * vnoise(vec3(3.0 * u - uIonPhase, 0.0, 7.0));
+        float m = (0.55 + 0.9 * rays) * knots;
         float start = smoothstep(0.0, 2.0 * uComaR, s);
         v += exp(-u) / uIonL * exp(-0.5 * r2) / (6.2831853 * sig * sig) * m * start;
       }
@@ -269,6 +283,7 @@ interface TailUniforms {
   uIonPhase: { value: number };
   uComaR: { value: number };
   uSteps: { value: number };
+  uFrame: { value: number };
   uAmpGas: { value: number };
   uAmpDust: { value: number };
   uGasColor: { value: THREE.Color };
@@ -318,6 +333,7 @@ export class CometLayer {
         uIonPhase: { value: 0 },
         uComaR: { value: 1e-4 },
         uSteps: { value: 64 },
+        uFrame: { value: 0 },
         uAmpGas: { value: 0 },
         uAmpDust: { value: 0 },
         uGasColor: { value: GAS_COLOR.clone() },
@@ -333,7 +349,10 @@ export class CometLayer {
     }
   }
 
+  private frame = 0;
+
   update(comets: readonly CometRenderInput[], camPos: Float64Vec3, pixelAngle: number): void {
+    this.frame = (this.frame + 1) % 4096;
     this.slots.forEach((slot, i) => {
       const c = comets[i];
       slot.tail.visible = !!c;
@@ -367,7 +386,8 @@ export class CometLayer {
       U.uComaR.value = Rkm / AU_KM;
       U.uIonPhase.value = (ION_FLOW_KMS * c.timeSec) / ION_SCALE_KM;
       // 歩数：画素が大きい（キューブマップ）ときは少なく
-      U.uSteps.value = pixelAngle > 2e-3 ? 40 : 72;
+      U.uSteps.value = pixelAngle > 2e-3 ? 48 : 72;
+      U.uFrame.value = this.frame;
       U.uAmpGas.value = unit * (1 - m.dust);
       U.uAmpDust.value = unit * m.dust * phase;
       U.uPixelAngle.value = pixelAngle;
