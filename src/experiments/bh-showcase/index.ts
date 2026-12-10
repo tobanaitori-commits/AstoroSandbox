@@ -123,7 +123,14 @@ import {
   type ViewMode,
   DISK_DISPLAY_TEMP,
   DISK_OUTER,
+  PLANET_INCLINATION,
+  PLANET_PHASE0,
+  PLANET_RADIUS,
+  SURFACE_ANGLE,
+  SURFACE_HEIGHT,
 } from './params';
+
+export { PLANET_INCLINATION, PLANET_RADIUS };
 
 export { DEFAULT_MASS, MASS_SOLAR, PLANET_ORBIT, type MassPreset, type ViewMode };
 
@@ -171,14 +178,6 @@ export { DEFAULT_MASS, MASS_SOLAR, PLANET_ORBIT, type MassPreset, type ViewMode 
 const SIM_SPEED = 8;
 /** 落下・分割の再生係数：dT/dt_real = FALL_PLAYBACK · r^{3/2} [R_s/c per s] */
 const FALL_PLAYBACK = 0.55;
-/** 惑星半径 [R_s]（誇張表示 [ILLUSTRATIVE]：10⁸ M☉ で約 8×10⁷ km。実在の地球型惑星は ~2×10⁻⁵ R_s） */
-export const PLANET_RADIUS = 0.28;
-/** 惑星の軌道傾斜角（円盤面 y = 0 に対して） */
-export const PLANET_INCLINATION = (10 * Math.PI) / 180;
-const PLANET_PHASE0 = 2.2;
-/** 地表観測者の位置：BH 直下点からの角距離（BH が地平線上 ~25° に見える） */
-const SURFACE_ANGLE = (65 * Math.PI) / 180;
-const SURFACE_HEIGHT = 0.0006;
 const OVERVIEW_FOV_DEG = 50;
 const GRAVITY_SI = 9.80665;
 /**

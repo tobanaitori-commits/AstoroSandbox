@@ -22,8 +22,12 @@ import {
   kerrZamoTetrad,
   rotateAboutSpinAxis,
 } from '../physics/kerr';
+import { PLANET_RADIUS, SURFACE_ANGLE, SURFACE_HEIGHT } from '../experiments/bh-showcase/params';
 import {
+  aberrateSourceDirection,
   advanceFreeFallFromRest,
+  boostedTetrad,
+  circularOrbitLocalSpeed,
   circularOrbitAngularVelocity,
   circularOrbitTetrad,
   createFreeFallFromRest,
@@ -47,8 +51,12 @@ export interface SceneObserver {
   radiusRs: number;
   yawDeg: number;
   elevationDeg: number;
-  /** 落下だけ：画面を左右に分け、左に開始の半径でホバリングする観測者を出す（6C-3 後半） */
+  /** 落下だけ：画面を左右に分け、左に開始の半径でホバリングする観測者を出す（ADR 0022 §2.4） */
   split?: boolean;
+  /** 周回だけ：始めの位相 [deg]（yawDeg の向き = 昇交点から軌道に沿って） */
+  phaseDeg?: number;
+  /** 周回だけ（シュワルツシルト）：その円軌道を回る惑星の地表に立つ（bh-showcase の planet-surface、ADR 0022 §2.4） */
+  surface?: boolean;
 }
 
 /** 落下を止める半径（特異点の手前、bh-showcase の SINGULARITY_STOP_RADIUS と同じ） */
@@ -80,6 +88,8 @@ export function parseObserver(raw: unknown, ids: ReadonlySet<number>): SceneObse
     elevationDeg: finite(raw.elevationDeg) ? Math.max(-89, Math.min(89, raw.elevationDeg)) : 0,
   };
   if (mode === 'fall' && raw.split === true) obs.split = true;
+  if (mode === 'orbit' && finite(raw.phaseDeg) && raw.phaseDeg !== 0) obs.phaseDeg = raw.phaseDeg;
+  if (mode === 'orbit' && raw.surface === true) obs.surface = true;
   return obs;
 }
 
@@ -209,20 +219,94 @@ export function observerPose(rt: ObserverRuntime, obs: SceneObserver, kind: Obse
     // kerr-bh の順行の観測者：赤道面、+x から rotateAboutSpinAxis で回す。始めの向き (sin y, 0, cos y) = rotate(+x, y − π/2)
     const rg = 2 * r;
     const omega = circularOrbitOmega(rg, chi);
-    const phi = deg(obs.yawDeg) - Math.PI / 2 + omega * 2 * rt.T;
+    const phi = deg(obs.yawDeg) - Math.PI / 2 + deg(obs.phaseDeg ?? 0) + omega * 2 * rt.T;
     const pos = rotateAboutSpinAxis([Math.hypot(rg, chi), 0, 0], phi);
     const tetrad = kerrAxisymmetricTetrad(pos, chi, kerrCircularOrbitTetrad(pos, chi).u);
     const dir = rotateAboutSpinAxis([1, 0, 0], phi);
     return { pos, tetrad, dir, radiusRs: r, clockRate: circularOrbitClockRate(rg, chi), insideHorizon: false, stopped: false };
   }
+  if (obs.surface && kind === 'schwarzschild') return surfacePose(rt, obs)!;
   const { d0, t, n } = orbitBasis(obs);
-  const th = circularOrbitAngularVelocity(r) * rt.T;
+  const th = deg(obs.phaseDeg ?? 0) + circularOrbitAngularVelocity(r) * rt.T;
   const c = Math.cos(th);
   const s = Math.sin(th);
   const dir: Float64Vec3 = [c * d0[0] + s * t[0], c * d0[1] + s * t[1], c * d0[2] + s * t[2]];
   const pos: Float64Vec3 = [dir[0] * r, dir[1] * r, dir[2] * r];
   const tetrad = circularOrbitTetrad(pos, n);
   return { pos, tetrad, dir, radiusRs: r, clockRate: 1 / tetrad.u[0], insideHorizon: false, stopped: false };
+}
+
+/** 地表の観測者の姿勢と、局所の向き（上・北・東）・光行差で見える BH の向き・地平線の下がり（レイトレーサーの地表モード用） */
+export interface SurfacePose extends ObserverPose {
+  up: Float64Vec3;
+  north: Float64Vec3;
+  east: Float64Vec3;
+  /** 観測者の系で見える BH の向き（光行差込み） */
+  bhApparent: Float64Vec3;
+  /** 見かけの地平線の下がり [rad] */
+  horizonDip: number;
+}
+
+/**
+ * 円軌道を回る惑星の地表に立つ観測者（bh-showcase の planet-surface と同じ式。シュワルツシルト、半径 r_s）。
+ *   惑星の中心 x_p は半径 radiusRs の円軌道（周回の観測者と同じ軌道面・位相）。地表の点は BH の直下点から軌道の法線の側へ
+ *   SURFACE_ANGLE（65°）の位置、高さ SURFACE_HEIGHT。惑星の半径 PLANET_RADIUS（0.28 r_s、誇張 [ILLUSTRATIVE]）。
+ *   テトラッド：静止系から公転方向へ、地表の点の半径での局所円軌道速度でブースト
+ *   [APPROXIMATION]（地表の点は測地線ではないが、惑星の半径 ≪ 軌道半径なので中心の円軌道で代表させる。bh-showcase と同じ）。
+ * surface でない観測者では null。
+ */
+export function surfacePose(rt: ObserverRuntime, obs: SceneObserver): SurfacePose | null {
+  if (obs.mode !== 'orbit' || !obs.surface) return null;
+  const r = Math.max(obs.radiusRs, 3 * 1.01);
+  const { d0, t, n } = orbitBasis(obs);
+  const th = deg(obs.phaseDeg ?? 0) + circularOrbitAngularVelocity(r) * rt.T;
+  const c = Math.cos(th);
+  const s = Math.sin(th);
+  const rHat: Float64Vec3 = [c * d0[0] + s * t[0], c * d0[1] + s * t[1], c * d0[2] + s * t[2]];
+  const xp: Float64Vec3 = [rHat[0] * r, rHat[1] * r, rHat[2] * r];
+  const up = normalize([
+    -Math.cos(SURFACE_ANGLE) * rHat[0] + Math.sin(SURFACE_ANGLE) * n[0],
+    -Math.cos(SURFACE_ANGLE) * rHat[1] + Math.sin(SURFACE_ANGLE) * n[1],
+    -Math.cos(SURFACE_ANGLE) * rHat[2] + Math.sin(SURFACE_ANGLE) * n[2],
+  ]);
+  const h = PLANET_RADIUS + SURFACE_HEIGHT;
+  const pos: Float64Vec3 = [xp[0] + h * up[0], xp[1] + h * up[1], xp[2] + h * up[2]];
+  const rPos = Math.hypot(pos[0], pos[1], pos[2]);
+  const tHat = normalize(cross(n, xp));
+  const beta = circularOrbitLocalSpeed(rPos);
+  const betaVec: Float64Vec3 = [tHat[0] * beta, tHat[1] * beta, tHat[2] * beta];
+  const tetrad = boostedTetrad(staticTetrad(pos), betaVec);
+  const bhApparent = normalize(aberrateSourceDirection([-pos[0] / rPos, -pos[1] / rPos, -pos[2] / rPos], betaVec));
+  const dot = bhApparent[0] * up[0] + bhApparent[1] * up[1] + bhApparent[2] * up[2];
+  const north = normalize([bhApparent[0] - dot * up[0], bhApparent[1] - dot * up[1], bhApparent[2] - dot * up[2]]);
+  const east = cross(north, up);
+  return {
+    pos,
+    tetrad,
+    dir: [pos[0] / rPos, pos[1] / rPos, pos[2] / rPos],
+    radiusRs: rPos,
+    clockRate: 1 / tetrad.u[0],
+    insideHorizon: false,
+    stopped: false,
+    up,
+    north,
+    east,
+    bhApparent,
+    horizonDip: Math.acos(PLANET_RADIUS / h),
+  };
+}
+
+/** 地表の視線の基底：yaw は北（BH の見える向き）から東へ、pitch は地平から上へ（bh-showcase の地表視点と同じ） */
+export function surfaceLookBasis(sp: SurfacePose, yaw: number, pitch: number): { fwd: Float64Vec3; right: Float64Vec3; up: Float64Vec3 } {
+  const ce = Math.cos(pitch);
+  const se = Math.sin(pitch);
+  const fwd = normalize([
+    ce * (Math.cos(yaw) * sp.north[0] + Math.sin(yaw) * sp.east[0]) + se * sp.up[0],
+    ce * (Math.cos(yaw) * sp.north[1] + Math.sin(yaw) * sp.east[1]) + se * sp.up[1],
+    ce * (Math.cos(yaw) * sp.north[2] + Math.sin(yaw) * sp.east[2]) + se * sp.up[2],
+  ]);
+  const right = normalize(cross(fwd, sp.up));
+  return { fwd, right, up: cross(right, fwd) };
 }
 
 /**

@@ -303,3 +303,27 @@ describe('bh-showcase hover-vs-fall を sandbox で（ADR 0022 §2.4）', () => 
     expect(sceneCamera(doc.view).fovDeg).toBe(70);
   });
 });
+
+import { PLANET_INCLINATION, PLANET_ORBIT, PLANET_PHASE0 } from '../src/experiments/bh-showcase/params';
+
+describe('bh-showcase planet-surface を sandbox で（ADR 0022 §2.4）', () => {
+  it('10⁸ M☉・r = 10 r_s・傾き 10°・位相 2.2 rad の惑星の地表、視線・視野角 72°・速さ 8 r_s/c 毎秒が同じ', () => {
+    const b = bhPresetById('planet-surface')!.params;
+    const doc = sandboxPresetScene('bh-planet-surface');
+    const bh = doc.bodies[0].spec as unknown as Record<string, number>;
+    expect(bh.mass).toBe(MASS_SOLAR[b.mass as keyof typeof MASS_SOLAR]);
+    expect(bh.disk).toBe(b.disk ? 1 : 0);
+    const o = doc.observer!;
+    expect(o).toMatchObject({ mode: 'orbit', radiusRs: PLANET_ORBIT, surface: true, yawDeg: 90 });
+    expect(o.elevationDeg).toBeCloseTo((-PLANET_INCLINATION * 180) / Math.PI, 10);
+    expect(o.phaseDeg!).toBeCloseTo((PLANET_PHASE0 * 180) / Math.PI, 9);
+    // bh-showcase の地表視点の既定：rig.distance = 72（視野角）、yaw = 0、pitch = 90° − 65° − 0.1 rad
+    const cam = sceneCamera(doc.view);
+    expect(cam.fovDeg).toBe(72);
+    expect(cam.yawDeg).toBe(0);
+    expect(cam.elevationDeg).toBeCloseTo(25 - (0.1 * 180) / Math.PI, 9);
+    // 速さ：bh-showcase の SIM_SPEED = 8 [r_s/c 毎実秒]
+    const rsOverC = 2 * bh.mass * (GM_SUN_SI / C_SI ** 3);
+    expect(10 ** doc.time!.log10Rate / rsOverC).toBeCloseTo(8, 4);
+  });
+});

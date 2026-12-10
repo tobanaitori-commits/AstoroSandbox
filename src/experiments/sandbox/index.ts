@@ -55,6 +55,8 @@ import {
   observerPose,
   parseObserver,
   splitHoverPose,
+  surfaceLookBasis,
+  surfacePose,
   startObserver,
   type ObserverBodyKind,
   type ObserverPose,
@@ -470,6 +472,8 @@ class SandboxExperiment implements ExperimentModule {
         const raw = {
           ...rec,
           split: rec.split === 1 || rec.split === true,
+          surface: rec.surface === 1 || rec.surface === true,
+          phaseDeg: rec.phaseDeg ?? (same ? this.observer!.phaseDeg : undefined),
           yawDeg: rec.yawDeg ?? (same ? this.observer!.yawDeg : THREE.MathUtils.radToDeg(rig.yaw)),
           elevationDeg: rec.elevationDeg ?? (same ? this.observer!.elevationDeg : THREE.MathUtils.radToDeg(rig.pitch)),
         };
@@ -682,7 +686,8 @@ class SandboxExperiment implements ExperimentModule {
       const q = this.obsPose.pos;
       this.camPos = [bp[0] + q[0] * unit, bp[1] + q[1] * unit, bp[2] + q[2] * unit];
       this.scale = Math.hypot(q[0], q[1], q[2]) * unit;
-      look = observerLookBasis(this.obsPose.dir, ctx.cameraRig.yaw, ctx.cameraRig.pitch);
+      const sp = ob.kind === 'schwarzschild' ? surfacePose(this.obsRt!, this.observer!) : null;
+      look = sp ? surfaceLookBasis(sp, ctx.cameraRig.yaw, ctx.cameraRig.pitch) : observerLookBasis(this.obsPose.dir, ctx.cameraRig.yaw, ctx.cameraRig.pitch);
     }
     this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1), look);
     this.routeExact();
@@ -915,6 +920,9 @@ class SandboxExperiment implements ExperimentModule {
     const up: Float64Vec3 = [e[4], e[5], e[6]];
     const fwd: Float64Vec3 = [-e[8], -e[9], -e[10]];
     exact.setBody(this.exactBodyParams(kind, b.spec, b.derived.mass, chi, starRadiusRs, u.time, bodyPos));
+    // 惑星の地表に立つ観測者（ADR 0022 §2.4）
+    const sp = !poseOverride && kind === 'schwarzschild' && this.obsRt && this.observer?.body === id ? surfacePose(this.obsRt, this.observer) : null;
+    exact.setSurface(sp ? { ...sp, disk: b.spec.class === 'black_hole' && b.spec.disk === 1 } : null);
     exact.setCommon({ quality: ctx.quality, capture, time: u.time, realTime: ctx.elapsedSeconds, band: 0, bandTheta: VISIBLE_BAND_THETA });
     exact.setObserver({ pos: u.pos, tetrad: obs.tetrad, fwd, right, up, fovDeg: this.camera.fov, aspect, heightPx });
     return true;
@@ -1297,6 +1305,7 @@ class SandboxExperiment implements ExperimentModule {
       observerBody: this.observer?.body ?? -1,
       observerRadiusRs: this.observer?.radiusRs ?? 0,
       observerSplit: this.observer?.split === true,
+      observerSurface: this.observer?.surface === true,
     };
     const focus = this.focusId;
     bodies.forEach((b, i) => {

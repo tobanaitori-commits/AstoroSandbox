@@ -206,3 +206,14 @@ export function presetToConfig(p: BhPreset): PresetConfig {
 export const DISK_OUTER = 8.5;
 /** 表示用の円盤最高温度 [K]（演出値 [ILLUSTRATIVE]。物理温度は帯域モードで使用） */
 export const DISK_DISPLAY_TEMP = 9000;
+
+/** 惑星半径 [R_s]（誇張表示 [ILLUSTRATIVE]：10⁸ M☉ で約 8×10⁷ km。実在の地球型惑星は ~2×10⁻⁵ R_s）。sandbox の地表の観測者と共有 */
+export const PLANET_RADIUS = 0.28;
+/** 惑星の軌道傾斜角（円盤面 y = 0 に対して） */
+export const PLANET_INCLINATION = (10 * Math.PI) / 180;
+/** 惑星の軌道の始めの位相 [rad] */
+export const PLANET_PHASE0 = 2.2;
+/** 地表観測者の位置：BH 直下点からの角距離（BH が地平線上 ~25° に見える） */
+export const SURFACE_ANGLE = (65 * Math.PI) / 180;
+/** 地表観測者の高さ [R_s] */
+export const SURFACE_HEIGHT = 0.0006;

@@ -270,10 +270,17 @@ function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<
   const here = num(s.observerBody) === row.id;
   const mode = here && typeof s.observerMode === 'string' ? s.observerMode : 'free';
   const split = here && s.observerSplit === true;
-  const place = (m: SceneObserver['mode'], radiusRs?: number, splitOn = split) => {
+  const surface = here && s.observerSurface === true;
+  const place = (m: SceneObserver['mode'], radiusRs?: number, splitOn = split, surfaceOn = surface) => {
     const range = observerRadiusRange(m, kind, chi, starRadiusRs);
     const r = radiusRs ?? (here && mode !== 'free' ? num(s.observerRadiusRs) : OBSERVER_DEFAULT_RS[m]);
-    send('observer', { mode: m, body: row.id, radiusRs: Math.max(range.min, Math.min(range.max, r)), split: splitOn ? 1 : 0 });
+    send('observer', {
+      mode: m,
+      body: row.id,
+      radiusRs: Math.max(range.min, Math.min(range.max, r)),
+      split: splitOn ? 1 : 0,
+      surface: surfaceOn ? 1 : 0,
+    });
   };
   const range = mode !== 'free' ? observerRadiusRange(mode as SceneObserver['mode'], kind, chi, starRadiusRs) : null;
   return (
@@ -300,6 +307,13 @@ function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<
           format={(v) => `${v} ${t('sandbox.units.rs')}`}
           onChange={(v) => place(mode as SceneObserver['mode'], v)}
         />
+      )}
+      {mode === 'orbit' && kind === 'schwarzschild' && (
+        <div className="mt-1">
+          <ToggleButton active={surface} onClick={() => place('orbit', undefined, false, !surface)}>
+            {`${t('sandbox.observer.surface')}: ${t(surface ? 'hud.on' : 'hud.off')}`}
+          </ToggleButton>
+        </div>
       )}
       {mode === 'fall' && kind === 'schwarzschild' && (
         <div className="mt-1">

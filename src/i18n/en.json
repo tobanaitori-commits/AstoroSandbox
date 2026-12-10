@@ -1652,6 +1652,10 @@
         "title": "Hovering vs. falling side by side (from bh-showcase, 10⁸ M☉, 2.2 r_s)",
         "desc": "Compares an observer hovering at 2.2 r_s (left) with one falling from the same place (right). The HUD shows both proper times."
       },
+      "bh-planet-surface": {
+        "title": "Looking up from a planet's surface (from bh-showcase, 10⁸ M☉, r = 10 r_s)",
+        "desc": "Look up at the black hole and its accretion disk from the surface of a planet orbiting a 10⁸ M☉ black hole at 10 r_s. The planet's size is exaggerated for visibility."
+      },
       "empty": {
         "title": "Empty",
         "desc": "Empty space. Right-click to place any body."
@@ -1781,7 +1785,8 @@
       "split": "Show a hovering observer on the left",
       "inside": "Inside (heading to the singularity)",
       "outside": "Outside",
-      "stopped": "Stopped (before the singularity / at the surface)"
+      "stopped": "Stopped (before the singularity / at the surface)",
+      "surface": "Stand on an orbiting planet"
     }
   }
 }

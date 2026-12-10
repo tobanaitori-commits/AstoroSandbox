@@ -16,6 +16,7 @@ import {
 import { kerrCaptureMargin } from '../../physics/kerrGeodesic';
 import { PAGE_THORNE_PEAK_FLUX, PAGE_THORNE_PEAK_RADIUS, pageThorneTemperatureK, type Tetrad, type Vec4 } from '../../physics/schwarzschild';
 import { OFFLINE_RAY_QUALITY } from '../post/offlineAccumulation';
+import { blackbodyLinearRgb } from '../../physics/blackbody';
 import { BhPhase1Raytracer } from '../raytracer/bhPhase1Raytracer';
 import { KerrRaytracer } from '../raytracer/kerrRaytracer';
 import { NeutronStarRaytracer } from '../raytracer/neutronStarRaytracer';
@@ -172,6 +173,35 @@ export class ExactView {
   }
 
   private kerrCache: { chi: number; mass: number; fluxPeak: number; peakTempK: number } | null = null;
+
+  /**
+   * 惑星の地表に立つ観測者（ADR 0022 §2.4、シュワルツシルトのレイトレーサーだけ）。null で地表モードを切る。
+   * 値は bh-showcase の地表視点と同じ：地面は見かけの地平線より下、円盤の光は大気の路程（Kasten & Young 1989）で赤化。
+   */
+  setSurface(
+    s: { up: Float64Vec3; north: Float64Vec3; east: Float64Vec3; bhApparent: Float64Vec3; horizonDip: number; disk: boolean } | null,
+  ): void {
+    const t = this.tracer();
+    if (!(t instanceof BhPhase1Raytracer)) return;
+    const u = t.uniforms as Uniforms;
+    if (!s) {
+      u.uSurfaceMode.value = 0;
+      return;
+    }
+    const base = blackbodyLinearRgb(7200).map((x) => x * (s.disk ? 1.35 : 0.03));
+    u.uSurfaceMode.value = 1;
+    u.uHorizonDip.value = s.horizonDip;
+    (u.uLocalUp.value as THREE.Vector3).set(...s.up);
+    (u.uLocalNorth.value as THREE.Vector3).set(...s.north);
+    (u.uLocalEast.value as THREE.Vector3).set(...s.east);
+    (u.uBhDirLocal.value as THREE.Vector3).set(...s.bhApparent);
+    (u.uDiskLight.value as THREE.Vector3).set(base[0], base[1], base[2]);
+    const upDot = s.bhApparent[0] * s.up[0] + s.bhApparent[1] * s.up[1] + s.bhApparent[2] * s.up[2];
+    const elevDeg = Math.max(0, THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, upDot)))));
+    const airmass = 1 / (Math.sin(THREE.MathUtils.degToRad(elevDeg)) + 0.50572 * (elevDeg + 6.07995) ** -1.6364);
+    const tau = u.uAtmoTau.value as THREE.Vector3;
+    (u.uDiskLightAtmo.value as THREE.Vector3).set(base[0] * Math.exp(-tau.x * airmass), base[1] * Math.exp(-tau.y * airmass), base[2] * Math.exp(-tau.z * airmass));
+  }
 
   setBody(body: ExactBody): void {
     this.body = body;

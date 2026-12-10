@@ -162,7 +162,8 @@
   - [x] 6C-3（前半）：シーンの観測者（止まる・周回・落下、基準の天体 1 つの時空で厳密、[`adr/0022`](./adr/0022-sandbox-observers.md)）。右のパネルの選んだ BH・中性子星から置ける。プリセット `kerr-extreme-time-dilation`・`bh-infall` を同等性テスト付きで
   - [x] 6C-3：画面の分割（`observer.split`、プリセット `bh-hover-vs-fall`、同等性テスト）
   - [ ] 画面の分割の左右の見出し（観測者・半径・固有時間）と境目の線（bh-showcase にはある）
-  - [ ] 6C-3（後半）：公転する惑星の地表（`planet-surface`）・BH のまわりの時計（`time-clocks`、探査機を厳密な運動で）・表示の設定 `display`（格子）
+  - [x] 6C-3：公転する惑星の地表（周回の観測者の `surface`、プリセット `bh-planet-surface`、同等性テスト）
+  - [ ] 6C-3（残り）：BH のまわりの時計（`time-clocks`、時計を基準の天体に対する厳密な運動で）・表示の設定 `display`（格子）
   - [ ] 観測者モードの実機確認：ドラッグで視線・ホイールで視野角が変わること、地平面を越える落下の見え方、kerr の順行の観測者の見た目を kerr-bh と並べて（SwiftShader では両方とも黒い）
   - [ ] 中性子星の表面の格子（compact の `grid`）を sandbox でも出す → 6C-3 の `display` で
   - [ ] 実機確認：kerr の 2 プリセット・パルサーの見た目と fps（kerr-bh・compact-objects と並べて比べる）

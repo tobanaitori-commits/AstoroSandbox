@@ -172,3 +172,62 @@ describe('画面の分割（bh-showcase の split と同じ、ADR 0022 §2.4）'
     expect(splitHoverPose(rt, obs, 'neutron_star', 0, 2.9)).toBeNull();
   });
 });
+
+import { surfacePose } from '../src/world/observer';
+import { PLANET_INCLINATION, PLANET_PHASE0, PLANET_RADIUS, SURFACE_ANGLE, SURFACE_HEIGHT } from '../src/experiments/bh-showcase/params';
+import { aberrateSourceDirection, boostedTetrad, circularOrbitLocalSpeed } from '../src/physics/schwarzschild';
+
+describe('周回の始めの位相 phaseDeg', () => {
+  it('軌道に沿って phaseDeg だけ進んだ位置から始める', () => {
+    const obs: SceneObserver = { mode: 'orbit', body: 1, radiusRs: 10, yawDeg: 90, elevationDeg: 0, phaseDeg: 90 };
+    near(observerPose(startObserver(obs, 'schwarzschild', 0, 0), obs, 'schwarzschild', 0, 0).pos, [0, 0, -10], 1e-9);
+  });
+});
+
+describe('惑星の地表の観測者（bh-showcase の planet-surface と同じ、ADR 0022 §2.4）', () => {
+  // bh-showcase：e1 = +x、nO = (0, cos i, −sin i)、e2 = nO × e1、位相 = PLANET_PHASE0 + Ω T、r = 10
+  const obs: SceneObserver = {
+    mode: 'orbit',
+    body: 1,
+    radiusRs: 10,
+    yawDeg: 90,
+    elevationDeg: (-PLANET_INCLINATION * 180) / Math.PI,
+    phaseDeg: (PLANET_PHASE0 * 180) / Math.PI,
+    surface: true,
+  };
+  it('位置・テトラッド・局所の上と北・地平線の下がりが同じ', () => {
+    let rt = startObserver(obs, 'schwarzschild', 0, 0);
+    rt = advanceObserver(rt, obs, 'schwarzschild', 0, 0, 37);
+    const sp = surfacePose(rt, obs)!;
+    const ci = Math.cos(PLANET_INCLINATION);
+    const si = Math.sin(PLANET_INCLINATION);
+    const nO = [0, ci, -si];
+    const e1 = [1, 0, 0];
+    const e2 = [0, -si, -ci];
+    const ph = PLANET_PHASE0 + circularOrbitAngularVelocity(10) * 37;
+    const xp = [0, 1, 2].map((k) => 10 * (Math.cos(ph) * e1[k] + Math.sin(ph) * e2[k]));
+    const rHat = xp.map((x) => x / 10);
+    const nS0 = [0, 1, 2].map((k) => -Math.cos(SURFACE_ANGLE) * rHat[k] + Math.sin(SURFACE_ANGLE) * nO[k]);
+    const l = Math.hypot(...nS0);
+    const nS = nS0.map((x) => x / l);
+    const pos = [0, 1, 2].map((k) => xp[k] + (PLANET_RADIUS + SURFACE_HEIGHT) * nS[k]) as [number, number, number];
+    near(sp.pos, pos, 1e-9);
+    const t0 = [nO[1] * xp[2] - nO[2] * xp[1], nO[2] * xp[0] - nO[0] * xp[2], nO[0] * xp[1] - nO[1] * xp[0]];
+    const tl = Math.hypot(...t0);
+    const beta = circularOrbitLocalSpeed(Math.hypot(...pos));
+    const betaVec = t0.map((x) => (beta * x) / tl) as [number, number, number];
+    const tet = boostedTetrad(staticTetrad(pos), betaVec);
+    near(sp.tetrad!.u, tet.u, 1e-9);
+    near(sp.up, nS, 1e-12);
+    const toBh = pos.map((x) => -x / Math.hypot(...pos)) as [number, number, number];
+    const app = aberrateSourceDirection(toBh, betaVec);
+    near(sp.bhApparent, app.map((x) => x / Math.hypot(...app)), 1e-9);
+    expect(sp.horizonDip).toBeCloseTo(Math.acos(PLANET_RADIUS / (PLANET_RADIUS + SURFACE_HEIGHT)), 12);
+    // observerPose も地表の姿勢を返す（時計の進みは地表の観測者のもの）
+    expect(observerPose(rt, obs, 'schwarzschild', 0, 0).clockRate).toBeCloseTo(1 / tet.u[0], 9);
+  });
+  it('カー・中性子星では地表は出さない（null）', () => {
+    const rt = startObserver(obs, 'schwarzschild', 0, 0);
+    expect(surfacePose(rt, { ...obs, surface: undefined })).toBeNull();
+  });
+});
