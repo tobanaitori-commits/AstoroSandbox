@@ -1,16 +1,23 @@
 {
- "tile": 512,
- "gridX": 8,
- "gridY": 4,
+ "width": 4096,
+ "height": 2688,
  "patches": [
   {
    "eso": "eso1723a",
    "name": "Orion Nebula (M42)",
    "credit": "ESO/G. Beccari",
+   "stars": "remove",
    "ra": 83.78427708908696,
    "dec": -5.478635243760726,
    "tanHalf": 0.008826548960995568,
    "tile": 0,
+   "px": 512,
+   "rect": [
+    0.0,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9872766733169556,
    "hide": [
     "M 42",
@@ -28,10 +35,18 @@
    "eso": "eso1403a",
    "name": "Lagoon Nebula (M8)",
    "credit": "ESO/VPHAS+ team",
+   "stars": "remove",
    "ra": 271.02604563231796,
    "dec": -24.269613850358915,
    "tanHalf": 0.008546053999579762,
    "tile": 1,
+   "px": 512,
+   "rect": [
+    0.125,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9970676898956299,
    "hide": [
     "M 8",
@@ -51,10 +66,18 @@
    "eso": "eso0926a",
    "name": "Eagle Nebula (M16)",
    "credit": "ESO",
+   "stars": "remove",
    "ra": 274.7058485670684,
    "dec": -13.763830420791605,
    "tanHalf": 0.004711283510414656,
    "tile": 2,
+   "px": 256,
+   "rect": [
+    0.625,
+    0.3333333,
+    0.0625,
+    0.0952381
+   ],
    "max": 0.9996328353881836,
    "hide": [
     "M 16"
@@ -71,10 +94,18 @@
    "eso": "eso0930a",
    "name": "Trifid Nebula (M20)",
    "credit": "ESO",
+   "stars": "remove",
    "ra": 270.5768266761015,
    "dec": -22.941773418818038,
    "tanHalf": 0.0033558774126468075,
    "tile": 3,
+   "px": 256,
+   "rect": [
+    0.6875,
+    0.3333333,
+    0.0625,
+    0.0952381
+   ],
    "max": 0.9928449392318726,
    "hide": [
     "Trifid nebula"
@@ -91,10 +122,18 @@
    "eso": "eso0925a",
    "name": "Omega Nebula (M17)",
    "credit": "ESO",
+   "stars": "remove",
    "ra": 275.20369608380395,
    "dec": -16.1754493183499,
    "tanHalf": 0.0012807760498844932,
    "tile": 4,
+   "px": 128,
+   "rect": [
+    0.25,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
    "max": 0.9954402446746826,
    "hide": [
     "Omega nebula"
@@ -111,10 +150,18 @@
    "eso": "eso1250a",
    "name": "Carina Nebula",
    "credit": "ESO. Acknowledgement: VPHAS+ Consortium/Cambridge Astronomical Survey Unit",
+   "stars": "remove",
    "ra": 161.28345020562136,
    "dec": -59.86119143129026,
    "tanHalf": 0.009744208398633936,
    "tile": 5,
+   "px": 512,
+   "rect": [
+    0.25,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9858710765838623,
    "hide": [
     "eta Car nebula"
@@ -131,10 +178,18 @@
    "eso": "eso1424a",
    "name": "Triangulum Galaxy (M33)",
    "credit": "ESO",
+   "stars": "remove",
    "ra": 23.466921279843497,
    "dec": 30.673793987276422,
    "tanHalf": 0.009988564996718012,
    "tile": 6,
+   "px": 512,
+   "rect": [
+    0.375,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9990076422691345,
    "hide": [
     "Triangulum galaxy"
@@ -151,10 +206,18 @@
    "eso": "eso0907a",
    "name": "Helix Nebula (NGC 7293)",
    "credit": "ESO",
+   "stars": "remove",
    "ra": 337.4102071947291,
    "dec": -20.825076271519052,
    "tanHalf": 0.0041235539411974996,
    "tile": 7,
+   "px": 256,
+   "rect": [
+    0.75,
+    0.3333333,
+    0.0625,
+    0.0952381
+   ],
    "max": 0.9993618130683899,
    "hide": [
     "Helix nebula"
@@ -171,10 +234,18 @@
    "eso": "eso1152a",
    "name": "Sculptor Galaxy (NGC 253)",
    "credit": "ESO/INAF-VST. Acknowledgement: A. Grado/L. Limatola/INAF-Capodimonte Observatory",
+   "stars": "remove",
    "ra": 11.88100983456637,
    "dec": -25.30100361981073,
    "tanHalf": 0.005961459112227507,
    "tile": 8,
+   "px": 512,
+   "rect": [
+    0.5,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9997384548187256,
    "hide": [
     "Sculptor galaxy"
@@ -191,10 +262,18 @@
    "eso": "eso0903a",
    "name": "Centaurus A (NGC 5128)",
    "credit": "ESO/WFI (Optical); MPIfR/ESO/APEX/A.Weiss et al. (Submillimetre); NASA/CXC/CfA/R.Kraft et al. (X-ray)",
+   "stars": "remove",
    "ra": 201.36656987869003,
    "dec": -43.017494979536735,
    "tanHalf": 0.003514651103813163,
    "tile": 9,
+   "px": 256,
+   "rect": [
+    0.8125,
+    0.3333333,
+    0.0625,
+    0.0952381
+   ],
    "max": 0.9999766945838928,
    "hide": [
     "NGC 5128"
@@ -211,10 +290,18 @@
    "eso": "eso0825a",
    "name": "Southern Pinwheel (M83)",
    "credit": "ESO",
+   "stars": "remove",
    "ra": 204.24830396563786,
    "dec": -29.86975757919126,
    "tanHalf": 0.0025840710159771036,
    "tile": 10,
+   "px": 256,
+   "rect": [
+    0.875,
+    0.3333333,
+    0.0625,
+    0.0952381
+   ],
    "max": 0.9998248815536499,
    "hide": [
     "M 83"
@@ -231,10 +318,18 @@
    "eso": "eso1340a",
    "name": "Prawn Nebula (IC 4628)",
    "credit": "ESO. Acknowledgement: Martin Pugh",
+   "stars": "remove",
    "ra": 254.30509658783225,
    "dec": -40.41228220067036,
    "tanHalf": 0.009288636739925556,
    "tile": 11,
+   "px": 512,
+   "rect": [
+    0.625,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9944782257080078,
    "hide": [
     "IC 4628"
@@ -251,10 +346,18 @@
    "eso": "eso1105a",
    "name": "Messier 78",
    "credit": "ESO/Igor Chekalin",
+   "stars": "remove",
    "ra": 86.67288228093905,
    "dec": 0.09481362346362147,
    "tanHalf": 0.005189584979727521,
    "tile": 12,
+   "px": 512,
+   "rect": [
+    0.75,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9958838224411011,
    "hide": [
     "M 78",
@@ -274,10 +377,18 @@
    "eso": "eso1135a",
    "name": "Running Chicken Nebula (IC 2944)",
    "credit": "ESO",
+   "stars": "remove",
    "ra": 174.7493303005561,
    "dec": -63.509815433818524,
    "tanHalf": 0.004996147274176829,
    "tile": 13,
+   "px": 512,
+   "rect": [
+    0.875,
+    0.8095238,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9757770299911499,
    "hide": [
     "lambda Cen nebula"
@@ -294,10 +405,18 @@
    "eso": "heic0506a",
    "name": "Whirlpool Galaxy (M51)",
    "credit": "NASA, ESA, S. Beckwith (STScI), and The Hubble Heritage Team (STScI/AURA)",
+   "stars": "remove",
    "ra": 202.46808372136664,
    "dec": 47.21318022078452,
    "tanHalf": 0.00143590769283795,
    "tile": 14,
+   "px": 128,
+   "rect": [
+    0.28125,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
    "max": 0.9999430775642395,
    "hide": [
     "Whirlpool galaxy"
@@ -314,10 +433,18 @@
    "eso": "opo0328a",
    "name": "Sombrero Galaxy (M104)",
    "credit": "NASA/ESA and The Hubble Heritage Team (STScI/AURA)",
+   "stars": "remove",
    "ra": 189.99702552109028,
    "dec": -11.622731988590958,
    "tanHalf": 0.0014692955603177913,
    "tile": 15,
+   "px": 128,
+   "rect": [
+    0.3125,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
    "max": 0.9998248815536499,
    "hide": [
     "Sombrero galaxy"
@@ -334,10 +461,18 @@
    "eso": "heic0515a",
    "name": "Crab Nebula (M1)",
    "credit": "NASA, ESA and Allison Loll/Jeff Hester (Arizona State University). Acknowledgement: Davide De Martin (ESA/Hubble)",
+   "stars": "remove",
    "ra": 83.63554921512356,
    "dec": 22.015227280914687,
    "tanHalf": 0.0009416070099565199,
    "tile": 16,
+   "px": 128,
+   "rect": [
+    0.34375,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
    "max": 1.0,
    "hide": [
     "M 1"
@@ -354,10 +489,18 @@
    "eso": "heic1310a",
    "name": "Ring Nebula (M57)",
    "credit": "NASA, ESA, and C. Robert O’Dell (Vanderbilt University)",
+   "stars": "remove",
    "ra": 283.39670996412167,
    "dec": 33.02892944809302,
    "tanHalf": 0.0003645125327193318,
    "tile": 17,
+   "px": 128,
+   "rect": [
+    0.375,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
    "max": 0.9998928308486938,
    "hide": [],
    "object": null
@@ -366,10 +509,18 @@
    "eso": "noao-m31fsqblock",
    "name": "Andromeda Galaxy (M31)",
    "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
    "ra": 10.612093951365022,
    "dec": 41.28049465812483,
    "tanHalf": 0.02489991999685962,
    "tile": 18,
+   "px": 512,
+   "rect": [
+    0.0,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9386372566223145,
    "hide": [
     "M 110",
@@ -388,10 +539,18 @@
    "eso": "noao-m45denton",
    "name": "Pleiades (M45)",
    "credit": "KPNO/NOIRLab/NSF/AURA/Tad Denton/Adam Block",
+   "stars": "remove",
    "ra": 56.81633214846028,
    "dec": 24.143925456887594,
    "tanHalf": 0.02228545240622715,
    "tile": 19,
+   "px": 512,
+   "rect": [
+    0.125,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.91943359375,
    "hide": [
     "Maia nebula",
@@ -409,10 +568,18 @@
    "eso": "noao-02190",
    "name": "Rosette Nebula (NGC 2237)",
    "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
    "ra": 98.12012478164434,
    "dec": 4.958782852162151,
    "tanHalf": 0.02441061036858978,
    "tile": 20,
+   "px": 512,
+   "rect": [
+    0.25,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9974141716957092,
    "hide": [
     "NGC 2244",
@@ -430,10 +597,18 @@
    "eso": "noao0126a",
    "name": "Horsehead Nebula (IC 434)",
    "credit": "T.A.Rector (NOIRLab/NSF/AURA) and Hubble Heritage Team (STScI/AURA/NASA)",
+   "stars": "remove",
    "ra": 85.23974339332983,
    "dec": -2.481893847251838,
    "tanHalf": 0.008499491437487345,
    "tile": 21,
+   "px": 512,
+   "rect": [
+    0.375,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9996328353881836,
    "hide": [
     "Horsehead nebula",
@@ -451,10 +626,18 @@
    "eso": "noao-n7000mosblock",
    "name": "North America and Pelican Nebulae (NGC 7000, IC 5070)",
    "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
    "ra": 313.24878689590935,
    "dec": 44.44960205917,
    "tanHalf": 0.03800935935597624,
    "tile": 22,
+   "px": 512,
+   "rect": [
+    0.5,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9734513163566589,
    "hide": [
     "North America nebula",
@@ -472,10 +655,18 @@
    "eso": "noao-n1499block",
    "name": "California Nebula (NGC 1499)",
    "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
    "ra": 60.22749346687678,
    "dec": 36.384707222149885,
    "tanHalf": 0.026870417903914846,
    "tile": 23,
+   "px": 512,
+   "rect": [
+    0.625,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9985668659210205,
    "hide": [
     "California nebula"
@@ -492,10 +683,18 @@
    "eso": "noao-m81wideblock",
    "name": "Bode’s Galaxy and Cigar Galaxy (M81, M82)",
    "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
    "ra": 148.5866991855439,
    "dec": 69.1934401638146,
    "tanHalf": 0.01935432199085161,
    "tile": 24,
+   "px": 512,
+   "rect": [
+    0.75,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9811393022537231,
    "hide": [
     "M 81",
@@ -514,10 +713,18 @@
    "eso": "noao1209a",
    "name": "Cygnus Loop (Veil Nebula)",
    "credit": "T.A. Rector (University of Alaska Anchorage) and WIYN/NOIRLab/NSF/AURA",
+   "stars": "remove",
    "ra": 312.9099698682941,
    "dec": 31.037323318923132,
    "tanHalf": 0.025910510143440313,
    "tile": 25,
+   "px": 512,
+   "rect": [
+    0.875,
+    0.6190476,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9997384548187256,
    "hide": [
     "IC 1340",
@@ -535,10 +742,18 @@
    "eso": "noao-ic2118calvert",
    "name": "Witch Head Nebula (IC 2118)",
    "credit": "KPNO/NOIRLab/NSF/AURA/Fred Calvert/Adam Block",
+   "stars": "remove",
    "ra": 76.3385336542052,
    "dec": -6.97887081937103,
    "tanHalf": 0.021539985186253354,
    "tile": 26,
+   "px": 512,
+   "rect": [
+    0.0,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
    "max": 0.37602365016937256,
    "hide": [
     "NGC 1909",
@@ -556,10 +771,18 @@
    "eso": "noao-vdb142block",
    "name": "Elephant’s Trunk and IC 1396",
    "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
    "ra": 323.67658616699663,
    "dec": 57.38166054596895,
    "tanHalf": 0.015139177126755173,
    "tile": 27,
+   "px": 512,
+   "rect": [
+    0.125,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
    "max": 0.941809892654419,
    "hide": [
     "IC 1396"
@@ -576,10 +799,18 @@
    "eso": "noao-04494",
    "name": "Crescent Nebula (NGC 6888)",
    "credit": "T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA)",
+   "stars": "remove",
    "ra": 303.12198816980003,
    "dec": 38.80685852093592,
    "tanHalf": 0.008926513657203991,
    "tile": 28,
+   "px": 512,
+   "rect": [
+    0.25,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9977370500564575,
    "hide": [],
    "object": null
@@ -588,10 +819,18 @@
    "eso": "noao-04493",
    "name": "Cone Nebula and Christmas Tree Cluster (NGC 2264)",
    "credit": "T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA) and B.A. Wolpa (NOIRLab/NSF/AURA)",
+   "stars": "remove",
    "ra": 100.26728907091156,
    "dec": 9.726552948384695,
    "tanHalf": 0.008434298304299323,
    "tile": 29,
+   "px": 512,
+   "rect": [
+    0.375,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
    "max": 0.9996328353881836,
    "hide": [
     "Cone nebula"
@@ -608,10 +847,18 @@
    "eso": "noao0702a",
    "name": "Bubble Nebula (NGC 7635)",
    "credit": "T.A. Rector/University of Alaska Anchorage, H. Schweiker/WIYN and NOIRLab/NSF/AURA",
+   "stars": "remove",
    "ra": 350.1277826242856,
    "dec": 61.2493486909569,
    "tanHalf": 0.0053445514462260885,
    "tile": 30,
+   "px": 512,
+   "rect": [
+    0.5,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
    "max": 0.904961347579956,
    "hide": [
     "Bubble nebula"
@@ -628,10 +875,18 @@
    "eso": "noao-02881",
    "name": "Pinwheel Galaxy (M101)",
    "credit": "George Jacoby, Bruce Bohannan, Mark Hanna/NOIRLab/NSF/AURA/",
+   "stars": "remove",
    "ra": 210.79955231785877,
    "dec": 54.34061437932199,
    "tanHalf": 0.004879958161077389,
    "tile": 31,
+   "px": 256,
+   "rect": [
+    0.9375,
+    0.3333333,
+    0.0625,
+    0.0952381
+   ],
    "max": 0.9999430775642395,
    "hide": [
     "M 101"
@@ -642,6 +897,1717 @@
     "maj": 28.8,
     "min": 26.9,
     "meanInObject": 0.01512
+   }
+  },
+  {
+   "eso": "noao-m3-burrell-schmid",
+   "name": "M3 (NGC 5272)",
+   "credit": "N.A.Sharp, Vanessa Harvey/REU program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 205.54541541926147,
+   "dec": 28.380409733328783,
+   "tanHalf": 0.005190790925169206,
+   "tile": 32,
+   "px": 512,
+   "rect": [
+    0.625,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.9958838224411011,
+   "hide": [
+    "M 3"
+   ],
+   "object": {
+    "name": "M 3",
+    "mag": 6.3,
+    "maj": 18,
+    "min": 18,
+    "meanInObject": 0.10759
+   }
+  },
+  {
+   "eso": "noao-m4",
+   "name": "M4 (NGC 6121)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 245.89608410999045,
+   "dec": -26.52447972542936,
+   "tanHalf": 0.0032196389697596466,
+   "tile": 33,
+   "px": 256,
+   "rect": [
+    0.0,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 1.0,
+   "hide": [
+    "M 4"
+   ],
+   "object": {
+    "name": "M 4",
+    "mag": 5.4,
+    "maj": 26,
+    "min": 26,
+    "meanInObject": 0.01638
+   }
+  },
+  {
+   "eso": "noao-m5",
+   "name": "M5 (NGC 5904)",
+   "credit": "Hillary Mathis, REU Program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 229.634398400121,
+   "dec": 2.084165144467797,
+   "tanHalf": 0.005315369859375594,
+   "tile": 34,
+   "px": 512,
+   "rect": [
+    0.75,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.9934150576591492,
+   "hide": [
+    "M 5"
+   ],
+   "object": {
+    "name": "M 5",
+    "mag": 5.7,
+    "maj": 23,
+    "min": 23,
+    "meanInObject": 0.05383
+   }
+  },
+  {
+   "eso": "noao-m10",
+   "name": "M10 (NGC 6254)",
+   "credit": "N.A.Sharp, Vanessa Harvey/REU program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 254.29164108209994,
+   "dec": -4.101856656195287,
+   "tanHalf": 0.005086572928627828,
+   "tile": 35,
+   "px": 512,
+   "rect": [
+    0.875,
+    0.4285714,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.9966973066329956,
+   "hide": [
+    "M 10"
+   ],
+   "object": {
+    "name": "M 10",
+    "mag": 6.6,
+    "maj": 15,
+    "min": 15,
+    "meanInObject": 0.11124
+   }
+  },
+  {
+   "eso": "noao-m12",
+   "name": "M12 (NGC 6218)",
+   "credit": "REU Program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 251.80975900825587,
+   "dec": -1.9512743466648932,
+   "tanHalf": 0.0030830708869331127,
+   "tile": 36,
+   "px": 256,
+   "rect": [
+    0.0625,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9980365633964539,
+   "hide": [
+    "M 12"
+   ],
+   "object": {
+    "name": "M 12",
+    "mag": 6.1,
+    "maj": 15,
+    "min": 15,
+    "meanInObject": 0.06556
+   }
+  },
+  {
+   "eso": "noao0103a",
+   "name": "Hercules Globular Cluster (M13)",
+   "credit": "N.A.Sharp, REU program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 250.4136286473319,
+   "dec": 36.4569502317127,
+   "tanHalf": 0.004604381378036055,
+   "tile": 37,
+   "px": 256,
+   "rect": [
+    0.125,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9999949336051941,
+   "hide": [
+    "M 13"
+   ],
+   "object": {
+    "name": "M 13",
+    "mag": 5.8,
+    "maj": 17,
+    "min": 17,
+    "meanInObject": 0.08286
+   }
+  },
+  {
+   "eso": "noao-m14",
+   "name": "M14 (NGC 6402)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 264.3997253728602,
+   "dec": -3.2456776412747934,
+   "tanHalf": 0.001728787100811849,
+   "tile": 38,
+   "px": 128,
+   "rect": [
+    0.40625,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9999430775642395,
+   "hide": [
+    "M 14"
+   ],
+   "object": {
+    "name": "M 14",
+    "mag": 7.6,
+    "maj": 12,
+    "min": 12,
+    "meanInObject": 0.02756
+   }
+  },
+  {
+   "eso": "noao-02215",
+   "name": "M15 (NGC 7078)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 322.49133337193194,
+   "dec": 12.171917109396864,
+   "tanHalf": 0.0041889042238380265,
+   "tile": 39,
+   "px": 256,
+   "rect": [
+    0.1875,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9993618130683899,
+   "hide": [
+    "M 15"
+   ],
+   "object": {
+    "name": "M 15",
+    "mag": 6.3,
+    "maj": 12,
+    "min": 12,
+    "meanInObject": 0.21081
+   }
+  },
+  {
+   "eso": "noao-m19",
+   "name": "M19 (NGC 6273)",
+   "credit": "Doug Williams, REU Program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 255.65395025320456,
+   "dec": -26.26439045657368,
+   "tanHalf": 0.002413822439821819,
+   "tile": 40,
+   "px": 128,
+   "rect": [
+    0.4375,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9999949336051941,
+   "hide": [
+    "M 19"
+   ],
+   "object": {
+    "name": "M 19",
+    "mag": 6.8,
+    "maj": 14,
+    "min": 14,
+    "meanInObject": 0.03759
+   }
+  },
+  {
+   "eso": "noao-m22",
+   "name": "M22 (NGC 6656)",
+   "credit": "N.A.Sharp, REU program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 279.10002923377124,
+   "dec": -23.902923674110255,
+   "tanHalf": 0.0052114423507366335,
+   "tile": 41,
+   "px": 512,
+   "rect": [
+    0.0,
+    0.2380952,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.9991953372955322,
+   "hide": [
+    "M 22"
+   ],
+   "object": {
+    "name": "M 22",
+    "mag": 5.2,
+    "maj": 24,
+    "min": 24,
+    "meanInObject": 0.08935
+   }
+  },
+  {
+   "eso": "noao-m27-kpno-mayall-4-m",
+   "name": "Dumbbell Nebula (M27)",
+   "credit": "T.A. Rector (University of Alaska Anchorage) and H. Schweiker (WIYN and NOIRLab/NSF/AURA)",
+   "stars": "remove",
+   "ra": 299.90619388170046,
+   "dec": 22.72159756077907,
+   "tanHalf": 0.003030435395928425,
+   "tile": 42,
+   "px": 256,
+   "rect": [
+    0.25,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 1.0,
+   "hide": [
+    "M 27"
+   ],
+   "object": {
+    "name": "M 27",
+    "mag": 7.4,
+    "maj": 8,
+    "min": 5.7,
+    "meanInObject": 0.58062
+   }
+  },
+  {
+   "eso": "noao-m30",
+   "name": "M30 (NGC 7099)",
+   "credit": "REU program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 325.09319104769656,
+   "dec": -23.179013702789184,
+   "tanHalf": 0.002678697606431801,
+   "tile": 43,
+   "px": 256,
+   "rect": [
+    0.3125,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9977370500564575,
+   "hide": [
+    "M 30"
+   ],
+   "object": {
+    "name": "M 30",
+    "mag": 6.9,
+    "maj": 11,
+    "min": 11,
+    "meanInObject": 0.09863
+   }
+  },
+  {
+   "eso": "noao-02275",
+   "name": "M49 (NGC 4472)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 187.4434543618365,
+   "dec": 7.9989805777130405,
+   "tanHalf": 0.0015214844166363444,
+   "tile": 44,
+   "px": 128,
+   "rect": [
+    0.46875,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.6869236826896667,
+   "hide": [
+    "M 49"
+   ],
+   "object": {
+    "name": "M 49",
+    "mag": 8.4,
+    "maj": 10.2,
+    "min": 8.3,
+    "meanInObject": 0.01299
+   }
+  },
+  {
+   "eso": "noao-m53",
+   "name": "M53 (NGC 5024)",
+   "credit": "REU Program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 198.23025640447665,
+   "dec": 18.167891339003127,
+   "tanHalf": 0.002215123713630542,
+   "tile": 45,
+   "px": 128,
+   "rect": [
+    0.5,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9998248815536499,
+   "hide": [
+    "M 53"
+   ],
+   "object": {
+    "name": "M 53",
+    "mag": 7.7,
+    "maj": 13,
+    "min": 13,
+    "meanInObject": 0.03135
+   }
+  },
+  {
+   "eso": "noao-m54",
+   "name": "M54 (NGC 6715)",
+   "credit": "REU Program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 283.76417887165877,
+   "dec": -30.479154169669144,
+   "tanHalf": 0.001758385905127245,
+   "tile": 46,
+   "px": 128,
+   "rect": [
+    0.53125,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9977370500564575,
+   "hide": [
+    "M 54"
+   ],
+   "object": {
+    "name": "M 54",
+    "mag": 7.7,
+    "maj": 9.1,
+    "min": 9.1,
+    "meanInObject": 0.05292
+   }
+  },
+  {
+   "eso": "noao-m55",
+   "name": "M55 (NGC 6809)",
+   "credit": "Hillary Mathis, REU Program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 294.99648473261806,
+   "dec": -30.9618948751005,
+   "tanHalf": 0.004928391845273498,
+   "tile": 47,
+   "px": 256,
+   "rect": [
+    0.375,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9983130693435669,
+   "hide": [
+    "M 55"
+   ],
+   "object": {
+    "name": "M 55",
+    "mag": 6.3,
+    "maj": 19,
+    "min": 19,
+    "meanInObject": 0.07529
+   }
+  },
+  {
+   "eso": "noao-m58",
+   "name": "M58 (NGC 4579)",
+   "credit": "NOIRLab/NSF/AURA/",
+   "stars": "remove",
+   "ra": 189.43203108181137,
+   "dec": 11.818544835912661,
+   "tanHalf": 0.0017293016568616982,
+   "tile": 48,
+   "px": 128,
+   "rect": [
+    0.5625,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9983130693435669,
+   "hide": [
+    "M 58"
+   ],
+   "object": {
+    "name": "M 58",
+    "mag": 10.1,
+    "maj": 5.9,
+    "min": 4.7,
+    "meanInObject": 0.07028
+   }
+  },
+  {
+   "eso": "noao-m60",
+   "name": "M60 (NGC 4649)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 190.90130924323557,
+   "dec": 11.57280563534121,
+   "tanHalf": 0.002021461010104398,
+   "tile": 49,
+   "px": 128,
+   "rect": [
+    0.59375,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9977370500564575,
+   "hide": [
+    "M 60"
+   ],
+   "object": {
+    "name": "M 60",
+    "mag": 8.8,
+    "maj": 7.4,
+    "min": 6,
+    "meanInObject": 0.07862
+   }
+  },
+  {
+   "eso": "noao-m61block",
+   "name": "M61 (NGC 4303)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
+   "ra": 185.48053337908374,
+   "dec": 4.47738736982788,
+   "tanHalf": 0.0018285898893549931,
+   "tile": 50,
+   "px": 128,
+   "rect": [
+    0.625,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9998928308486938,
+   "hide": [
+    "M 61"
+   ],
+   "object": {
+    "name": "M 61",
+    "mag": 9.6,
+    "maj": 6.5,
+    "min": 5.8,
+    "meanInObject": 0.03549
+   }
+  },
+  {
+   "eso": "noao-m63",
+   "name": "Sunflower Galaxy (M63)",
+   "credit": "N.A.Sharp/NOIRLab/NSF/AURA/",
+   "stars": "remove",
+   "ra": 198.93882227699484,
+   "dec": 42.037094403912455,
+   "tanHalf": 0.0030486707821682224,
+   "tile": 51,
+   "px": 256,
+   "rect": [
+    0.4375,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9999766945838928,
+   "hide": [
+    "Sunflower galaxy"
+   ],
+   "object": {
+    "name": "Sunflower galaxy",
+    "mag": 9,
+    "maj": 12.6,
+    "min": 7.2,
+    "meanInObject": 0.01897
+   }
+  },
+  {
+   "eso": "noao-m64chadwell",
+   "name": "Black Eye Galaxy (M64)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Brandon Chadwell/Flynn Haase",
+   "stars": "remove",
+   "ra": 194.19845788942672,
+   "dec": 21.688348933755464,
+   "tanHalf": 0.0035141498868099083,
+   "tile": 52,
+   "px": 256,
+   "rect": [
+    0.5,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9070546627044678,
+   "hide": [
+    "M 64"
+   ],
+   "object": {
+    "name": "M 64",
+    "mag": 8.4,
+    "maj": 10,
+    "min": 5.4,
+    "meanInObject": 0.03925
+   }
+  },
+  {
+   "eso": "noao-m66hapeman",
+   "name": "M66 (NGC 3627)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Jeff Hapeman/Adam Block",
+   "stars": "remove",
+   "ra": 170.06294574240806,
+   "dec": 12.997866684487754,
+   "tanHalf": 0.0021507365280936984,
+   "tile": 53,
+   "px": 128,
+   "rect": [
+    0.65625,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 1.0,
+   "hide": [
+    "M 66"
+   ],
+   "object": {
+    "name": "M 66",
+    "mag": 9,
+    "maj": 9.1,
+    "min": 4.2,
+    "meanInObject": 0.05033
+   }
+  },
+  {
+   "eso": "noao-m70",
+   "name": "M70 (NGC 6681)",
+   "credit": "REU program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 280.803440827566,
+   "dec": -32.29285744856049,
+   "tanHalf": 0.0012019638204708919,
+   "tile": 54,
+   "px": 128,
+   "rect": [
+    0.6875,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9974141716957092,
+   "hide": [
+    "M 70"
+   ],
+   "object": {
+    "name": "M 70",
+    "mag": 7.8,
+    "maj": 7.8,
+    "min": 7.8,
+    "meanInObject": 0.03881
+   }
+  },
+  {
+   "eso": "noao-m74",
+   "name": "M74 (NGC 628)",
+   "credit": "Todd Boroson/NOIRLab/NSF/AURA/",
+   "stars": "remove",
+   "ra": 24.17335911672346,
+   "dec": 15.783722027532486,
+   "tanHalf": 0.003097312574409512,
+   "tile": 55,
+   "px": 256,
+   "rect": [
+    0.5625,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9998248815536499,
+   "hide": [
+    "M 74"
+   ],
+   "object": {
+    "name": "M 74",
+    "mag": 9.5,
+    "maj": 10.5,
+    "min": 9.5,
+    "meanInObject": 0.08326
+   }
+  },
+  {
+   "eso": "noao-m75",
+   "name": "M75 (NGC 6864)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 301.52205179416524,
+   "dec": -21.921032096877898,
+   "tanHalf": 0.0013759995289964486,
+   "tile": 56,
+   "px": 128,
+   "rect": [
+    0.71875,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9956082701683044,
+   "hide": [
+    "M 75"
+   ],
+   "object": {
+    "name": "M 75",
+    "mag": 8.6,
+    "maj": 6,
+    "min": 6,
+    "meanInObject": 0.0641
+   }
+  },
+  {
+   "eso": "noao-m76block",
+   "name": "Little Dumbbell Nebula (M76)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
+   "ra": 25.571555870973917,
+   "dec": 51.5712934356691,
+   "tanHalf": 0.0019072073319141149,
+   "tile": 57,
+   "px": 128,
+   "rect": [
+    0.75,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9997384548187256,
+   "hide": [
+    "M 76"
+   ],
+   "object": {
+    "name": "M 76",
+    "mag": 10.1,
+    "maj": 2.7,
+    "min": 1.8,
+    "meanInObject": 0.0721
+   }
+  },
+  {
+   "eso": "noao-m77pelletier",
+   "name": "M77 (NGC 1068)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Francois and Shelley Pelletier/Adam Block",
+   "stars": "remove",
+   "ra": 40.66994271838196,
+   "dec": -0.007259110771184136,
+   "tanHalf": 0.0018940019557572242,
+   "tile": 58,
+   "px": 128,
+   "rect": [
+    0.78125,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9999949336051941,
+   "hide": [
+    "M 77"
+   ],
+   "object": {
+    "name": "M 77",
+    "mag": 9.1,
+    "maj": 7.1,
+    "min": 6,
+    "meanInObject": 0.05817
+   }
+  },
+  {
+   "eso": "noao-m80",
+   "name": "M80 (NGC 6093)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 244.26103057225697,
+   "dec": -22.976636234435524,
+   "tanHalf": 0.0017370484816288238,
+   "tile": 59,
+   "px": 128,
+   "rect": [
+    0.8125,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9999430775642395,
+   "hide": [
+    "M 80"
+   ],
+   "object": {
+    "name": "M 80",
+    "mag": 7.3,
+    "maj": 8.9,
+    "min": 8.9,
+    "meanInObject": 0.0278
+   }
+  },
+  {
+   "eso": "noao-02346",
+   "name": "Markarian’s Chain (M84, M86)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 186.63785091008316,
+   "dec": 12.853613930023737,
+   "tanHalf": 0.007680196654476841,
+   "tile": 60,
+   "px": 512,
+   "rect": [
+    0.125,
+    0.2380952,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.9985668659210205,
+   "hide": [
+    "M 84",
+    "M 86",
+    "The Eyes"
+   ],
+   "object": {
+    "name": "M 86",
+    "mag": 9,
+    "maj": 8.9,
+    "min": 5.8,
+    "meanInObject": 0.26709
+   }
+  },
+  {
+   "eso": "noao-m87block",
+   "name": "M87 (NGC 4486)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
+   "ra": 187.70180484962165,
+   "dec": 12.381077765294613,
+   "tanHalf": 0.0019140178002683104,
+   "tile": 61,
+   "px": 128,
+   "rect": [
+    0.84375,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.957194447517395,
+   "hide": [
+    "M 87"
+   ],
+   "object": {
+    "name": "M 87",
+    "mag": 8.8,
+    "maj": 8.3,
+    "min": 6.6,
+    "meanInObject": 0.02862
+   }
+  },
+  {
+   "eso": "noao-m88quinn",
+   "name": "M88 (NGC 4501)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Jim Quinn/Adam Block",
+   "stars": "remove",
+   "ra": 187.9985880274745,
+   "dec": 14.4326981157579,
+   "tanHalf": 0.0018411163815839654,
+   "tile": 62,
+   "px": 128,
+   "rect": [
+    0.875,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.999507486820221,
+   "hide": [
+    "M 88"
+   ],
+   "object": {
+    "name": "M 88",
+    "mag": 9.7,
+    "maj": 6.9,
+    "min": 3.7,
+    "meanInObject": 0.05848
+   }
+  },
+  {
+   "eso": "noao-m90",
+   "name": "M90 (NGC 4569)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 189.2079145715465,
+   "dec": 13.182910805549986,
+   "tanHalf": 0.0021030900626465296,
+   "tile": 63,
+   "px": 128,
+   "rect": [
+    0.90625,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9983130693435669,
+   "hide": [
+    "M 90"
+   ],
+   "object": {
+    "name": "M 90",
+    "mag": 9.6,
+    "maj": 9.5,
+    "min": 4.4,
+    "meanInObject": 0.0679
+   }
+  },
+  {
+   "eso": "noao-m91",
+   "name": "M91 (NGC 4548)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 188.8610079155487,
+   "dec": 14.495528487032884,
+   "tanHalf": 0.0017293687106131807,
+   "tile": 64,
+   "px": 128,
+   "rect": [
+    0.9375,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9974141716957092,
+   "hide": [
+    "M 91"
+   ],
+   "object": {
+    "name": "M 91",
+    "mag": 10.4,
+    "maj": 5.4,
+    "min": 4.3,
+    "meanInObject": 0.08976
+   }
+  },
+  {
+   "eso": "noao-m92",
+   "name": "M92 (NGC 6341)",
+   "credit": "Hillary Mathis, REU program/NOIRLab/NSF/AURA",
+   "stars": "keep",
+   "ra": 259.28509511486,
+   "dec": 43.14187513105159,
+   "tanHalf": 0.004415465664640529,
+   "tile": 65,
+   "px": 256,
+   "rect": [
+    0.625,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9983130693435669,
+   "hide": [
+    "M 92"
+   ],
+   "object": {
+    "name": "M 92",
+    "mag": 6.5,
+    "maj": 14,
+    "min": 14,
+    "meanInObject": 0.07511
+   }
+  },
+  {
+   "eso": "noao-m94",
+   "name": "M94 (NGC 4736)",
+   "credit": "Hillary Mathis, N.A.Sharp/NOIRLab/NSF/AURA/",
+   "stars": "remove",
+   "ra": 192.71858057195942,
+   "dec": 41.12020330393046,
+   "tanHalf": 0.002557946418477096,
+   "tile": 66,
+   "px": 256,
+   "rect": [
+    0.6875,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9954402446746826,
+   "hide": [
+    "M 94"
+   ],
+   "object": {
+    "name": "M 94",
+    "mag": 8,
+    "maj": 11.2,
+    "min": 9.1,
+    "meanInObject": 0.10856
+   }
+  },
+  {
+   "eso": "noao-m95mcguiggan",
+   "name": "M95 (NGC 3351)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Michael and Michael McGuiggan/Adam Block",
+   "stars": "remove",
+   "ra": 160.99654742835008,
+   "dec": 11.702607305803596,
+   "tanHalf": 0.0018215482047791729,
+   "tile": 67,
+   "px": 128,
+   "rect": [
+    0.96875,
+    0.0952381,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9998248815536499,
+   "hide": [
+    "M 95"
+   ],
+   "object": {
+    "name": "M 95",
+    "mag": 10,
+    "maj": 7.4,
+    "min": 5,
+    "meanInObject": 0.0657
+   }
+  },
+  {
+   "eso": "noirlab2620a",
+   "name": "M96 (NGC 3368)",
+   "credit": "DESI Legacy Imaging Surveys/LBNL/DOE & KPNO/CTIO/NOIRLab/NSF/AURA Image processing: M. Rodriguez (Gemini Observatory/NSF NOIRLab), J. Miller (Gemini Observatory/NSF NOIRLab), T.A. Rector (University of Alaska Anchorage/NSF NOIRLab) & M. Zamani (NSF NOIRLab)",
+   "stars": "remove",
+   "ra": 161.69993462266197,
+   "dec": 11.819831922822205,
+   "tanHalf": 0.0019239068151737275,
+   "tile": 68,
+   "px": 128,
+   "rect": [
+    0.0,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9985668659210205,
+   "hide": [
+    "M 96"
+   ],
+   "object": {
+    "name": "M 96",
+    "mag": 9.3,
+    "maj": 7.6,
+    "min": 5.2,
+    "meanInObject": 0.23197
+   }
+  },
+  {
+   "eso": "noao0310a",
+   "name": "Owl Nebula (M97)",
+   "credit": "Karen Kwitter (Williams College), Ron Downes (STScI), You-Hua Chu (University of Illinois) and NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 168.7022092094057,
+   "dec": 55.01712940046783,
+   "tanHalf": 0.0025669065316266016,
+   "tile": 69,
+   "px": 256,
+   "rect": [
+    0.75,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9997384548187256,
+   "hide": [
+    "Owl nebula"
+   ],
+   "object": {
+    "name": "Owl nebula",
+    "mag": 9.9,
+    "maj": 3.4,
+    "min": 3.3,
+    "meanInObject": 0.73339
+   }
+  },
+  {
+   "eso": "noao-m98",
+   "name": "M98 (NGC 4192)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 183.45248385512758,
+   "dec": 14.900893752284814,
+   "tanHalf": 0.0018134433283550993,
+   "tile": 70,
+   "px": 128,
+   "rect": [
+    0.03125,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9944782257080078,
+   "hide": [
+    "M 98"
+   ],
+   "object": {
+    "name": "M 98",
+    "mag": 10,
+    "maj": 9.8,
+    "min": 2.8,
+    "meanInObject": 0.09915
+   }
+  },
+  {
+   "eso": "noao-m99block",
+   "name": "M99 (NGC 4254)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "stars": "remove",
+   "ra": 184.68847885833227,
+   "dec": 14.420627764143035,
+   "tanHalf": 0.0021307999530005323,
+   "tile": 71,
+   "px": 128,
+   "rect": [
+    0.0625,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9998248815536499,
+   "hide": [
+    "Pin-wheel nebula"
+   ],
+   "object": {
+    "name": "Pin-wheel nebula",
+    "mag": 9.7,
+    "maj": 5.4,
+    "min": 4.7,
+    "meanInObject": 0.04096
+   }
+  },
+  {
+   "eso": "noao-m100",
+   "name": "M100 (NGC 4321)",
+   "credit": "N.A.Sharp/NOIRLab/NSF/AURA/",
+   "stars": "remove",
+   "ra": 185.73270904274128,
+   "dec": 15.832709383168703,
+   "tanHalf": 0.0019808609227046836,
+   "tile": 72,
+   "px": 128,
+   "rect": [
+    0.09375,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9741250872612,
+   "hide": [
+    "M 100"
+   ],
+   "object": {
+    "name": "M 100",
+    "mag": 9.7,
+    "maj": 7.4,
+    "min": 6.3,
+    "meanInObject": 0.02747
+   }
+  },
+  {
+   "eso": "noirlab2112b",
+   "name": "M106 (NGC 4258)",
+   "credit": "KPNO/NOIRLab/NSF/AURAAcknowledgment: PI: M.T. Patterson (New Mexico State University)Image processing: T.A. Rector (University of Alaska Anchorage), M. Zamani & D. de Martin",
+   "stars": "remove",
+   "ra": 184.7333498031383,
+   "dec": 47.30505884341963,
+   "tanHalf": 0.0047550286435278245,
+   "tile": 73,
+   "px": 256,
+   "rect": [
+    0.8125,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9999430775642395,
+   "hide": [
+    "M 106"
+   ],
+   "object": {
+    "name": "M 106",
+    "mag": 8.7,
+    "maj": 18.6,
+    "min": 7.2,
+    "meanInObject": 0.10551
+   }
+  },
+  {
+   "eso": "noao-m108",
+   "name": "M108 (NGC 3556)",
+   "credit": "NOIRLab/NSF/AURA",
+   "stars": "remove",
+   "ra": 167.88339301201083,
+   "dec": 55.672845506705194,
+   "tanHalf": 0.0017326543473749792,
+   "tile": 74,
+   "px": 128,
+   "rect": [
+    0.125,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9996328353881836,
+   "hide": [
+    "M 108"
+   ],
+   "object": {
+    "name": "M 108",
+    "mag": 10.2,
+    "maj": 8.7,
+    "min": 2.2,
+    "meanInObject": 0.12294
+   }
+  },
+  {
+   "eso": "noao-m109hatfield",
+   "name": "M109 (NGC 3992)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/George Hatfield and Flynn Haase",
+   "stars": "remove",
+   "ra": 179.39499865416548,
+   "dec": 53.33682282303924,
+   "tanHalf": 0.0033799749946461163,
+   "tile": 75,
+   "px": 256,
+   "rect": [
+    0.875,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9310750961303711,
+   "hide": [
+    "M 109"
+   ],
+   "object": {
+    "name": "M 109",
+    "mag": 9.9,
+    "maj": 7.6,
+    "min": 4.7,
+    "meanInObject": 0.04619
+   }
+  },
+  {
+   "eso": "heic1205a",
+   "name": "M9 (NGC 6333, core)",
+   "credit": "NASA & ESA",
+   "stars": "keep",
+   "ra": 259.79992806844166,
+   "dec": -18.51599483977251,
+   "tanHalf": 0.0005485117357371805,
+   "tile": 76,
+   "px": 128,
+   "rect": [
+    0.15625,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9974141716957092,
+   "hide": [
+    "M 9"
+   ],
+   "object": {
+    "name": "M 9",
+    "mag": 7.8,
+    "maj": 9.3,
+    "min": 9.3,
+    "meanInObject": 0.05319
+   }
+  },
+  {
+   "eso": "potw1910a",
+   "name": "M28 (NGC 6626, core)",
+   "credit": "ESA/Hubble & NASA, J. E. Grindlay et al.",
+   "stars": "keep",
+   "ra": 276.14631726778475,
+   "dec": -24.877074370354944,
+   "tanHalf": 0.0005539917999151087,
+   "tile": 77,
+   "px": 128,
+   "rect": [
+    0.1875,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9939594268798828,
+   "hide": [
+    "M 28"
+   ],
+   "object": {
+    "name": "M 28",
+    "mag": 6.9,
+    "maj": 11,
+    "min": 11,
+    "meanInObject": 0.03889
+   }
+  },
+  {
+   "eso": "potw1234a",
+   "name": "M56 (NGC 6779, core)",
+   "credit": "NASA & ESA Acknowledgement: Gilles Chapdelaine",
+   "stars": "keep",
+   "ra": 289.1481366171022,
+   "dec": 30.18508122997574,
+   "tanHalf": 0.0007114486510040944,
+   "tile": 78,
+   "px": 128,
+   "rect": [
+    0.21875,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9963027834892273,
+   "hide": [
+    "M 56"
+   ],
+   "object": {
+    "name": "M 56",
+    "mag": 8.4,
+    "maj": 7.1,
+    "min": 7.1,
+    "meanInObject": 0.05161
+   }
+  },
+  {
+   "eso": "potw1240a",
+   "name": "M69 (NGC 6637, core)",
+   "credit": "ESA/Hubble & NASA",
+   "stars": "keep",
+   "ra": 277.84572684996436,
+   "dec": -32.3476605051207,
+   "tanHalf": 0.000586050191926439,
+   "tile": 79,
+   "px": 128,
+   "rect": [
+    0.25,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9993618130683899,
+   "hide": [
+    "M 69"
+   ],
+   "object": {
+    "name": "M 69",
+    "mag": 7.7,
+    "maj": 7.1,
+    "min": 7.1,
+    "meanInObject": 0.06293
+   }
+  },
+  {
+   "eso": "potw1018a",
+   "name": "M71 (NGC 6838, core)",
+   "credit": "ESA/Hubble and NASA",
+   "stars": "keep",
+   "ra": 298.44113812546607,
+   "dec": 18.77935638078861,
+   "tanHalf": 0.000658057345991914,
+   "tile": 80,
+   "px": 128,
+   "rect": [
+    0.28125,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9998248815536499,
+   "hide": [
+    "M 71"
+   ],
+   "object": {
+    "name": "M 71",
+    "mag": 8.4,
+    "maj": 7.2,
+    "min": 7.2,
+    "meanInObject": 0.01471
+   }
+  },
+  {
+   "eso": "ls-m2",
+   "name": "M2 (NGC 7089)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "keep",
+   "ra": 323.3715,
+   "dec": -0.8230600000000001,
+   "tanHalf": 0.005717523841007645,
+   "tile": 81,
+   "px": 512,
+   "rect": [
+    0.25,
+    0.2380952,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.990978479385376,
+   "hide": [
+    "M 2"
+   ],
+   "object": {
+    "name": "M 2",
+    "mag": 6.6,
+    "maj": 13,
+    "min": 13,
+    "meanInObject": 0.25065
+   }
+  },
+  {
+   "eso": "ls-m59",
+   "name": "M59 (NGC 4621)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "remove",
+   "ra": 190.51049999999998,
+   "dec": 11.6467,
+   "tanHalf": 0.002374565498296809,
+   "tile": 82,
+   "px": 128,
+   "rect": [
+    0.3125,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9903036952018738,
+   "hide": [
+    "M 59"
+   ],
+   "object": {
+    "name": "M 59",
+    "mag": 9.8,
+    "maj": 5.4,
+    "min": 3.7,
+    "meanInObject": 0.28465
+   }
+  },
+  {
+   "eso": "ls-m62",
+   "name": "M62 (NGC 6266)",
+   "credit": "DECaPS2 / Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "keep",
+   "ra": 255.30150000000003,
+   "dec": -30.11220000000001,
+   "tanHalf": 0.006157921320977277,
+   "tile": 83,
+   "px": 512,
+   "rect": [
+    0.375,
+    0.2380952,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.4739914536476135,
+   "hide": [
+    "M 62"
+   ],
+   "object": {
+    "name": "M 62",
+    "mag": 6.4,
+    "maj": 14,
+    "min": 14,
+    "meanInObject": 0.1924
+   }
+  },
+  {
+   "eso": "ls-m65",
+   "name": "M65 (NGC 3623)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "remove",
+   "ra": 169.7325,
+   "dec": 13.0936,
+   "tanHalf": 0.004310017241631384,
+   "tile": 84,
+   "px": 256,
+   "rect": [
+    0.9375,
+    0.1428571,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.97312992811203,
+   "hide": [
+    "M 65"
+   ],
+   "object": {
+    "name": "M 65",
+    "mag": 9.3,
+    "maj": 9.8,
+    "min": 2.9,
+    "meanInObject": 0.29794
+   }
+  },
+  {
+   "eso": "ls-m68",
+   "name": "M68 (NGC 4590)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "keep",
+   "ra": 189.86699999999996,
+   "dec": -26.7428,
+   "tanHalf": 0.0052783796551915275,
+   "tile": 85,
+   "px": 512,
+   "rect": [
+    0.5,
+    0.2380952,
+    0.125,
+    0.1904762
+   ],
+   "max": 0.990978479385376,
+   "hide": [
+    "M 68"
+   ],
+   "object": {
+    "name": "M 68",
+    "mag": 7.3,
+    "maj": 12,
+    "min": 12,
+    "meanInObject": 0.14836
+   }
+  },
+  {
+   "eso": "ls-m72",
+   "name": "M72 (NGC 6981)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "keep",
+   "ra": 313.3665,
+   "dec": -12.5369,
+   "tanHalf": 0.002594757958025981,
+   "tile": 86,
+   "px": 256,
+   "rect": [
+    0.0,
+    0.047619,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.990978479385376,
+   "hide": [
+    "M 72"
+   ],
+   "object": {
+    "name": "M 72",
+    "mag": 9.2,
+    "maj": 5.9,
+    "min": 5.9,
+    "meanInObject": 0.17157
+   }
+  },
+  {
+   "eso": "ls-m79",
+   "name": "M79 (NGC 1904)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "keep",
+   "ra": 81.0441,
+   "dec": -24.5242,
+   "tanHalf": 0.003827090221429877,
+   "tile": 87,
+   "px": 256,
+   "rect": [
+    0.0625,
+    0.047619,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.990978479385376,
+   "hide": [
+    "M 79"
+   ],
+   "object": {
+    "name": "M 79",
+    "mag": 7.7,
+    "maj": 8.7,
+    "min": 8.7,
+    "meanInObject": 0.18412
+   }
+  },
+  {
+   "eso": "ls-m85",
+   "name": "M85 (NGC 4382)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "remove",
+   "ra": 186.35099999999997,
+   "dec": 18.1908,
+   "tanHalf": 0.0031227204684128648,
+   "tile": 88,
+   "px": 256,
+   "rect": [
+    0.125,
+    0.047619,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.9903036952018738,
+   "hide": [
+    "M 85"
+   ],
+   "object": {
+    "name": "M 85",
+    "mag": 9.2,
+    "maj": 7.1,
+    "min": 5.5,
+    "meanInObject": 0.32553
+   }
+  },
+  {
+   "eso": "ls-m89",
+   "name": "M89 (NGC 4552)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "remove",
+   "ra": 188.91599999999997,
+   "dec": 12.556400000000002,
+   "tanHalf": 0.0022432007874136585,
+   "tile": 89,
+   "px": 128,
+   "rect": [
+    0.34375,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9652787446975708,
+   "hide": [
+    "M 89"
+   ],
+   "object": {
+    "name": "M 89",
+    "mag": 9.8,
+    "maj": 5.1,
+    "min": 4.7,
+    "meanInObject": 0.22909
+   }
+  },
+  {
+   "eso": "ls-m102",
+   "name": "Spindle Galaxy (M102, NGC 5866)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "remove",
+   "ra": 226.62289999999996,
+   "dec": 55.7633,
+   "tanHalf": 0.002066796865672333,
+   "tile": 90,
+   "px": 128,
+   "rect": [
+    0.375,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.9738047122955322,
+   "hide": [
+    "NGC 5866"
+   ],
+   "object": {
+    "name": "NGC 5866",
+    "mag": 10.2,
+    "maj": 4.7,
+    "min": 1.9,
+    "meanInObject": 0.36214
+   }
+  },
+  {
+   "eso": "ls-m105",
+   "name": "M105 (NGC 3379)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "remove",
+   "ra": 161.9565,
+   "dec": 12.581400000000002,
+   "tanHalf": 0.0023745654982964483,
+   "tile": 91,
+   "px": 128,
+   "rect": [
+    0.40625,
+    0.0,
+    0.03125,
+    0.047619
+   ],
+   "max": 0.990978479385376,
+   "hide": [
+    "M 105",
+    "NGC 3384"
+   ],
+   "object": {
+    "name": "NGC 3384",
+    "mag": 9.7,
+    "maj": 5.5,
+    "min": 2.5,
+    "meanInObject": 0.24016
+   }
+  },
+  {
+   "eso": "ls-m107",
+   "name": "M107 (NGC 6171)",
+   "credit": "Legacy Surveys / D. Lang (Perimeter Institute)",
+   "stars": "keep",
+   "ra": 248.13299999999998,
+   "dec": -13.0528,
+   "tanHalf": 0.0043988459948393266,
+   "tile": 92,
+   "px": 256,
+   "rect": [
+    0.1875,
+    0.047619,
+    0.0625,
+    0.0952381
+   ],
+   "max": 0.6156484484672546,
+   "hide": [
+    "M 107"
+   ],
+   "object": {
+    "name": "M 107",
+    "mag": 7.8,
+    "maj": 10,
+    "min": 10,
+    "meanInObject": 0.24644
    }
   }
  ]

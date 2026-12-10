@@ -13,8 +13,9 @@ Changes made for AstroSandbox:
 
 dso-atlas.jpg / dso-atlas.json
 
-Derived from ESO (https://www.eso.org/public/images/), ESA/Hubble (https://esahubble.org/images/) and
-NOIRLab (https://noirlab.edu/public/images/) public images,
+Derived from public images of ESO (https://www.eso.org/public/images/), ESA/Hubble (https://esahubble.org/images/),
+NOIRLab (https://noirlab.edu/public/images/) and the DESI Legacy Imaging Surveys sky viewer cutouts
+(https://www.legacysurvey.org/, ids ls-*; DECaPS2 layer for M62),
 license: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
 - eso1723a: Orion Nebula (M42) — credit: ESO/G. Beccari
 - eso1403a: Lagoon Nebula (M8) — credit: ESO/VPHAS+ team
@@ -48,8 +49,70 @@ license: Creative Commons Attribution 4.0 International (CC BY 4.0), https://cre
 - noao-04493: Cone Nebula and Christmas Tree Cluster (NGC 2264) — credit: T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA) and B.A. Wolpa (NOIRLab/NSF/AURA)
 - noao0702a: Bubble Nebula (NGC 7635) — credit: T.A. Rector/University of Alaska Anchorage, H. Schweiker/WIYN and NOIRLab/NSF/AURA
 - noao-02881: Pinwheel Galaxy (M101) — credit: George Jacoby, Bruce Bohannan, Mark Hanna/NOIRLab/NSF/AURA/
+- noao-m3-burrell-schmid: M3 (NGC 5272) — credit: N.A.Sharp, Vanessa Harvey/REU program/NOIRLab/NSF/AURA
+- noao-m4: M4 (NGC 6121) — credit: NOIRLab/NSF/AURA
+- noao-m5: M5 (NGC 5904) — credit: Hillary Mathis, REU Program/NOIRLab/NSF/AURA
+- noao-m10: M10 (NGC 6254) — credit: N.A.Sharp, Vanessa Harvey/REU program/NOIRLab/NSF/AURA
+- noao-m12: M12 (NGC 6218) — credit: REU Program/NOIRLab/NSF/AURA
+- noao0103a: Hercules Globular Cluster (M13) — credit: N.A.Sharp, REU program/NOIRLab/NSF/AURA
+- noao-m14: M14 (NGC 6402) — credit: NOIRLab/NSF/AURA
+- noao-02215: M15 (NGC 7078) — credit: NOIRLab/NSF/AURA
+- noao-m19: M19 (NGC 6273) — credit: Doug Williams, REU Program/NOIRLab/NSF/AURA
+- noao-m22: M22 (NGC 6656) — credit: N.A.Sharp, REU program/NOIRLab/NSF/AURA
+- noao-m27-kpno-mayall-4-m: Dumbbell Nebula (M27) — credit: T.A. Rector (University of Alaska Anchorage) and H. Schweiker (WIYN and NOIRLab/NSF/AURA)
+- noao-m30: M30 (NGC 7099) — credit: REU program/NOIRLab/NSF/AURA
+- noao-02275: M49 (NGC 4472) — credit: NOIRLab/NSF/AURA
+- noao-m53: M53 (NGC 5024) — credit: REU Program/NOIRLab/NSF/AURA
+- noao-m54: M54 (NGC 6715) — credit: REU Program/NOIRLab/NSF/AURA
+- noao-m55: M55 (NGC 6809) — credit: Hillary Mathis, REU Program/NOIRLab/NSF/AURA
+- noao-m58: M58 (NGC 4579) — credit: NOIRLab/NSF/AURA/
+- noao-m60: M60 (NGC 4649) — credit: NOIRLab/NSF/AURA
+- noao-m61block: M61 (NGC 4303) — credit: KPNO/NOIRLab/NSF/AURA/Adam Block
+- noao-m63: Sunflower Galaxy (M63) — credit: N.A.Sharp/NOIRLab/NSF/AURA/
+- noao-m64chadwell: Black Eye Galaxy (M64) — credit: KPNO/NOIRLab/NSF/AURA/Brandon Chadwell/Flynn Haase
+- noao-m66hapeman: M66 (NGC 3627) — credit: KPNO/NOIRLab/NSF/AURA/Jeff Hapeman/Adam Block
+- noao-m70: M70 (NGC 6681) — credit: REU program/NOIRLab/NSF/AURA
+- noao-m74: M74 (NGC 628) — credit: Todd Boroson/NOIRLab/NSF/AURA/
+- noao-m75: M75 (NGC 6864) — credit: NOIRLab/NSF/AURA
+- noao-m76block: Little Dumbbell Nebula (M76) — credit: KPNO/NOIRLab/NSF/AURA/Adam Block
+- noao-m77pelletier: M77 (NGC 1068) — credit: KPNO/NOIRLab/NSF/AURA/Francois and Shelley Pelletier/Adam Block
+- noao-m80: M80 (NGC 6093) — credit: NOIRLab/NSF/AURA
+- noao-02346: Markarian’s Chain (M84, M86) — credit: NOIRLab/NSF/AURA
+- noao-m87block: M87 (NGC 4486) — credit: KPNO/NOIRLab/NSF/AURA/Adam Block
+- noao-m88quinn: M88 (NGC 4501) — credit: KPNO/NOIRLab/NSF/AURA/Jim Quinn/Adam Block
+- noao-m90: M90 (NGC 4569) — credit: NOIRLab/NSF/AURA
+- noao-m91: M91 (NGC 4548) — credit: NOIRLab/NSF/AURA
+- noao-m92: M92 (NGC 6341) — credit: Hillary Mathis, REU program/NOIRLab/NSF/AURA
+- noao-m94: M94 (NGC 4736) — credit: Hillary Mathis, N.A.Sharp/NOIRLab/NSF/AURA/
+- noao-m95mcguiggan: M95 (NGC 3351) — credit: KPNO/NOIRLab/NSF/AURA/Michael and Michael McGuiggan/Adam Block
+- noirlab2620a: M96 (NGC 3368) — credit: DESI Legacy Imaging Surveys/LBNL/DOE & KPNO/CTIO/NOIRLab/NSF/AURA Image processing: M. Rodriguez (Gemini Observatory/NSF NOIRLab), J. Miller (Gemini Observatory/NSF NOIRLab), T.A. Rector (University of Alaska Anchorage/NSF NOIRLab) & M. Zamani (NSF NOIRLab)
+- noao0310a: Owl Nebula (M97) — credit: Karen Kwitter (Williams College), Ron Downes (STScI), You-Hua Chu (University of Illinois) and NOIRLab/NSF/AURA
+- noao-m98: M98 (NGC 4192) — credit: NOIRLab/NSF/AURA
+- noao-m99block: M99 (NGC 4254) — credit: KPNO/NOIRLab/NSF/AURA/Adam Block
+- noao-m100: M100 (NGC 4321) — credit: N.A.Sharp/NOIRLab/NSF/AURA/
+- noirlab2112b: M106 (NGC 4258) — credit: KPNO/NOIRLab/NSF/AURAAcknowledgment: PI: M.T. Patterson (New Mexico State University)Image processing: T.A. Rector (University of Alaska Anchorage), M. Zamani & D. de Martin
+- noao-m108: M108 (NGC 3556) — credit: NOIRLab/NSF/AURA
+- noao-m109hatfield: M109 (NGC 3992) — credit: KPNO/NOIRLab/NSF/AURA/George Hatfield and Flynn Haase
+- heic1205a: M9 (NGC 6333, core) — credit: NASA & ESA
+- potw1910a: M28 (NGC 6626, core) — credit: ESA/Hubble & NASA, J. E. Grindlay et al.
+- potw1234a: M56 (NGC 6779, core) — credit: NASA & ESA Acknowledgement: Gilles Chapdelaine
+- potw1240a: M69 (NGC 6637, core) — credit: ESA/Hubble & NASA
+- potw1018a: M71 (NGC 6838, core) — credit: ESA/Hubble and NASA
+- ls-m2: M2 (NGC 7089) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m59: M59 (NGC 4621) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m62: M62 (NGC 6266) — credit: DECaPS2 / Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m65: M65 (NGC 3623) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m68: M68 (NGC 4590) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m72: M72 (NGC 6981) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m79: M79 (NGC 1904) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m85: M85 (NGC 4382) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m89: M89 (NGC 4552) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m102: Spindle Galaxy (M102, NGC 5866) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m105: M105 (NGC 3379) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- ls-m107: M107 (NGC 6171) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
 
 Changes made for AstroSandbox (scripts/buildDsoAtlas.py):
-- reprojected with the embedded AVM coordinates to gnomonic tiles (north up, east left)
-- stars removed with StarNet2 (PixInsight)
-- converted to linear light, background subtracted, edges feathered, downscaled to 512 px and packed into an 8x4 atlas
+- reprojected with the embedded AVM coordinates (Legacy Surveys cutouts: the requested centre and pixel scale) to gnomonic tiles (north up, east left)
+- stars removed with StarNet2 (PixInsight), except for globular clusters, where only the stars of the HYG catalogue were painted over
+- ls-m107 and ls-m62 converted to greyscale (ls-m62 also blurred by 1.2 px) because of colour artefacts
+- converted to linear light, background subtracted, edges feathered, downscaled to 128-512 px and packed into one atlas

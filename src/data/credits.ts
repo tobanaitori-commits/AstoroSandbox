@@ -43,7 +43,7 @@ export const DATA_CREDITS: readonly DataCredit[] = [
   },
   {
     id: 'esoDso',
-    attribution: 'ESO, ESA/Hubble, NOIRLab/NSF/AURA — nebula and galaxy images',
+    attribution: 'ESO, ESA/Hubble, NOIRLab/NSF/AURA, Legacy Surveys / D. Lang (Perimeter Institute) — nebula, galaxy and star cluster images',
     license: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     url: 'https://www.eso.org/public/images/',

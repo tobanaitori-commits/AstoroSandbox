@@ -171,3 +171,35 @@ describe('dsoPatchGain（深宇宙天体の画像の明るさ）', () => {
     expect(dsoPatchGain({ object: { name: 'x', mag: 1, maj: 60, min: 60, meanInObject: 1e-4 } })).toBe(4);
   });
 });
+
+describe('dsoSkyIndex（空の向き → 深宇宙天体の画像の区画）', () => {
+  it('区画の中のどの向きも、その向きのマスに区画が載っている', async () => {
+    const { dsoSkyIndex, dsoSkyCell, DSO_INDEX_W, DSO_INDEX_K, dsoTileBasis: basis, dsoTileUv: tileUv } = await import('../src/physics/starCatalog');
+    const patches = [
+      { ra: 83.82, dec: -5.39, tanHalf: Math.tan((0.5 * Math.PI) / 180) },
+      { ra: 10.68, dec: 41.27, tanHalf: Math.tan((1.4 * Math.PI) / 180) },
+      { ra: 37.95, dec: 89.26, tanHalf: Math.tan((0.3 * Math.PI) / 180) }, // 天の北極のそば
+      { ra: 359.9, dec: 0.1, tanHalf: Math.tan((0.2 * Math.PI) / 180) }, // 赤経 0 h をまたぐ
+    ];
+    const { cells, overflow } = dsoSkyIndex(patches);
+    expect(overflow).toBe(0);
+    const d2r = Math.PI / 180;
+    patches.forEach((p, k) => {
+      const b = basis(p.ra, p.dec);
+      for (let a = -0.98; a <= 0.98; a += 0.14) {
+        for (let c = -0.98; c <= 0.98; c += 0.14) {
+          const v = [b.c[0] + p.tanHalf * (a * b.east[0] + c * b.north[0]), b.c[1] + p.tanHalf * (a * b.east[1] + c * b.north[1]), b.c[2] + p.tanHalf * (a * b.east[2] + c * b.north[2])];
+          const n = Math.hypot(...v);
+          const d = v.map((x) => x / n);
+          expect(tileUv(d, b, p.tanHalf)).not.toBeNull();
+          const [i, j] = dsoSkyCell(d);
+          const list = Array.from(cells.slice((j * DSO_INDEX_W + i) * DSO_INDEX_K, (j * DSO_INDEX_W + i + 1) * DSO_INDEX_K));
+          expect(list, `patch ${k}`).toContain(k);
+        }
+      }
+    });
+    // 区画から遠いマスは空
+    const far = dsoSkyCell(raDecToVec(200 * d2r, -60 * d2r));
+    expect(cells[(far[1] * DSO_INDEX_W + far[0]) * DSO_INDEX_K]).toBe(-1);
+  });
+});

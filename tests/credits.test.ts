@@ -32,11 +32,35 @@ describe('深宇宙天体の画像のアトラス（public/data/dso-atlas.json�
     const atlas = (await import('../public/data/dso-atlas.json')).default;
     const license = (await import('../public/data/LICENSE-SKY-IMAGES.txt?raw')).default as string;
     expect(atlas.patches.length).toBeLessThanOrEqual(MAX_DSO_PATCHES);
-    expect(atlas.patches.length).toBeLessThanOrEqual(atlas.gridX * atlas.gridY);
     expect(new Set(atlas.patches.map((p) => p.tile)).size).toBe(atlas.patches.length);
+    // 区画はアトラスの中にあり、互いに重ならない（画素の単位で）
+    const boxes = atlas.patches.map((p) => {
+      const [u0, v0, du, dv] = p.rect;
+      const x = Math.round(u0 * atlas.width);
+      const y = Math.round((1 - v0 - dv) * atlas.height);
+      expect(Math.round(du * atlas.width), p.eso).toBe(p.px);
+      expect(Math.round(dv * atlas.height), p.eso).toBe(p.px);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(x + p.px).toBeLessThanOrEqual(atlas.width);
+      expect(y + p.px).toBeLessThanOrEqual(atlas.height);
+      return { x, y, s: p.px };
+    });
+    for (let a = 0; a < boxes.length; a++) {
+      for (let b = a + 1; b < boxes.length; b++) {
+        const A = boxes[a];
+        const B = boxes[b];
+        const overlap = A.x < B.x + B.s && B.x < A.x + A.s && A.y < B.y + B.s && B.y < A.y + A.s;
+        expect(overlap, `${atlas.patches[a].eso} / ${atlas.patches[b].eso}`).toBe(false);
+      }
+    }
+    // 空のマスの索引からあふれない
+    const { dsoSkyIndex } = await import('../src/physics/starCatalog');
+    expect(dsoSkyIndex(atlas.patches).overflow).toBe(0);
     for (const p of atlas.patches) {
       expect(p.credit.length, p.eso).toBeGreaterThan(0);
       expect(license, p.eso).toContain(`${p.eso}: ${p.name} — credit: ${p.credit}`);
+      expect(p.credit, p.eso).not.toMatch(/&amp;|&#/);
     }
   });
 });

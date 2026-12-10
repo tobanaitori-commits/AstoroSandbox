@@ -307,7 +307,13 @@ export interface DsoAtlasPatch {
   ra: number;
   dec: number;
   tanHalf: number;
+  /** 区画の番号（scripts/buildDsoAtlas.py の SOURCES の順） */
   tile: number;
+  /** アトラスの中の区画の範囲（uv、v は上が 1）：[u0, v0, du, dv] と画素数 */
+  rect: [number, number, number, number];
+  px: number;
+  /** 'keep' は星を残した球状星団（星表の明るい星の所だけ埋めた） */
+  stars?: 'remove' | 'keep';
   hide: string[];
   /** 明るさを合わせる星表の天体と、その円の中の画像の平均（L / max） */
   object: { name: string; mag: number; maj: number; min: number; meanInObject: number } | null;
@@ -330,4 +336,61 @@ export function dsoPatchGain(p: Pick<DsoAtlasPatch, 'object'>): number {
   if (!o || o.mag >= PLACEHOLDER_MAG || !(o.meanInObject > 0)) return DSO_PATCH_GAIN_DEFAULT;
   const g = dsoMeanSurfaceDisplay(o.mag, o.maj, o.min) / o.meanInObject;
   return Math.min(DSO_PATCH_GAIN_RANGE[1], Math.max(DSO_PATCH_GAIN_RANGE[0], g));
+}
+
+/**
+ * 空の向き → 深宇宙天体の画像の区画の索引（ADR 0028 追記 4）。区画が 100 近くになり、画素ごとに全部を調べると重いので、
+ * 赤経・赤緯の DSO_INDEX_W × DSO_INDEX_H のマスごとに重なる区画（最大 DSO_INDEX_K 個）を前もって並べる。
+ * マスの中のどこかが区画（の外接円）に入りうるなら載せる（漏れがない側に倒す）。シェーダーの p1DsoPatches と同じマスの決め方。
+ */
+export const DSO_INDEX_W = 128;
+export const DSO_INDEX_H = 64;
+export const DSO_INDEX_K = 8;
+
+/** 赤道座標の向き d のマス (i, j) */
+export function dsoSkyCell(d: readonly number[]): [number, number] {
+  let ra = Math.atan2(d[1], d[0]);
+  if (ra < 0) ra += 2 * Math.PI;
+  const dec = Math.asin(Math.max(-1, Math.min(1, d[2])));
+  const i = Math.min(DSO_INDEX_W - 1, Math.floor((ra / (2 * Math.PI)) * DSO_INDEX_W));
+  const j = Math.min(DSO_INDEX_H - 1, Math.max(0, Math.floor((dec / Math.PI + 0.5) * DSO_INDEX_H)));
+  return [i, j];
+}
+
+/**
+ * マスごとの区画の番号（0 始まり、空きは −1）。cells の長さは W·H·K（マス (i, j) は (j·W + i)·K から）。
+ * overflow は K 個を超えて載せられなかった数（目録のテストで 0 を確かめる）。
+ */
+export function dsoSkyIndex(patches: readonly Pick<DsoAtlasPatch, 'ra' | 'dec' | 'tanHalf'>[]): { cells: Int16Array; overflow: number } {
+  const W = DSO_INDEX_W;
+  const H = DSO_INDEX_H;
+  const K = DSO_INDEX_K;
+  const cells = new Int16Array(W * H * K).fill(-1);
+  const toVec = (ra: number, dec: number) => raDecToVec(ra, dec);
+  const ang = (a: readonly number[], b: readonly number[]) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+  const pc = patches.map((p) => ({ c: toVec((p.ra * Math.PI) / 180, (p.dec * Math.PI) / 180), r: Math.atan(p.tanHalf * Math.SQRT2), t: p.tanHalf }));
+  let overflow = 0;
+  for (let j = 0; j < H; j++) {
+    const dec0 = (j / H - 0.5) * Math.PI;
+    const dec1 = ((j + 1) / H - 0.5) * Math.PI;
+    for (let i = 0; i < W; i++) {
+      const ra0 = (i / W) * 2 * Math.PI;
+      const ra1 = ((i + 1) / W) * 2 * Math.PI;
+      const cc = toVec((ra0 + ra1) / 2, (dec0 + dec1) / 2);
+      // マスの半径：中心から角・辺の中点までの最大の角距離
+      let rc = 0;
+      for (const [a, b] of [[ra0, dec0], [ra1, dec0], [ra0, dec1], [ra1, dec1], [(ra0 + ra1) / 2, dec0], [(ra0 + ra1) / 2, dec1], [ra0, (dec0 + dec1) / 2], [ra1, (dec0 + dec1) / 2]] as const) {
+        rc = Math.max(rc, ang(cc, toVec(a, b)));
+      }
+      const hits = pc.map((p, k) => ({ k, t: p.t, hit: ang(cc, p.c) <= p.r + rc })).filter((h) => h.hit);
+      // あふれたら小さい区画を優先（大きい区画は周りのマスにも載る）
+      hits.sort((a, b) => a.t - b.t);
+      overflow += Math.max(0, hits.length - K);
+      const base = (j * W + i) * K;
+      hits.slice(0, K).forEach((h, n) => {
+        cells[base + n] = h.k;
+      });
+    }
+  }
+  return { cells, overflow };
 }

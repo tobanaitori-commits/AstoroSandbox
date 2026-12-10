@@ -3,6 +3,10 @@ import {
   DSO_PATCH_VISIBILITY,
   dsoPatchGain,
   dsoTileBasis,
+  dsoSkyIndex,
+  DSO_INDEX_H,
+  DSO_INDEX_K,
+  DSO_INDEX_W,
   type DsoAtlasPatch,
   BRIGHT_STAR_MAG,
   STAR_CELL_GRID,
@@ -30,11 +34,8 @@ import {
  * uSkyEq は「実験の座標系 → 赤道座標 J2000」。SkyCubemap が自分の銀河の向きから設定する（いま動いている実験のもの）。
  */
 
-/** 深宇宙天体の画像の数の上限（アトラスは 512 px の区画 8×4） */
-export const MAX_DSO_PATCHES = 32;
-const DSO_ATLAS_GX = 8;
-const DSO_ATLAS_GY = 4;
-const DSO_TILE_PX = 512;
+/** 深宇宙天体の画像の数の上限（アトラスは天体の幅に合わせた 128〜512 px の区画の棚詰め、ADR 0028 追記 4） */
+export const MAX_DSO_PATCHES = 128;
 
 function emptyTexture(): THREE.DataTexture {
   const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
@@ -51,9 +52,11 @@ export const skyCatalogUniforms = {
   // 深宇宙天体の画像のアトラス（ESO・ESA/Hubble、星を除いたもの。public/data/dso-atlas.*）
   uDsoTex: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture },
   uDsoN: { value: 0 },
-  /** 区画ごとに 3 テクセル：(中心, tan 半分の幅)・(東, 明るさの係数)・(北, 区画の番号)。中心・東・北は赤道座標。
-   * uniform の配列にしないのは、BH のレイトレーサーなど uniform の多いシェーダーで上限を超えないように */
+  /** 区画ごとに 4 テクセル：(中心, tan 半分の幅)・(東, 明るさの係数)・(北, 画素数)・(アトラスの uv の範囲 u0, v0, du, dv)。
+   * 中心・東・北は赤道座標。uniform の配列にしないのは、BH のレイトレーサーなど uniform の多いシェーダーで上限を超えないように */
   uDsoParams: { value: emptyTexture() as THREE.DataTexture },
+  /** 空のマス（赤経・赤緯 DSO_INDEX_W × DSO_INDEX_H）ごとの区画の番号 + 1（0 は空き）。1 マス 2 テクセル（8 個） */
+  uDsoIndex: { value: emptyTexture() as THREE.DataTexture },
 };
 skyCatalogUniforms.uDsoTex.value.needsUpdate = true;
 
@@ -134,15 +137,25 @@ export function loadDsoAtlas(): Promise<DsoAtlasPatch[] | null> {
       tex.needsUpdate = true;
       const patches = doc.patches.slice(0, MAX_DSO_PATCHES);
       const u = skyCatalogUniforms;
-      const data = new Float32Array(MAX_DSO_PATCHES * 3 * 4);
+      const data = new Float32Array(MAX_DSO_PATCHES * 4 * 4);
       patches.forEach((p, i) => {
         const b = dsoTileBasis(p.ra, p.dec);
-        data.set([b.c[0], b.c[1], b.c[2], p.tanHalf, b.east[0], b.east[1], b.east[2], dsoPatchGain(p) * DSO_PATCH_VISIBILITY, b.north[0], b.north[1], b.north[2], p.tile], i * 12);
+        data.set(
+          [b.c[0], b.c[1], b.c[2], p.tanHalf, b.east[0], b.east[1], b.east[2], dsoPatchGain(p) * DSO_PATCH_VISIBILITY, b.north[0], b.north[1], b.north[2], p.px, ...p.rect],
+          i * 16,
+        );
       });
-      const params = new THREE.DataTexture(data, MAX_DSO_PATCHES * 3, 1, THREE.RGBAFormat, THREE.FloatType);
+      const params = new THREE.DataTexture(data, MAX_DSO_PATCHES * 4, 1, THREE.RGBAFormat, THREE.FloatType);
       params.needsUpdate = true;
+      const { cells } = dsoSkyIndex(patches);
+      const idx = new Float32Array(DSO_INDEX_W * DSO_INDEX_H * DSO_INDEX_K);
+      for (let n = 0; n < cells.length; n++) idx[n] = cells[n] + 1;
+      const index = new THREE.DataTexture(idx, DSO_INDEX_W * (DSO_INDEX_K / 4), DSO_INDEX_H, THREE.RGBAFormat, THREE.FloatType);
+      index.needsUpdate = true;
       u.uDsoParams.value.dispose();
       u.uDsoParams.value = params;
+      u.uDsoIndex.value.dispose();
+      u.uDsoIndex.value = index;
       u.uDsoTex.value = tex;
       u.uDsoN.value = patches.length;
       dsoLoaded = patches;
@@ -248,30 +261,47 @@ uniform mat3 uSkyEq;
 uniform highp sampler2D uDsoTex;
 uniform int uDsoN;
 uniform highp sampler2D uDsoParams;
+uniform highp sampler2D uDsoIndex;
 
 // 深宇宙天体の画像（starCatalog.ts の dsoTileUv と同じ式）。向き dir は実験の座標系、footprint は画素の角幅 [rad]。
+// 向きのマス（starCatalog.ts の dsoSkyCell）に載っている区画だけを調べる。重なる所は明るい方（同じ天体が 2 枚に写っていても 2 倍にしない）。
 // 詳細度は画素の角幅と区画の 1 テクセルの角幅から決める（自動の微分は区画の境目で飛んで、粗い段の平均が線になった）
+vec3 p1DsoPatch(vec3 d, int i, float footprint) {
+  vec4 C = texelFetch(uDsoParams, ivec2(4 * i, 0), 0);
+  float z = dot(d, C.xyz);
+  if (z <= 0.0) return vec3(0.0);
+  float t = C.w;
+  vec4 E = texelFetch(uDsoParams, ivec2(4 * i + 1, 0), 0);
+  vec4 N = texelFetch(uDsoParams, ivec2(4 * i + 2, 0), 0);
+  vec2 q = vec2(0.5 - dot(d, E.xyz) / z / (2.0 * t), 0.5 + dot(d, N.xyz) / z / (2.0 * t));
+  if (any(lessThan(q, vec2(0.001))) || any(greaterThan(q, vec2(0.999)))) return vec3(0.0);
+  vec4 R = texelFetch(uDsoParams, ivec2(4 * i + 3, 0), 0);
+  float px = N.w;
+  // 隣の区画をにじませない：半テクセル内側、詳細度は区画が 8 テクセルになるまで
+  q = clamp(q, vec2(0.5 / px), vec2(1.0 - 0.5 / px));
+  float lod = clamp(log2(max(footprint, 1e-9) * px / (2.0 * t)), 0.0, log2(px) - 3.0);
+  vec3 c = textureLod(uDsoTex, R.xy + q * R.zw, lod).rgb;
+  return pow(c, vec3(2.2)) * E.w;
+}
+
 vec3 p1DsoPatches(vec3 dir, float footprint) {
   if (uDsoN == 0) return vec3(0.0);
   vec3 d = uSkyEq * dir;
-  for (int i = 0; i < ${MAX_DSO_PATCHES}; i++) {
-    if (i >= uDsoN) break;
-    vec4 C = texelFetch(uDsoParams, ivec2(3 * i, 0), 0);
-    float z = dot(d, C.xyz);
-    if (z <= 0.0) continue;
-    float t = C.w;
-    vec4 E = texelFetch(uDsoParams, ivec2(3 * i + 1, 0), 0);
-    vec4 N = texelFetch(uDsoParams, ivec2(3 * i + 2, 0), 0);
-    vec2 q = vec2(0.5 - dot(d, E.xyz) / z / (2.0 * t), 0.5 + dot(d, N.xyz) / z / (2.0 * t));
-    if (any(lessThan(q, vec2(0.001))) || any(greaterThan(q, vec2(0.999)))) continue;
-    float gx = mod(N.w, ${f(DSO_ATLAS_GX)});
-    float gy = floor(N.w / ${f(DSO_ATLAS_GX)} + 0.001);
-    vec2 uv = (vec2(gx, ${f(DSO_ATLAS_GY - 1)} - gy) + q) / vec2(${f(DSO_ATLAS_GX)}, ${f(DSO_ATLAS_GY)});
-    float lod = clamp(log2(max(footprint, 1e-9) * ${f(DSO_TILE_PX)} / (2.0 * t)), 0.0, 8.0);
-    vec3 c = textureLod(uDsoTex, uv, lod).rgb;
-    return pow(c, vec3(2.2)) * E.w;
+  float ra = atan(d.y, d.x);
+  if (ra < 0.0) ra += 6.283185307179586;
+  float dec = asin(clamp(d.z, -1.0, 1.0));
+  int ci = min(int(floor(ra / 6.283185307179586 * ${f(DSO_INDEX_W)})), ${DSO_INDEX_W - 1});
+  int cj = clamp(int(floor((dec / 3.141592653589793 + 0.5) * ${f(DSO_INDEX_H)})), 0, ${DSO_INDEX_H - 1});
+  vec3 acc = vec3(0.0);
+  for (int s = 0; s < ${DSO_INDEX_K / 4}; s++) {
+    vec4 ids = texelFetch(uDsoIndex, ivec2(ci * ${DSO_INDEX_K / 4} + s, cj), 0);
+    for (int k = 0; k < 4; k++) {
+      float id = ids[k];
+      if (id < 0.5) return acc;
+      acc = max(acc, p1DsoPatch(d, int(id - 0.5), footprint));
+    }
   }
-  return vec3(0.0);
+  return acc;
 }
 
 // src/physics/starCatalog.ts の cubeFaceCell と同じ割り当て。戻り値はセルのテクセル
