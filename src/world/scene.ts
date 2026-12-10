@@ -7,6 +7,7 @@ import { OBSERVATION_BANDS, TONE_MAPPING_MODES, type ObservationBand, type ToneM
 import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
 import { parseObserver, type SceneObserver } from './observer';
 import { parseClocks, type SceneClock } from './sceneClocks';
+import { RAIL_KEY_RE } from './rails';
 import { parseStandSite, type StandSite } from './standSite';
 
 export type Vec3 = [number, number, number];
@@ -15,6 +16,13 @@ export interface SceneBody {
   spec: BodySpec;
   position: Vec3;
   velocity: Vec3;
+}
+
+/** 軌道のデータで動く天体（ADR 0042）：id の天体は積分せず、親 parent に対して key のデータの位置・速度にいる */
+export interface SceneRail {
+  id: number;
+  key: string;
+  parent: number;
 }
 
 export interface SceneDoc {
@@ -40,6 +48,8 @@ export interface SceneDoc {
   impact?: SceneImpact;
   /** 時刻 0 の日時（任意、UTC の ISO 8601。日時を指定した太陽系、ADR 0040）。表示の日時 = epoch + 世界の時刻 */
   epoch?: string;
+  /** 軌道のデータで動く天体（任意、ADR 0042） */
+  rails?: SceneRail[];
 }
 
 /** シーンの日時として受け付ける範囲（年）。Astronomy Engine（VSOP87）の精度が保てるおよそ ±数千年のうち、使う範囲に絞った */
@@ -208,6 +218,25 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
   return clampSpec(s);
 }
 
+/**
+ * rails の読み込み：天体があり、キーの形が正しく、親が別の天体で rails でないものだけ（同じ天体は最初の 1 つ）。
+ * 親が rails になった項目は捨てる（親は積分する天体）
+ */
+export function parseRails(raw: unknown, bodies: readonly SceneBody[]): SceneRail[] {
+  if (!Array.isArray(raw)) return [];
+  const ids = new Set(bodies.map((b) => b.spec.id));
+  const out: SceneRail[] = [];
+  for (const r of raw) {
+    if (!isRecord(r)) continue;
+    const { id, key, parent } = r;
+    if (!finite(id) || !finite(parent) || typeof key !== 'string' || !RAIL_KEY_RE.test(key)) continue;
+    if (id === parent || !ids.has(id) || !ids.has(parent) || out.some((o) => o.id === id)) continue;
+    out.push({ id, key, parent });
+  }
+  const railIds = new Set(out.map((o) => o.id));
+  return out.filter((o) => !railIds.has(o.parent));
+}
+
 export function parseScene(raw: unknown): SceneDoc {
   const doc = emptyScene();
   if (!isRecord(raw) || raw.format !== 'astrosandbox-scene' || raw.version !== 1) return doc;
@@ -266,6 +295,8 @@ export function parseScene(raw: unknown): SceneDoc {
   if (impact) doc.impact = impact;
   const epoch = parseEpoch(raw.epoch);
   if (epoch) doc.epoch = epoch;
+  const rails = parseRails(raw.rails, doc.bodies);
+  if (rails.length > 0) doc.rails = rails;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
     doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
@@ -288,5 +319,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.site ? { site: { ...doc.site } } : {}),
     ...(doc.impact ? { impact: { ...doc.impact } } : {}),
     ...(doc.epoch ? { epoch: doc.epoch } : {}),
+    ...(doc.rails ? { rails: doc.rails.map((r) => ({ ...r })) } : {}),
   };
 }

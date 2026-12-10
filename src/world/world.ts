@@ -7,6 +7,8 @@
  * - 時計の固有時間：dτ/dt = 1 − U/c² − v²/(2c²)、U = Σ_j G m_j / r_j（弱い重力の 1PN、Will §4）[ESTABLISHED（弱場）]。台形則で積分。
  *   どの天体にも同じ式で固有時間を持たせる（質量のある天体は自分自身の場を除く）。
  * - 接触は未計算（6D まで）：2 天体の距離が半径の和より小さくなったら、その時刻（二分法で詰める）で止めて contact を報告する。
+ * - 軌道のデータで動く天体（rails、ADR 0042）：積分せず、刻みごとに親の位置 + データの位置（日時 = epoch + 時刻）を書く。
+ *   重力を及ぼさない・最短の力学的な時間に数えない [APPROXIMATION]。運動を置き直すと rails を外して積分する天体になる。
  * - 元に戻す（EditHistory）は配置とパラメータ。外した天体を戻すと、外した時点の位置・速度に戻る。時刻は戻らない。
  *   巻き戻し（snapshot / restore）は時刻と運動の状態だけで、配置は変えない（ADR 0014 §2.3）。
  */
@@ -14,8 +16,9 @@ import { EditHistory } from '../core/editHistory';
 import { DormandPrince45Integrator, createState, type NBodyState } from '../physics/nbodyIntegrators';
 import { PostNewtonianGravity } from '../physics/postNewtonian';
 import { MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
-import { emptyScene, type SceneDoc, type Vec3 } from './scene';
-import { C } from './units';
+import { J2000_MS, railInRange, railSource, railStateClamped, type RailSource } from './rails';
+import { emptyScene, parseEpoch, type SceneDoc, type Vec3 } from './scene';
+import { C, T0_SECONDS } from './units';
 
 export type PlaceMotion = 'rest' | 'circular';
 export type PlaceIssue = 'insideBody' | 'tooMany' | 'invalid';
@@ -49,11 +52,25 @@ export interface WorldSnapshot {
   bodies: { id: number; pos: Vec3; vel: Vec3; tau: number }[];
 }
 
+/** 軌道のデータの参照（キー・親の id） */
+export interface RailRef {
+  key: string;
+  parent: number;
+}
+
 interface EditBody {
   spec: BodySpec;
   pos: Vec3;
   vel: Vec3;
   tau: number;
+  rail?: RailRef;
+}
+
+/** 動いている rails（状態の添字・親の添字・データ） */
+interface ActiveRail {
+  i: number;
+  parent: number;
+  src: RailSource;
 }
 
 interface EditState {
@@ -82,6 +99,13 @@ export class World {
   private derived: DerivedBody[] = [];
   private s: NBodyState = createState([]);
   private tau = new Float64Array(0);
+  private railRefs: (RailRef | undefined)[] = [];
+  private active: ActiveRail[] = [];
+  /** 時刻 0 の日時 [ms UTC]（rails の日時 = epochMs + 時刻） */
+  epochMs = J2000_MS;
+  /** 時間を戻しているときの rails の時計：日時の時刻 = railT0 + railSign (s.time − railT0)、速度は railSign 倍 */
+  private railSign = 1;
+  private railT0 = 0;
   private onePN: boolean;
   private integrator!: DormandPrince45Integrator;
   private nextId = 1;
@@ -121,6 +145,29 @@ export class World {
 
   get canRedo(): boolean {
     return this.history.canRedo;
+  }
+
+  /** 軌道のデータで動いている天体か（データが読み込まれていないときは積分する天体として扱い false） */
+  isRail(id: number): boolean {
+    const i = this.indexOf(id);
+    return i >= 0 && this.active.some((a) => a.i === i);
+  }
+
+  railRef(id: number): RailRef | undefined {
+    const i = this.indexOf(id);
+    return i < 0 ? undefined : this.railRefs[i];
+  }
+
+  /** 世界の時刻 t の日時 [ms UTC] */
+  dateMsAt(t: number): number {
+    return this.epochMs + t * T0_SECONDS * 1000;
+  }
+
+  /** 今の日時が軌道のデータの範囲の中か（rails でない天体は true。探査機の打ち上げ前・データの後は false で、描画で隠す） */
+  inRailRange(id: number): boolean {
+    const i = this.indexOf(id);
+    const a = this.active.find((x) => x.i === i);
+    return !a || railInRange(a.src, this.dateMsAt(this.s.time));
   }
 
   indexOf(id: number): number {
@@ -207,8 +254,12 @@ export class World {
   shortestDynamicalTime(): number {
     const s = this.s;
     let best = Infinity;
+    const rail = new Uint8Array(s.count);
+    for (const a of this.active) rail[a.i] = 1;
     for (let i = 0; i < s.count; i++) {
+      if (rail[i]) continue;
       for (let j = i + 1; j < s.count; j++) {
+        if (rail[j]) continue;
         const m = s.mass[i] + s.mass[j];
         if (!(m > 0)) continue;
         const r = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
@@ -241,6 +292,7 @@ export class World {
         pos: [this.s.x[i], this.s.y[i], this.s.z[i]],
         vel: [this.s.vx[i], this.s.vy[i], this.s.vz[i]],
         tau: this.tau[i],
+        ...(this.railRefs[i] ? { rail: { ...this.railRefs[i]! } } : {}),
       })),
     };
   }
@@ -252,6 +304,15 @@ export class World {
     this.s = createState(list.map((b, i) => ({ mass: this.derived[i].mass, position: b.pos, velocity: b.vel })));
     this.s.time = time;
     this.tau = Float64Array.from(list, (b) => b.tau);
+    this.railRefs = list.map((b) => b.rail);
+    this.active = [];
+    const railIds = new Set(list.filter((b) => b.rail).map((b) => b.spec.id));
+    list.forEach((b, i) => {
+      const src = b.rail ? railSource(b.rail.key) : undefined;
+      const parent = b.rail ? this.specs.findIndex((sp) => sp.id === b.rail!.parent) : -1;
+      if (src && parent >= 0 && parent !== i && !railIds.has(b.rail!.parent)) this.active.push({ i, parent, src });
+    });
+    this.writeRails();
     this.integrator.reset();
     this.contact = null;
     this.version++;
@@ -338,7 +399,7 @@ export class World {
     const list = this.capture().bodies;
     const p = pos ?? list[i].pos;
     const v = vel === 'circular' ? this.circularVelocity(p, normal, this.derived[i].mass, id) : (vel ?? list[i].vel);
-    list[i] = { ...list[i], pos: [...p], vel: [...v] };
+    list[i] = { ...list[i], pos: [...p], vel: [...v], rail: undefined };
     this.commit(list, key, timeMs, [id]);
     return true;
   }
@@ -428,15 +489,47 @@ export class World {
     const tau0 = this.tau.slice();
     this.flipVelocities();
     this.integrator.reset();
-    const r = this.advanceForward(d);
+    this.railSign = -1;
+    this.railT0 = t0;
+    let r: WorldAdvance;
+    try {
+      r = this.advanceForward(d);
+    } finally {
+      this.railSign = 1;
+    }
     this.flipVelocities();
     this.integrator.reset();
     const elapsed = this.s.time - t0;
     this.s.time = t0 - elapsed;
     for (let i = 0; i < this.tau.length; i++) this.tau[i] = tau0[i] - (this.tau[i] - tau0[i]);
+    this.writeRails();
     const hit = r.contact;
     if (hit) this.contact = { ...hit, time: this.s.time };
     return { contact: this.contact, maxCompactness: r.maxCompactness };
+  }
+
+  /** rails の天体の位置・速度を、親の今の状態とデータ（今の日時）から書く */
+  private writeRails(): void {
+    if (this.active.length === 0) return;
+    const s = this.s;
+    const t = this.railT0 + this.railSign * (s.time - this.railT0);
+    const date = this.dateMsAt(this.railSign > 0 ? s.time : t);
+    for (const a of this.active) {
+      const st = railStateClamped(a.src, date);
+      s.x[a.i] = s.x[a.parent] + st.pos[0];
+      s.y[a.i] = s.y[a.parent] + st.pos[1];
+      s.z[a.i] = s.z[a.parent] + st.pos[2];
+      s.vx[a.i] = s.vx[a.parent] + this.railSign * st.vel[0];
+      s.vy[a.i] = s.vy[a.parent] + this.railSign * st.vel[1];
+      s.vz[a.i] = s.vz[a.parent] + this.railSign * st.vel[2];
+    }
+  }
+
+  private blankState(n: number, mass: Float64Array): NBodyState {
+    const st = createState([]);
+    Object.assign(st, { count: n, mass, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) });
+    Object.assign(st, { vx: new Float64Array(n), vy: new Float64Array(n), vz: new Float64Array(n) });
+    return st;
   }
 
   private advanceForward(dt: number): WorldAdvance {
@@ -445,54 +538,90 @@ export class World {
       return { contact: this.contact, maxCompactness: this.maxCompactness() };
     }
     const n = this.s.count;
-    const prev = createState([]);
-    Object.assign(prev, { count: n, mass: this.s.mass, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) });
-    Object.assign(prev, { vx: new Float64Array(n), vy: new Float64Array(n), vz: new Float64Array(n) });
-    this.copyState(this.s, prev);
+    // 積分する天体（rails を除く）。rails がなければ状態そのもの
+    const railMask = new Uint8Array(n);
+    for (const a of this.active) railMask[a.i] = 1;
+    const dyn = Array.from({ length: n }, (_, i) => i).filter((i) => !railMask[i]);
+    const subset = dyn.length < n;
+    let work = this.s;
+    if (subset) {
+      work = this.blankState(dyn.length, Float64Array.from(dyn, (i) => this.s.mass[i]));
+      work.time = this.s.time;
+      dyn.forEach((i, k) => {
+        work.x[k] = this.s.x[i];
+        work.y[k] = this.s.y[i];
+        work.z[k] = this.s.z[i];
+        work.vx[k] = this.s.vx[i];
+        work.vy[k] = this.s.vy[i];
+        work.vz[k] = this.s.vz[i];
+      });
+      this.integrator.reset();
+    }
+    /** 積分の状態を全体の状態へ写し、rails を書く */
+    const sync = (w: NBodyState) => {
+      if (!subset) return;
+      const s = this.s;
+      s.time = w.time;
+      dyn.forEach((i, k) => {
+        s.x[i] = w.x[k];
+        s.y[i] = w.y[k];
+        s.z[i] = w.z[k];
+        s.vx[i] = w.vx[k];
+        s.vy[i] = w.vy[k];
+        s.vz[i] = w.vz[k];
+      });
+      this.writeRails();
+    };
+    const m = work.count;
+    const prev = this.blankState(m, work.mass);
+    this.copyState(work, prev);
     let rates = Float64Array.from({ length: n }, (_, i) => this.rateAt(i));
     const prevTau = this.tau.slice();
     let lastT = this.s.time;
     let hit: [number, number] | null = null;
-    this.integrator.advance(this.s, dt, (s) => {
-      hit = this.contactPair();
-      if (hit) return true;
-      const h = s.time - lastT;
-      const next = Float64Array.from({ length: n }, (_, i) => this.rateAt(i));
-      for (let i = 0; i < n; i++) this.tau[i] += 0.5 * (rates[i] + next[i]) * h;
-      rates = next;
-      lastT = s.time;
-      this.copyState(s, prev);
-      prevTau.set(this.tau);
-      return false;
-    });
+    if (m > 0) {
+      this.integrator.advance(work, dt, (w) => {
+        sync(w);
+        hit = this.contactPair();
+        if (hit) return true;
+        const h = w.time - lastT;
+        const next = Float64Array.from({ length: n }, (_, i) => this.rateAt(i));
+        for (let i = 0; i < n; i++) this.tau[i] += 0.5 * (rates[i] + next[i]) * h;
+        rates = next;
+        lastT = w.time;
+        this.copyState(w, prev);
+        prevTau.set(this.tau);
+        return false;
+      });
+      sync(work);
+    }
     if (hit) {
       // 二分法で接触の時刻へ詰める：prev（直前に受理した状態）から、接触しない最長の時間だけ進めた状態にする
-      const span = this.s.time - prev.time;
+      const span = work.time - prev.time;
       let lo = 0;
       let hi = span;
-      const trial = createState([]);
-      Object.assign(trial, { count: n, mass: this.s.mass, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) });
-      Object.assign(trial, { vx: new Float64Array(n), vy: new Float64Array(n), vz: new Float64Array(n) });
+      const trial = this.blankState(m, work.mass);
       const at = (d: number) => {
         this.copyState(prev, trial);
         this.integrator.reset();
         if (d > 0) this.integrator.advance(trial, d);
+        if (subset) sync(trial);
+        else this.copyState(trial, this.s);
       };
       for (let k = 0; k < 40 && hi - lo > 1e-12 * Math.max(1, span); k++) {
         const mid = 0.5 * (lo + hi);
         at(mid);
-        this.copyState(trial, this.s);
         if (this.contactPair()) hi = mid;
         else lo = mid;
       }
       at(hi);
-      this.copyState(trial, this.s);
       this.integrator.reset();
       const h = this.s.time - prev.time;
       for (let i = 0; i < n; i++) this.tau[i] = prevTau[i] + rates[i] * h;
       const [a, b] = this.contactPair() ?? (hit as [number, number]);
       this.contact = { a: this.specs[a].id, b: this.specs[b].id, time: this.s.time };
     }
+    if (subset) this.integrator.reset();
     return { contact: this.contact, maxCompactness: this.maxCompactness() };
   }
 
@@ -525,7 +654,10 @@ export class World {
   toScene(): SceneDoc {
     const doc = emptyScene();
     doc.gravity.onePN = this.onePN;
-    doc.bodies = this.capture().bodies.map((b) => ({ spec: { ...b.spec }, position: b.pos, velocity: b.vel }));
+    const list = this.capture().bodies;
+    doc.bodies = list.map((b) => ({ spec: { ...b.spec }, position: b.pos, velocity: b.vel }));
+    const rails = list.filter((b) => b.rail).map((b) => ({ id: b.spec.id, key: b.rail!.key, parent: b.rail!.parent }));
+    if (rails.length > 0) doc.rails = rails;
     return doc;
   }
 
@@ -534,7 +666,10 @@ export class World {
     this.onePN = doc.gravity.onePN;
     this.makeIntegrator();
     this.s = createState([]);
-    this.rebuild(doc.bodies.map((b) => ({ spec: clampSpec(b.spec), pos: [...b.position], vel: [...b.velocity], tau: 0 })));
+    const ep = doc.epoch ? parseEpoch(doc.epoch) : null;
+    this.epochMs = ep ? Date.parse(ep) : J2000_MS;
+    const rails = new Map((doc.rails ?? []).map((r) => [r.id, { key: r.key, parent: r.parent }]));
+    this.rebuild(doc.bodies.map((b) => ({ spec: clampSpec(b.spec), pos: [...b.position], vel: [...b.velocity], tau: 0, rail: rails.get(b.spec.id) })));
     this.s.time = 0;
     this.nextId = Math.max(0, ...doc.bodies.map((b) => b.spec.id)) + 1;
     this.history.clear();

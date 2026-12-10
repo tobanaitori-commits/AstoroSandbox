@@ -15,7 +15,7 @@ import type { BodyClass } from './bodies';
 import { parseScene, serializeScene, type SceneDoc } from './scene';
 
 /** これより長い符号は読まない（URL の長さの目安。天体 32 個でも約 6,000 文字） */
-export const SCENE_CODE_MAX_LENGTH = 12000;
+export const SCENE_CODE_MAX_LENGTH = 64000;
 
 const ABBR: Record<BodyClass, string> = {
   black_hole: 'bh',
@@ -130,6 +130,8 @@ export function encodeSceneCode(doc: SceneDoc): string {
   // 小惑星の大気突入（ADR 0039）：オブジェクトのまま
   if (doc.impact) short.im = { ...doc.impact };
   if (doc.epoch) short.ep = doc.epoch;
+  // 軌道のデータで動く天体（ADR 0042）：[id, キー, 親]
+  if (doc.rails) short.rl = doc.rails.map((r) => [r.id, r.key, r.parent]);
   if (doc.observer) {
     const o = doc.observer;
     short.ob = [o.mode, o.body, r10(o.radiusRs), r10(o.yawDeg), r10(o.elevationDeg), o.split ? 1 : 0, r10(o.phaseDeg ?? 0), o.surface ? 1 : 0];
@@ -172,6 +174,7 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   if (typeof r.so === 'number') full.standOn = r.so;
   if (typeof r.im === 'object' && r.im !== null) full.impact = r.im;
   if (typeof r.ep === 'string') full.epoch = r.ep;
+  if (Array.isArray(r.rl)) full.rails = r.rl.map((x: unknown) => (Array.isArray(x) ? { id: x[0], key: x[1], parent: x[2] } : null));
   if (Array.isArray(r.si)) {
     const [latDeg, lonDeg, altitudeM, landscape] = r.si as unknown[];
     full.site = { latDeg, lonDeg, altitudeM, landscape };
