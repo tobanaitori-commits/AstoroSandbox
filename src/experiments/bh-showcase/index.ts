@@ -45,7 +45,6 @@ import {
   betaReferenceFrame,
   boostedTetrad,
   circularOrbitAngularVelocity,
-  circularOrbitTetrad,
   circularOrbitLocalSpeed,
   clampedHoverBlueshift,
   createFreeFallFromRest,
@@ -61,7 +60,6 @@ import {
   photonTemperatureFromKeV,
   photonTemperatureK,
   radialTidalAccelerationPerLength,
-  raindropTetrad,
   relativeSpeedToRaindrop,
   relativeSpeedToStatic,
   schwarzschildRadiusKm,
@@ -95,8 +93,9 @@ import {
 } from '../../physics/schwarzschildClocks';
 import { pickAlongPgRay, type PickTarget } from '../../physics/pgRayPick';
 import { BhPhase1Raytracer } from '../../render/raytracer/bhPhase1Raytracer';
-import { ClockBoard, circularPlaneE2, clockLocalTime, splitViewportNdc, type PlacedClock } from './clockBoard';
-import { ClockProbeLut, MAX_PROBES } from '../../render/raytracer/clockProbeLut';
+import { ClockBoard, placedClockPosition, placedClockTetrad, circularPlaneE2, clockLocalTime, splitViewportNdc, type PlacedClock } from './clockBoard';
+import { ClockProbeLut } from '../../render/raytracer/clockProbeLut';
+import { PROBE_DISPLAY_RADIUS, nextProbeTick, writeClockBeacons } from '../../render/raytracer/clockBeacons';
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
@@ -123,6 +122,9 @@ import {
   type ViewMode,
   DISK_DISPLAY_TEMP,
   DISK_OUTER,
+  CLOCK_SPACING,
+  CLOCKS_DISTANT_FOV,
+  FALL_DIR,
   PLANET_INCLINATION,
   PLANET_PHASE0,
   PLANET_RADIUS,
@@ -181,16 +183,6 @@ const FALL_PLAYBACK = 0.55;
 const OVERVIEW_FOV_DEG = 50;
 const GRAVITY_SI = 9.80665;
 /**
- * 落下の動径方向（単位ベクトル）。円盤面から 25° 上：円盤（r = 3〜8.5、半厚 ≤ 0.43）の上空 y = 0.42r を通るので円盤に突入しない。
- */
-const FALL_ELEVATION = (25 * Math.PI) / 180;
-const FALL_AZIMUTH = 0.6;
-const FALL_DIR: Float64Vec3 = [
-  Math.sin(FALL_AZIMUTH) * Math.cos(FALL_ELEVATION),
-  Math.sin(FALL_ELEVATION),
-  Math.cos(FALL_AZIMUTH) * Math.cos(FALL_ELEVATION),
-];
-/**
  * GPU レイトレーサーの「内部モード」へ切り替える観測者半径。外部モードの捕獲半径 1.03 より十分外側で切り替え、
  * 観測者自身が捕獲半径の内側に入って画面が暗転する区間（1.02 < r < 1.03）を作らない。
  * （CPU 参照実装の切替は pgGeodesic.ts の INSIDE_MODE_OBSERVER_RADIUS = 1.02。外部の捕獲半径 1.001 より外側なので同じ理由で安全。）
@@ -198,25 +190,11 @@ const FALL_DIR: Float64Vec3 = [
  */
 const GPU_INSIDE_MODE_RADIUS = 1.1;
 
-/** 時計どうしの方位の間隔（y 軸まわり、FALL_DIR を中心に並べる。仰角 25° を保つので円盤に突入しない） */
-const CLOCK_SPACING = (11 * Math.PI) / 180;
-/** ビーコンの表示半径 [R_s]（誇張 [ILLUSTRATIVE]） */
-const PROBE_DISPLAY_RADIUS = 0.12;
-/** ビーコンの放射体の黒体温度 [K] */
-const PROBE_TEMP_K = 8000;
 /** 遠方の観測者・時計に乗った観測者の既定の視野角 [deg] */
-const CLOCKS_DISTANT_FOV = 22;
 const CLOCKS_RIDE_FOV = 75;
 /** 巻き戻し直後に「ツール操作」表示を出す実時間 [s] */
 const REWIND_NOTICE_SECONDS = 6;
 
-/** 1, 2, 5 × 10^k のうち x 以上で最小の値 */
-function niceCeil(x: number): number {
-  if (!(x > 0)) return 1;
-  const p = 10 ** Math.floor(Math.log10(x));
-  for (const m of [1, 2, 5, 10]) if (m * p >= x * (1 - 1e-12)) return m * p;
-  return 10 * p;
-}
 
 function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
   return typeof v === 'object' && v !== null;
@@ -237,9 +215,6 @@ const PLACE_PLANE_NORMAL: Float64Vec3 = [0, 1, 0];
 /** 当たり判定の画面上の許容 [px]（描画バッファの画素） */
 const PICK_TOLERANCE_PX = 6;
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 /**
  * 巻き戻し用のスナップショット（ADR 0012 (a)）。状態は PG 座標時と少数の設定で決まる。
@@ -541,32 +516,12 @@ class BhShowcaseExperiment implements ExperimentModule {
   }
 
   private clockPosition(i: number, ev: ClockEvent): Float64Vec3 {
-    const spec = this.clockSpecs[i];
-    const e1 = this.clockDirs[i];
-    if (spec.kind === 'circular') {
-      const e2 = this.clockE2[i];
-      return [
-        spec.radius * (Math.cos(ev.phi) * e1[0] + Math.sin(ev.phi) * e2[0]),
-        spec.radius * (Math.cos(ev.phi) * e1[1] + Math.sin(ev.phi) * e2[1]),
-        spec.radius * (Math.cos(ev.phi) * e1[2] + Math.sin(ev.phi) * e2[2]),
-      ];
-    }
-    return vec3Scale(e1, ev.r);
+    return placedClockPosition(this.clockSpecs[i], this.clockE2[i], ev);
   }
 
   /** 時計 i に乗った観測者のテトラッド */
   private clockTetrad(i: number, ev: ClockEvent, pos: Float64Vec3): Tetrad {
-    const spec = this.clockSpecs[i];
-    switch (spec.kind) {
-      case 'static':
-        return staticTetrad(pos);
-      case 'circular':
-        return circularOrbitTetrad(pos, vec3Cross(this.clockDirs[i], this.clockE2[i]));
-      case 'raindrop':
-        return raindropTetrad(pos);
-      case 'dropFromRest':
-        return ev.uR === 0 ? staticTetrad(pos) : freeFallFromRestTetrad(pos, spec.radius);
-    }
+    return placedClockTetrad(this.clockSpecs[i], this.clockE2[i], ev, pos);
   }
 
   private isFalling(kind: ClockKind): boolean {
@@ -1035,44 +990,16 @@ class BhShowcaseExperiment implements ExperimentModule {
       return { event, pos: this.clockPosition(i, event), seen: seenByDistantObserver(wl, rd, local) };
     });
     const ridden = this.view === 'clocks' ? this.cameraOn : -1;
-    const u = this.raytracer!.uniforms;
-    const n = Math.min(this.clockSpecs.length, MAX_PROBES);
-    const KIND_CODE: Record<ClockKind, number> = { static: 0, dropFromRest: 1, raindrop: 2, circular: 3 };
-    const kinds = u.uProbeKind.value as number[];
-    const e1s = u.uProbeE1.value as THREE.Vector3[];
-    const e2s = u.uProbeE2.value as THREE.Vector3[];
-    const r0s = u.uProbeR0.value as number[];
-    const ages = u.uProbeAge.value as number[];
-    const ends = u.uProbeEndAge.value as number[];
-    const spans = u.uProbeLutSpan.value as number[];
-    for (let i = 0; i < MAX_PROBES; i++) {
-      const spec = this.clockSpecs[i];
-      if (i >= n || !spec) {
-        kinds[i] = -1;
-        continue;
-      }
-      kinds[i] = i === ridden ? -1 : KIND_CODE[spec.kind];
-      const d = this.clockDirs[i];
-      const e2 = this.clockE2[i];
-      e1s[i].set(d[0], d[1], d[2]);
-      e2s[i].set(e2[0], e2[1], e2[2]);
-      r0s[i] = spec.radius;
-      ages[i] = clockLocalTime(spec, T);
-      const end = this.clockLines[i].endT;
-      ends[i] = Number.isFinite(end) ? end : 1e30;
-      spans[i] = this.clockLutSpan[i];
-    }
-    u.uProbeCount.value = n;
-    u.uProbeRadius.value = PROBE_DISPLAY_RADIUS;
-    u.uProbeTemp.value = PROBE_TEMP_K;
-    u.uProbeEmission.value = 3;
-    // 明るさの山の間隔 P（固有時間）：届く山の頻度 ≤ (dT/実秒)/P ≤ 1.5 Hz になるよう 1, 2, 5 × 10^k で選ぶ（WCAG 2.3.1）
-    if (simDt > 0 && this.lastDtReal > 0) {
-      const need = niceCeil(Math.max(1, simDt / this.lastDtReal / 1.5));
-      if (need > this.probeTick || need < this.probeTick / 10) this.probeTick = need;
-    }
-    u.uProbeTick.value = this.probeTick;
-    u.uProbeTickDepth.value = prefersReducedMotion() ? 0 : 0.5;
+    this.probeTick = nextProbeTick(this.probeTick, simDt, this.lastDtReal);
+    writeClockBeacons(this.raytracer!.uniforms, {
+      clocks: this.clockSpecs,
+      e2: this.clockE2,
+      lines: this.clockLines,
+      lutSpans: this.clockLutSpan,
+      T,
+      ridden,
+      tick: this.probeTick,
+    });
   }
 
   /** 時計視点のカメラ：乗っている時計、なければ遠方の静止観測者 */

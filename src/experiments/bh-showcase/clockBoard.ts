@@ -12,6 +12,8 @@
  */
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { EditHistory } from '../../core/editHistory';
+import { circularOrbitTetrad, freeFallFromRestTetrad, raindropTetrad, staticTetrad, type Tetrad } from '../../physics/schwarzschild';
+import type { ClockEvent } from '../../physics/schwarzschildClocks';
 import { CLOCK_RADIUS_RANGE, DEFAULT_CLOCKS, MAX_CLOCKS, clampClockRadius, type ClockKind, type ClockSpec } from './params';
 
 export interface PlacedClock extends ClockSpec {
@@ -64,8 +66,33 @@ export function circularPlaneE2(dir: Float64Vec3, normal: Float64Vec3): Float64V
   return normalize(cross(normal, dir));
 }
 
+/** 時計の位置（円軌道は r (cos φ dir + sin φ e2)、他は dir 上の r）。e2 = circularPlaneE2(dir, normal) */
+export function placedClockPosition(spec: { kind: ClockKind; radius: number; dir: Float64Vec3 }, e2: Float64Vec3, ev: ClockEvent): Float64Vec3 {
+  const e1 = spec.dir;
+  if (spec.kind === 'circular') {
+    const c = Math.cos(ev.phi);
+    const s = Math.sin(ev.phi);
+    return [spec.radius * (c * e1[0] + s * e2[0]), spec.radius * (c * e1[1] + s * e2[1]), spec.radius * (c * e1[2] + s * e2[2])];
+  }
+  return [e1[0] * ev.r, e1[1] * ev.r, e1[2] * ev.r];
+}
+
+/** 時計に乗った観測者のテトラッド（PG） */
+export function placedClockTetrad(spec: { kind: ClockKind; radius: number; dir: Float64Vec3 }, e2: Float64Vec3, ev: ClockEvent, pos: Float64Vec3): Tetrad {
+  switch (spec.kind) {
+    case 'static':
+      return staticTetrad(pos);
+    case 'circular':
+      return circularOrbitTetrad(pos, cross(spec.dir, e2));
+    case 'raindrop':
+      return raindropTetrad(pos);
+    case 'dropFromRest':
+      return ev.uR === 0 ? staticTetrad(pos) : freeFallFromRestTetrad(pos, spec.radius);
+  }
+}
+
 /** dir に垂直な法線（希望の法線 want を dir に直交化。平行なら x 軸、それも平行なら z 軸を使う） */
-function orthogonalNormal(dir: Float64Vec3, want: Float64Vec3): Float64Vec3 {
+export function orthogonalNormal(dir: Float64Vec3, want: Float64Vec3): Float64Vec3 {
   for (const w of [want, [1, 0, 0] as Float64Vec3, [0, 0, 1] as Float64Vec3]) {
     const d = dot(w, dir);
     const v: Float64Vec3 = [w[0] - d * dir[0], w[1] - d * dir[1], w[2] - d * dir[2]];

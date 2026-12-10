@@ -217,3 +217,19 @@ export const PLANET_PHASE0 = 2.2;
 export const SURFACE_ANGLE = (65 * Math.PI) / 180;
 /** 地表観測者の高さ [R_s] */
 export const SURFACE_HEIGHT = 0.0006;
+
+/**
+ * 落下の動径方向（単位ベクトル、方位 0.6 rad・仰角 25°）。円盤面から 25° 上：円盤（r = 3〜8.5、半厚 ≤ 0.43）の上空 y = 0.42r を通るので
+ * 円盤に突入しない。時計の並びの中心・遠方の観測者の方向も同じ。sandbox のプリセットと共有（ADR 0023）。
+ */
+export const FALL_AZIMUTH = 0.6;
+export const FALL_ELEVATION = (25 * Math.PI) / 180;
+export const FALL_DIR: [number, number, number] = [
+  Math.sin(FALL_AZIMUTH) * Math.cos(FALL_ELEVATION),
+  Math.sin(FALL_ELEVATION),
+  Math.cos(FALL_AZIMUTH) * Math.cos(FALL_ELEVATION),
+];
+/** 時計どうしの方位の間隔（y 軸まわり、FALL_DIR を中心に並べる。仰角 25° を保つので円盤に突入しない） */
+export const CLOCK_SPACING = (11 * Math.PI) / 180;
+/** 時計視点の遠方の観測者の既定の視野角 [deg] */
+export const CLOCKS_DISTANT_FOV = 22;
