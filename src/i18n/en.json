@@ -1765,7 +1765,7 @@
       "rotationHours": "Rotation period",
       "obliquityDeg": "Axial tilt",
       "ring": "Rings",
-      "planetNote": "Planets of 10 Earth masses or more are drawn up close as gas giants (bands, oblateness, rings). Rings use Saturn's proportions (1.24–2.32 equatorial radii). Oblateness, rotation and rings do not enter the gravity."
+      "planetNote": "Planets of 10 Earth masses or more are drawn up close as gas giants (bands, oblateness, rings); lighter planets are drawn as rocky planets whose surface and atmosphere follow from the starlight they receive and their mass and radius (Earth-like, Mars-like, Venus-like, frozen, airless, or with a molten dayside). Rings use Saturn's proportions (1.24–2.32 equatorial radii). Axial tilt changes how the rings are lit (at 0° the star lies in the ring plane and the rings look dark). Oblateness, rotation, rings and tilt do not enter the gravity."
     },
     "derived": {
       "mass": "Mass (now)",
