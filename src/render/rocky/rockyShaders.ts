@@ -278,6 +278,9 @@ float cloudCover(vec3 n) {
 function shadeGlsl(regime: PlanetRegime): string {
   const lava = regime !== 'runaway';
   return /* glsl */ `
+// 地表に立つときの溶岩の割れ目の近景（外から見るときは使わない）
+float gCrackK = 0.0;
+float gCrackW = 0.0;
 vec3 shadeGround(vec3 n, vec3 V, vec3 vWorld, out float outT, out vec4 outGains) {
   float mu = clamp(dot(n, V), 0.0, 1.0);
   vec3 q = rotY(n, -uSpin);
@@ -289,12 +292,16 @@ ${surface(regime)}
   float Tm = localTemp(dot(n, uSunDir));
   float melt = smoothstep(1400.0, 1700.0, Tm);
   if (melt > 0.0) {
-    float crack = smoothstep(0.42, 0.5, 1.0 - abs(2.0 * p1FbmRot(q * 9.0 + uSeed + 0.01 * uTime, 4) - 1.0));
+    // 割れ目の模様。地表に立つときは近くだけ細かい尺度（gCrackK、重み gCrackW）に切り替える
+    float cf = p1FbmRot(q * 9.0 + uSeed + 0.01 * uTime, 4);
+    if (gCrackW > 0.0) cf = mix(cf, p1FbmRot(q * gCrackK + uSeed, 4), gCrackW);
+    float crack = smoothstep(0.42, 0.5, 1.0 - abs(2.0 * cf - 1.0));
     // 溶けた所は地形（クレーター）が消えて平らな暗い皮になる（玄武岩のガラス質の皮、アルベド約 0.05）
     vec3 crust = vec3(0.05, 0.045, 0.04) * SUN_E * starColor() * max(dot(n, uSunDir), 0.0);
     col = mix(col, crust, melt);
     // 溶岩の海の対流の温度むら ±8 %（演出）。固相線に近い所だけ皮が張り、割れ目が光る
     float conv = p1FbmRot(q * 5.0 + uSeed + vec3(0.0, 0.004 * uTime, 0.0), 4) - 0.5;
+    if (gCrackW > 0.0) conv = mix(conv, p1FbmRot(q * (gCrackK * 0.5) + uSeed.yzx + vec3(0.0, 0.05 * uTime, 0.0), 4) - 0.5, gCrackW);
     float skin = 1.0 - smoothstep(1700.0, 2000.0, Tm);
     float Tglow = Tm * (1.0 + 0.16 * conv) - 300.0 * skin * (1.0 - crack);
     T = mix(T, Tm, melt);
@@ -496,13 +503,16 @@ void main() {
     vec3 n = normalize(ro + rd * t);
     vec3 wp = onSphere ? ro + rd * t : n;
     vec4 gains;
-    col = shadeGround(n, -rd, wp, T, gains);
     // 足元のむら（約 2 × 目の高さと 30 倍の大きさ）。画素より細かくなる遠くでは消す [ILLUSTRATIVE]
-    vec3 q = rotY(n, -uSpin);
     float k = 0.5 / uEyeH;
     float foot = t * uPixelAngle / max(-dot(rd, n), 0.03);
     float near = 1.0 - smoothstep(0.15, 0.6, foot * k);
     float mid = 1.0 - smoothstep(0.15, 0.6, foot * k / 30.0);
+    // 溶岩の割れ目は目の高さの約 8 倍の大きさ
+    gCrackK = 0.12 / uEyeH;
+    gCrackW = 1.0 - smoothstep(0.15, 0.6, foot * gCrackK * 4.0);
+    col = shadeGround(n, -rd, wp, T, gains);
+    vec3 q = rotY(n, -uSpin);
     col *= mix(1.0, 0.7 + 0.6 * p1FbmRot(q * k + uSeed, 4), near * 0.8) * mix(1.0, 0.75 + 0.5 * p1FbmRot(q * (k / 30.0) + uSeed.zxy, 4), mid * 0.6);
     // 丘は少し暗く（斜面の陰影の平均）
     if (!onSphere) col *= 0.8;
