@@ -1069,7 +1069,7 @@ class SandboxExperiment implements ExperimentModule {
         cached = { key, model };
         this.cometCache.set(id, cached);
       }
-      out.push({ pos: [...p] as Float64Vec3, starPos: [...sp] as Float64Vec3, starTeffK: best.teff, model: cached.model, timeSec: this.world.time * T0_SECONDS });
+      out.push({ pos: [...p] as Float64Vec3, starPos: [...sp] as Float64Vec3, starTeffK: best.teff, vel: [v[0] - sv[0], v[1] - sv[1], v[2] - sv[2]], model: cached.model, timeSec: this.world.time * T0_SECONDS });
     }
     return out;
   }

@@ -232,7 +232,7 @@ export class SandboxScene {
     this.handle.visible = false;
     this.scene.add(this.handle);
     // 彗星（加算。惑星の後ろに隠れるよう深度は見る）
-    this.comets = new CometLayer((vs, fs, u, extra) => this.additive(vs, fs, u, extra), billboardVertex, HEADER, quad, this.geometries);
+    this.comets = new CometLayer((vs, fs, u, extra) => this.additive(vs, fs, u, extra), HEADER, this.geometries);
     this.scene.add(this.comets.group);
   }
 
@@ -385,7 +385,7 @@ export class SandboxScene {
       else tc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!).multiplyScalar(0.35);
     });
 
-    this.comets.update(s.comets ?? [], s.camPos, s.pixelAngle, (p, out) => this.toView(p, s.camPos, s.scale, out));
+    this.comets.update(s.comets ?? [], s.camPos, s.pixelAngle);
     this.updateGrid(s);
   }
 
@@ -441,6 +441,7 @@ export class SandboxScene {
   }
 
   dispose(): void {
+    this.comets.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
   }

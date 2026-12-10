@@ -2,18 +2,24 @@ import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { blackbodyLinearRgb } from '../../physics/blackbody';
 import { AU_KM } from '../../physics/cometImpact';
-import { displayFromSurfaceFlux, hgRelative, surfaceFluxPerArcsec2, ION_SCALE_KM, type CometModel, type TailPoint } from '../../physics/cometTail';
-import { AU, KM } from '../../world/units';
+import { ARCSEC2_PER_SR, DUST_HG_G, ION_SCALE_KM, displayFromSurfaceFlux, hgRelative, surfaceFluxPerArcsec2, type CometModel } from '../../physics/cometTail';
+import { AU } from '../../world/units';
+import { SHEET_H, SHEET_W, buildCometSheet, type CometSheet } from './cometSheet';
 
 /**
- * sandbox の彗星の描画（ADR 0032）：コマ（画面に向いた四角、1/ρ の広がり）と尾（曲線に沿った帯）。
+ * sandbox の彗星の描画（ADR 0032）。
  *
- * 座標系：sandboxScene と同じ浮動原点（カメラが原点、長さは注視距離で割り、遠方は対数的に縮める）。
- * 明るさは面輝度を深宇宙天体と同じ換算で表示の値にする（cometTail.displayFromSurfaceFlux）。全天の背景と同じ係数 SKY_GAIN を掛ける。
- * 尾は光学的に薄いので、帯の面輝度 = 線密度 / (√(2π) σ) を、視線と尾のなす角 ψ で 1/sin ψ 倍する（柱の長さ）[APPROXIMATION]。
- * 塵（コマの塵の分と塵の尾）は散乱角でヘニー・グリーンスタイン（g = 0.6）の前方散乱を掛ける。
- * 色（輝度 1 に規格化）：塵 = 恒星の黒体色をわずかに赤く（塵の反射は太陽光よりやや赤い）、イオン尾 = CO⁺ の 420 nm 付近の青、
- * コマのガス = C₂ のスワン帯の緑（どれも観測の色）[ESTABLISHED の色・ILLUSTRATIVE の混ぜ方]。
+ * コマ：画面に向いた四角。ガス（C₂ のスワン帯の緑）は 1/ρ の円い広がり、塵は恒星の側が放物線で切られた広がり
+ *       （噴水モデルの包絡面：恒星へ向けて放出された塵が放射圧で押し戻される面）[APPROXIMATION の形]。
+ *       中心の 1 画素は 1/ρ の画素平均で、HDR で明るい（擬似核、ブルームで光る）。
+ * 尾  ：画面全体の 1 パスで、カメラからの実際の光線（au、遠方の対数圧縮を受けない）に沿ってレイマーチする。
+ *       塵の尾 = cometSheet の面の表（3 次元シンダインを補間）× z 方向のガウス（区間ごとに厳密に積分）。
+ *       イオン尾 = 光行差の軸のまわりのガウスの断面、線密度 F e^(−s/L)/L。筋（磁力線に沿った束）・外へ流れる結び目・
+ *       横の波は演出 [ILLUSTRATIVE]、明るさの平均は保つ。
+ * 明るさ：柱密度 [光度 / km²] を深宇宙天体と同じ換算で表示の値に（cometTail.displayFromSurfaceFlux）、全天の背景と同じ係数 SKY_GAIN。
+ * 塵は散乱角でヘニー・グリーンスタイン（g = 0.6、90° で 1）の前方散乱。
+ * 色（輝度 1 に規格化）：塵 = 恒星の黒体色をわずかに赤く（古い塵ほど黄色い）、イオン尾 = CO⁺ の 420 nm 付近の青、
+ * コマのガス = C₂ の緑（どれも観測の色）[ESTABLISHED の色・ILLUSTRATIVE の混ぜ方]。
  */
 
 export interface CometRenderInput {
@@ -22,6 +28,8 @@ export interface CometRenderInput {
   /** 照らす恒星の位置（ワールド）と有効温度 */
   starPos: Float64Vec3;
   starTeffK: number;
+  /** 核の速度（恒星に対して、向きだけ使う） */
+  vel: Float64Vec3;
   model: CometModel;
   /** 世界の時刻 [s]（イオン尾の筋が外へ流れる） */
   timeSec: number;
@@ -30,12 +38,10 @@ export interface CometRenderInput {
 export const MAX_COMETS = 4;
 /** sandboxScene の全天背景の係数 uSkyGain と同じ */
 const SKY_GAIN = 0.4;
-/** 1/sin ψ の上限（尾を真正面から見るとき） */
-const MAX_FORESHORTEN = 10;
-/** 帯の最小の半幅 [px]（細すぎる帯はちらつくので広げ、明るさを同じ割合で下げる） */
-const MIN_HALF_PX = 1.5;
 /** イオン尾の筋の外へ流れる速さ [km/s]（観測される尾の構造の動き、数十〜数百 km/s）[APPROXIMATION] */
 const ION_FLOW_KMS = 150;
+/** イオン尾の幅の広がり：σ(s) = √(σ₀² + (k s)²)（cometTail と同じ） */
+const ION_SPREAD = 0.03;
 
 const LUM = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 const unitLum = (r: number, g: number, b: number) => {
@@ -45,88 +51,238 @@ const unitLum = (r: number, g: number, b: number) => {
 const ION_COLOR = unitLum(0.22, 0.42, 1.0);
 const GAS_COLOR = unitLum(0.45, 1.0, 0.55);
 
-export const cometVertex = /* glsl */ `
-in vec3 aAxis;
-in float aSide;
-in float aHalf;
-in vec3 aColor;
-in float aS;
-out float vSide;
-out vec3 vColor;
-out float vS;
+/** 柱密度 1 光度/AU² を表示の値に（SKY_GAIN 込み） */
+const DISPLAY_PER_FLUX_AU2 = displayFromSurfaceFlux(1 / ARCSEC2_PER_SR) * SKY_GAIN;
+
+// ───────────────────────────── 尾（ボリューム） ─────────────────────────────
+
+export const tailVertex = /* glsl */ `
+out vec3 vDir;
 void main() {
-  vSide = aSide;
-  vColor = aColor;
-  vS = aS;
-  vec3 p = position + aAxis * aSide * aHalf;
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  vec2 p = position.xy;
+  // 画面の点 p（NDC）の視線の向き（ビュー座標 z = −1）。TAA のずらし（P[2][0], P[2][1]）も入れる
+  vec3 dv = vec3((p.x + projectionMatrix[2][0]) / projectionMatrix[0][0], (p.y + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.0);
+  vDir = transpose(mat3(viewMatrix)) * dv;
+  // いちばん奥（深度 1）：手前の天体には隠される
+  gl_Position = vec4(p, 1.0, 1.0);
 }
 `;
 
-export function cometTailFragment(header: string): string {
+export function tailFragment(header: string): string {
   return /* glsl */ `
 ${header}
+uniform vec3 uHead;     // 核 − カメラ [AU]（ワールドの向き）
+uniform vec3 uEx;
+uniform vec3 uEy;
+uniform vec3 uEz;
+uniform sampler2D uSheet;
+uniform vec4 uRange;    // (xMin, xMax, yMin, yMax) [AU]
+uniform float uZMax;
+uniform float uSigmaMax; // 表の R の倍率（半精度に収めるため 0〜1 に規格化してある）
+uniform float uDustK;   // 柱密度 [光度/AU²] → 表示
+uniform vec3 uDustColor;
+uniform float uG;
+uniform int uDustOn;
+uniform vec3 uIonDir;
+uniform float uIonL;    // e^(−s/L) の L [AU]
+uniform float uIonS0;   // 核の近くの σ [AU]
+uniform float uIonK;    // F × 表示の係数
 uniform float uIonPhase;
-in float vSide;
-in vec3 vColor;
-in float vS;
-float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = h11(i.x + 57.0 * i.y);
-  float b = h11(i.x + 1.0 + 57.0 * i.y);
-  float c = h11(i.x + 57.0 * (i.y + 1.0));
-  float d = h11(i.x + 1.0 + 57.0 * (i.y + 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+uniform float uComaR;   // コマの半径 [AU]（尾の始まりを消す）
+uniform int uSteps;
+// コマ：ρ = R のときの 1/x の係数（表示の値。ガスと塵）、1 画素の角度、恒星の向き（ワールド）、塵の包絡面の頂点（R の単位）
+uniform float uAmpGas;
+uniform float uAmpDust;
+uniform vec3 uGasColor;
+uniform float uPixelAngle;
+uniform vec3 uSunDirW;
+uniform float uApex;
+in vec3 vDir;
+
+vec2 boxHit(vec3 ro, vec3 rd, vec3 lo, vec3 hi) {
+  vec3 inv = 1.0 / mix(vec3(1e-12), rd, step(vec3(1e-12), abs(rd)));
+  vec3 t0 = (lo - ro) * inv;
+  vec3 t1 = (hi - ro) * inv;
+  vec3 tn = min(t0, t1);
+  vec3 tf = max(t0, t1);
+  return vec2(max(max(tn.x, tn.y), max(tn.z, 0.0)), min(min(tf.x, tf.y), tf.z));
 }
-void main() {
-  // 帯の断面はガウス（半幅 = 3σ）
-  float g = exp(-4.5 * vSide * vSide);
-  float m = 1.0;
-  if (vS >= 0.0) {
-    // イオン尾の筋（磁力線に沿った細い線）と、外へ流れる濃淡 [APPROXIMATION]
-    float rays = vnoise(vec2(vSide * 7.0, 0.7 * vS - 0.3 * uIonPhase));
-    float knots = vnoise(vec2(vSide * 2.0 + 13.0, 3.0 * (vS - uIonPhase)));
-    m = 0.45 + 0.75 * rays * (0.6 + 0.8 * knots);
+// Φ(x)（Abramowitz & Stegun 26.2.17、誤差 < 7.5e-8）
+float gaussCdf(float x) {
+  float t = 1.0 / (1.0 + 0.2316419 * abs(x));
+  float d = 0.3989423 * exp(-0.5 * x * x);
+  float p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return x > 0.0 ? 1.0 - p : p;
+}
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float h3(vec3 p) {
+  p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float vnoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+  float a = 0.5;
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    s += a * vnoise(p);
+    p = p * 2.03 + vec3(1.7, 9.2, 3.1);
+    a *= 0.5;
   }
-  fragColor = sbOutput(vColor * g * m, 1.0);
+  return s / 0.9375;
+}
+
+void main() {
+  vec3 rdW = normalize(vDir);
+  float jit = ign(gl_FragCoord.xy);
+  vec3 col = vec3(0.0);
+
+  // ── 塵の尾 ──
+  if (uDustOn == 1) {
+    mat3 toL = transpose(mat3(uEx, uEy, uEz));
+    vec3 ro = toL * (-uHead);
+    vec3 rd = toL * rdW;
+    vec2 hit = boxHit(ro, rd, vec3(uRange.x, uRange.z, -uZMax), vec3(uRange.y, uRange.w, uZMax));
+    if (hit.y > hit.x) {
+      float dt = (hit.y - hit.x) / float(uSteps);
+      float sum = 0.0;
+      float tw = 0.0;
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t0 = hit.x + float(i) * dt;
+        vec3 qm = ro + rd * (t0 + jit * dt);
+        vec2 uv = vec2((qm.x - uRange.x) / (uRange.y - uRange.x), (qm.y - uRange.z) / (uRange.w - uRange.z));
+        vec4 m = texture(uSheet, uv);
+        if (m.r <= 0.0) continue;
+        float h = max(m.b * uZMax, 1e-12);
+        float z0 = ro.z + rd.z * t0 - m.g * uZMax;
+        float dz = rd.z * dt;
+        // 区間の中で z 方向のガウスを厳密に積分（薄い層を標本の間で落とさない）
+        float seg = abs(dz) > 1e-3 * h
+          ? (gaussCdf((z0 + dz) / h) - gaussCdf(z0 / h)) * dt / dz
+          : 0.3989423 * exp(-0.5 * (z0 * z0) / (h * h)) / h * dt;
+        sum += m.r * seg;
+        tw += m.r * seg * m.a;
+      }
+      if (sum > 0.0) {
+        float mu = dot(uEx, -rdW);
+        float gg = uG * uG;
+        float phase = pow((1.0 + gg) / (1.0 + gg - 2.0 * uG * mu), 1.5);
+        float tau = tw / sum;
+        vec3 tint = mix(vec3(1.0, 0.97, 0.92), vec3(1.0, 0.86, 0.66), tau);
+        col += uDustColor * tint * (uDustK * uSigmaMax * sum * phase);
+      }
+    }
+  }
+
+  // ── イオン尾 ──
+  if (uIonK > 0.0) {
+    vec3 a = uIonDir;
+    vec3 e1 = normalize(cross(a, abs(a.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 e2 = cross(a, e1);
+    mat3 toL = transpose(mat3(a, e1, e2));
+    vec3 ro = toL * (-uHead);
+    vec3 rd = toL * rdW;
+    float sEnd = 4.0 * uIonL;
+    float wEnd = 3.2 * sqrt(uIonS0 * uIonS0 + ${ION_SPREAD.toFixed(3)} * ${ION_SPREAD.toFixed(3)} * sEnd * sEnd);
+    vec2 hit = boxHit(ro, rd, vec3(-uComaR, -wEnd, -wEnd), vec3(sEnd, wEnd, wEnd));
+    if (hit.y > hit.x) {
+      float dt = (hit.y - hit.x) / float(uSteps);
+      float v = 0.0;
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        vec3 q = ro + rd * (hit.x + (float(i) + jit) * dt);
+        float s = q.x;
+        if (s < 0.0) continue;
+        float u = s / uIonL;
+        float sig = sqrt(uIonS0 * uIonS0 + ${ION_SPREAD.toFixed(3)} * ${ION_SPREAD.toFixed(3)} * s * s);
+        // 太陽風の揺らぎで束が横に波打つ（外へ流れる）[ILLUSTRATIVE]
+        float ph = 2.2 * u - uIonPhase;
+        vec2 lat = q.yz - sig * 0.8 * min(u, 1.0) * vec2(sin(ph), 0.5 * sin(1.7 * ph + 1.3));
+        float r2 = dot(lat, lat) / (sig * sig);
+        if (r2 > 10.0) continue;
+        // 筋：断面の角度・半径の雑音を尾に沿って引き伸ばす（磁力線に沿った束）。平均は約 1
+        float fil = fbm(vec3(lat / sig * 1.4 + 0.37, 0.6 * u - 0.15 * uIonPhase));
+        float rays = pow(clamp((fil - 0.38) * 2.4, 0.0, 1.0), 1.5);
+        // 外へ流れる結び目（プラズマの塊、切断現象のような濃淡）
+        float knots = 0.6 + 0.8 * vnoise(vec3(3.0 * u - uIonPhase, 0.0, 7.0));
+        float m = (0.3 + 1.7 * rays) * knots;
+        float start = smoothstep(0.0, 2.0 * uComaR, s);
+        v += exp(-u) / uIonL * exp(-0.5 * r2) / (6.2831853 * sig * sig) * m * start;
+      }
+      col += vec3(${ION_COLOR.r.toFixed(5)}, ${ION_COLOR.g.toFixed(5)}, ${ION_COLOR.b.toFixed(5)}) * (uIonK * v * dt);
+    }
+  }
+
+  // ── コマ（光線と核の距離 ρ から。ガスは円い 1/ρ、塵は恒星の側を放物線で切る）──
+  float tc = dot(uHead, rdW);
+  if (tc > 0.0) {
+    vec3 q = rdW * tc - uHead;
+    float x = length(q) / uComaR;
+    if (x < 3.0) {
+      // 中心は 1 画素の平均（1/ρ の画素の中の平均 ≈ 2/ρ_px）。擬似核として HDR で明るい
+      float pxFrac = uPixelAngle * tc / uComaR;
+      float core = 1.0 / max(x, 0.5 * pxFrac);
+      float fall = exp(-x * x);
+      vec3 sp = uSunDirW - rdW * dot(uSunDirW, rdW);
+      float l = length(sp);
+      float u = l > 1e-4 ? dot(q, sp / l) / uComaR : 0.0;
+      float v = sqrt(max(x * x - u * u, 0.0));
+      float a = uApex / max(l, 0.15);
+      float para = smoothstep(0.25 * a, -0.15 * a, u - (a - v * v / (4.0 * a)));
+      // 包絡面の内側の淡い殻（噴出の時間の縞）[ILLUSTRATIVE]
+      float shells = 1.0 + 0.12 * sin(18.0 * x / max(a, 0.2) - 1.3) * smoothstep(0.0, 0.5, x);
+      col += (uGasColor * uAmpGas + uDustColor * (uAmpDust * mix(0.25, 1.6, para) * shells)) * core * fall;
+    }
+  }
+  if (col.r + col.g + col.b <= 0.0) discard;
+  fragColor = sbOutput(col, 1.0);
 }
 `;
 }
 
-export function comaFragment(header: string): string {
-  return /* glsl */ `
-${header}
-uniform vec3 uColor;
-// uAmp：ρ = R のときの 1/x の係数（表示の値）、uPxFrac：1 画素 / R
-uniform float uAmp;
-uniform float uPxFrac;
-in vec2 vUv;
-void main() {
-  float x = length(vUv) * 3.0;
-  if (x >= 3.0) discard;
-  float s = uAmp / max(x, uPxFrac) * exp(-x * x);
-  fragColor = sbOutput(uColor * s, 1.0);
-}
-`;
+// ───────────────────────────── 層 ─────────────────────────────
+
+interface TailUniforms {
+  uHead: { value: THREE.Vector3 };
+  uEx: { value: THREE.Vector3 };
+  uEy: { value: THREE.Vector3 };
+  uEz: { value: THREE.Vector3 };
+  uSheet: { value: THREE.DataTexture | null };
+  uRange: { value: THREE.Vector4 };
+  uZMax: { value: number };
+  uSigmaMax: { value: number };
+  uDustK: { value: number };
+  uDustColor: { value: THREE.Color };
+  uG: { value: number };
+  uDustOn: { value: number };
+  uIonDir: { value: THREE.Vector3 };
+  uIonL: { value: number };
+  uIonS0: { value: number };
+  uIonK: { value: number };
+  uIonPhase: { value: number };
+  uComaR: { value: number };
+  uSteps: { value: number };
+  uAmpGas: { value: number };
+  uAmpDust: { value: number };
+  uGasColor: { value: THREE.Color };
+  uPixelAngle: { value: number };
+  uSunDirW: { value: THREE.Vector3 };
+  uApex: { value: number };
 }
 
 interface CometSlot {
-  coma: THREE.Mesh;
-  comaU: { uCenter: { value: THREE.Vector3 }; uSize: { value: number }; uColor: { value: THREE.Color }; uAmp: { value: number }; uPxFrac: { value: number } };
   tail: THREE.Mesh;
-  tailU: { uIonPhase: { value: number } };
-  attrs: Record<'position' | 'aAxis' | 'aColor', THREE.BufferAttribute> & Record<'aSide' | 'aHalf' | 'aS', THREE.BufferAttribute>;
-  capacity: number;
+  tailU: TailUniforms;
+  /** 表を作った元の模型（同じなら作り直さない） */
+  sheetFor: CometModel | null;
 }
-
-type ToView = (p: readonly number[], out: THREE.Vector3) => number;
-
-/** 曲線ごとの点の数の上限（cometTail の DUST_SAMPLES・ION_SAMPLES より多く） */
-const MAX_POINTS_PER_CURVE = 40;
-const MAX_CURVES = 8;
 
 export class CometLayer {
   readonly group = new THREE.Group();
@@ -134,162 +290,129 @@ export class CometLayer {
 
   constructor(
     make: (vs: string, fs: string, u: Record<string, THREE.IUniform>, extra?: THREE.ShaderMaterialParameters) => THREE.ShaderMaterial,
-    billboardVertex: string,
     header: string,
-    quad: THREE.BufferGeometry,
     geometries: THREE.BufferGeometry[],
   ) {
-    const vertsPerCurve = MAX_POINTS_PER_CURVE * 2;
-    const capacity = MAX_CURVES * vertsPerCurve;
-    const index: number[] = [];
-    for (let c = 0; c < MAX_CURVES; c++) {
-      for (let k = 0; k < MAX_POINTS_PER_CURVE - 1; k++) {
-        const a = c * vertsPerCurve + 2 * k;
-        index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      }
-    }
+    // 画面全体を覆う 1 つの三角形（NDC）
+    const full = new THREE.BufferGeometry();
+    full.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    geometries.push(full);
     for (let i = 0; i < MAX_COMETS; i++) {
-      const comaU = {
-        uCenter: { value: new THREE.Vector3() },
-        uSize: { value: 1 },
-        uColor: { value: new THREE.Color() },
-        uAmp: { value: 0 },
-        uPxFrac: { value: 0.01 },
+      const tailU: TailUniforms = {
+        uHead: { value: new THREE.Vector3() },
+        uEx: { value: new THREE.Vector3(1, 0, 0) },
+        uEy: { value: new THREE.Vector3(0, 1, 0) },
+        uEz: { value: new THREE.Vector3(0, 0, 1) },
+        uSheet: { value: null },
+        uRange: { value: new THREE.Vector4(0, 1, 0, 1) },
+        uZMax: { value: 0 },
+        uSigmaMax: { value: 0 },
+        uDustK: { value: DISPLAY_PER_FLUX_AU2 },
+        uDustColor: { value: new THREE.Color(1, 1, 1) },
+        uG: { value: DUST_HG_G },
+        uDustOn: { value: 0 },
+        uIonDir: { value: new THREE.Vector3(1, 0, 0) },
+        uIonL: { value: 0.1 },
+        uIonS0: { value: 1e-4 },
+        uIonK: { value: 0 },
+        uIonPhase: { value: 0 },
+        uComaR: { value: 1e-4 },
+        uSteps: { value: 64 },
+        uAmpGas: { value: 0 },
+        uAmpDust: { value: 0 },
+        uGasColor: { value: GAS_COLOR.clone() },
+        uPixelAngle: { value: 1e-3 },
+        uSunDirW: { value: new THREE.Vector3(1, 0, 0) },
+        uApex: { value: 0.9 },
       };
-      const coma = new THREE.Mesh(quad, make(billboardVertex, comaFragment(header), comaU));
-      coma.frustumCulled = false;
-      coma.renderOrder = 3;
-      const geo = new THREE.BufferGeometry();
-      const mk = (n: number) => {
-        const a = new THREE.BufferAttribute(new Float32Array(capacity * n), n);
-        a.setUsage(THREE.DynamicDrawUsage);
-        return a;
-      };
-      const attrs = { position: mk(3), aAxis: mk(3), aColor: mk(3), aSide: mk(1), aHalf: mk(1), aS: mk(1) };
-      for (const [k, a] of Object.entries(attrs)) geo.setAttribute(k, a);
-      geo.setIndex(index);
-      geo.setDrawRange(0, 0);
-      geometries.push(geo);
-      const tailU = { uIonPhase: { value: 0 } };
-      // 帯の三角形の向きは視線によって変わるので両面とも描く
-      const tail = new THREE.Mesh(geo, make(cometVertex, cometTailFragment(header), tailU, { side: THREE.DoubleSide }));
+      const tail = new THREE.Mesh(full, make(tailVertex, tailFragment(header), tailU as unknown as Record<string, THREE.IUniform>));
       tail.frustumCulled = false;
       tail.renderOrder = 2;
-      this.group.add(tail, coma);
-      this.slots.push({ coma, comaU, tail, tailU, attrs, capacity });
+      this.group.add(tail);
+      this.slots.push({ tail, tailU, sheetFor: null });
     }
   }
 
-  update(comets: readonly CometRenderInput[], camPos: Float64Vec3, pixelAngle: number, toView: ToView): void {
-    const tmp = new THREE.Vector3();
+  update(comets: readonly CometRenderInput[], camPos: Float64Vec3, pixelAngle: number): void {
     this.slots.forEach((slot, i) => {
       const c = comets[i];
-      slot.coma.visible = slot.tail.visible = !!c;
+      slot.tail.visible = !!c;
       if (!c) return;
       const m = c.model;
       const [br, bg, bb] = blackbodyLinearRgb(c.starTeffK);
       const dustColor = unitLum(br, bg * 0.97, bb * 0.88);
 
       // ── コマ ──
-      const kc = toView(c.pos, tmp);
-      const centerView = tmp.clone();
-      const distView = centerView.length();
-      const pxView = pixelAngle * distView;
-      const Rview = m.comaRadiusKm * KM * kc;
-      const cosScatterHead = scatterCos(c.starPos, c.pos, camPos);
-      const phase = hgRelative(cosScatterHead);
-      const fluxEff = m.headFlux1Au * ((1 - m.dust) + m.dust * phase);
+      const phase = hgRelative(scatterCos(c.starPos, c.pos, camPos));
       const Rkm = m.comaRadiusKm;
       // ρ = R での 1/x の係数：F / (π^1.5 R²) [光度/km²] を表示の値に
-      let amp = displayFromSurfaceFlux(surfaceFluxPerArcsec2(fluxEff / (Math.PI ** 1.5 * Rkm * Rkm))) * SKY_GAIN;
-      let Rdraw = Rview;
-      if (Rdraw < 2 * pxView) {
-        // 2 画素より小さいコマは 2 画素に広げ、全体の明るさを保つ（形が同じなら光度 ∝ amp R²）
-        amp *= (Rview / (2 * pxView)) ** 2;
-        Rdraw = 2 * pxView;
-      }
-      slot.comaU.uCenter.value.copy(centerView);
-      slot.comaU.uSize.value = 3 * Rdraw;
-      slot.comaU.uAmp.value = amp;
-      slot.comaU.uPxFrac.value = Math.min(1, pxView / Math.max(Rdraw, 1e-30));
-      const comaColor = GAS_COLOR.clone().multiplyScalar((1 - m.dust) / Math.max(1 - m.dust + m.dust * phase, 1e-9))
-        .add(dustColor.clone().multiplyScalar((m.dust * phase) / Math.max(1 - m.dust + m.dust * phase, 1e-9)));
-      slot.comaU.uColor.value.copy(comaColor);
+      const unit = displayFromSurfaceFlux(surfaceFluxPerArcsec2(m.headFlux1Au / (Math.PI ** 1.5 * Rkm * Rkm))) * SKY_GAIN;
+      const sun = new THREE.Vector3(c.starPos[0] - c.pos[0], c.starPos[1] - c.pos[1], c.starPos[2] - c.pos[2]).normalize();
 
       // ── 尾 ──
-      const curves: { pts: TailPoint[]; dust: boolean }[] = [...m.dustCurves.map((d) => ({ pts: d.points, dust: true })), { pts: m.ion.points, dust: false }];
-      const A = slot.attrs;
-      const pos = A.position.array as Float32Array;
-      const axis = A.aAxis.array as Float32Array;
-      const col = A.aColor.array as Float32Array;
-      const side = A.aSide.array as Float32Array;
-      const half = A.aHalf.array as Float32Array;
-      const sArr = A.aS.array as Float32Array;
-      side.fill(0);
-      half.fill(0);
-      col.fill(0);
-      let maxCurve = 0;
-      curves.slice(0, MAX_CURVES).forEach((cv, ci) => {
-        const n = Math.min(cv.pts.length, MAX_POINTS_PER_CURVE);
-        maxCurve = ci + 1;
-        const world = cv.pts.slice(0, n).map((p) => [c.pos[0] + p.offsetAu[0] * AU, c.pos[1] + p.offsetAu[1] * AU, c.pos[2] + p.offsetAu[2] * AU]);
-        for (let k = 0; k < n; k++) {
-          const p = cv.pts[k];
-          const a = world[Math.max(k - 1, 0)];
-          const b = world[Math.min(k + 1, n - 1)];
-          const tvec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-          const segKm = (Math.hypot(...tvec) / KM) / (k === 0 || k === n - 1 ? 1 : 2);
-          const tl = Math.hypot(...tvec) || 1;
-          const t = tvec.map((x) => x / tl);
-          const w = world[k];
-          const eRaw = [w[0] - camPos[0], w[1] - camPos[1], w[2] - camPos[2]];
-          const el = Math.hypot(...eRaw) || 1;
-          const e = eRaw.map((x) => x / el);
-          const ax = [t[1] * e[2] - t[2] * e[1], t[2] * e[0] - t[0] * e[2], t[0] * e[1] - t[1] * e[0]];
-          const sinPsi = Math.hypot(...ax);
-          const axn = sinPsi > 1e-6 ? ax.map((x) => x / sinPsi) : perpendicular(e);
-          const kv = toView(w, tmp);
-          const pxV = pixelAngle * tmp.length();
-          const sigmaView = p.sigmaKm * KM * kv;
-          let h = 3 * sigmaView;
-          let gain = 1;
-          if (h < MIN_HALF_PX * pxV) {
-            gain = h / (MIN_HALF_PX * pxV);
-            h = MIN_HALF_PX * pxV;
-          }
-          // 面輝度：線密度 / (√(2π) σ) / sin ψ
-          const lambda = segKm > 0 ? p.flux / segKm : 0;
-          const column = lambda / (Math.sqrt(2 * Math.PI) * p.sigmaKm) / Math.max(sinPsi, 1 / MAX_FORESHORTEN);
-          let disp = displayFromSurfaceFlux(surfaceFluxPerArcsec2(column)) * SKY_GAIN * gain;
-          if (cv.dust) disp *= hgRelative(scatterCos(c.starPos, w, camPos));
-          // 核の近くの点はコマに埋もれるので端を消す（帯の始まりの四角い角を出さない）
-          const startFade = Math.min(1, (p.sKm / Math.max(m.comaRadiusKm, 1)) * 0.7);
-          disp *= startFade;
-          const color = cv.dust ? dustColor : ION_COLOR;
-          for (let sd = 0; sd < 2; sd++) {
-            const v = (ci * MAX_POINTS_PER_CURVE + k) * 2 + sd;
-            pos.set([tmp.x, tmp.y, tmp.z], 3 * v);
-            axis.set(axn, 3 * v);
-            col.set([color.r * disp, color.g * disp, color.b * disp], 3 * v);
-            side[v] = sd === 0 ? -1 : 1;
-            half[v] = h;
-            sArr[v] = cv.dust ? -1 : p.sKm / ION_SCALE_KM;
-          }
-        }
-        // 使わない点は前の点に重ねて幅 0（三角形がつぶれる）
-        for (let k = n; k < MAX_POINTS_PER_CURVE; k++) {
-          for (let sd = 0; sd < 2; sd++) {
-            const v = (ci * MAX_POINTS_PER_CURVE + k) * 2 + sd;
-            const last = (ci * MAX_POINTS_PER_CURVE + n - 1) * 2 + sd;
-            pos.copyWithin(3 * v, 3 * last, 3 * last + 3);
-            half[v] = 0;
-          }
-        }
-      });
-      for (const a of Object.values(A)) a.needsUpdate = true;
-      slot.tail.geometry.setDrawRange(0, maxCurve * (MAX_POINTS_PER_CURVE - 1) * 6);
-      slot.tailU.uIonPhase.value = (ION_FLOW_KMS * c.timeSec) / ION_SCALE_KM;
+      const U = slot.tailU;
+      U.uHead.value.set((c.pos[0] - camPos[0]) / AU, (c.pos[1] - camPos[1]) / AU, (c.pos[2] - camPos[2]) / AU);
+      if (slot.sheetFor !== m) {
+        slot.sheetFor = m;
+        const radial = [c.pos[0] - c.starPos[0], c.pos[1] - c.starPos[1], c.pos[2] - c.starPos[2]];
+        this.setSheet(slot, buildCometSheet(m, radial, c.vel));
+      }
+      U.uDustColor.value.copy(dustColor);
+      // イオン尾：光度の和（cometTail の点の和）、長さ、太さ
+      const Fi = m.ion.points.reduce((a, p) => a + p.flux, 0);
+      U.uIonDir.value.set(m.ion.dir[0], m.ion.dir[1], m.ion.dir[2]);
+      U.uIonL.value = ION_SCALE_KM / AU_KM;
+      U.uIonS0.value = (m.ion.points[0]?.sigmaKm ?? 0.3 * Rkm) / AU_KM;
+      U.uIonK.value = Fi * DISPLAY_PER_FLUX_AU2;
+      U.uComaR.value = Rkm / AU_KM;
+      U.uIonPhase.value = (ION_FLOW_KMS * c.timeSec) / ION_SCALE_KM;
+      // 歩数：画素が大きい（キューブマップ）ときは少なく
+      U.uSteps.value = pixelAngle > 2e-3 ? 40 : 72;
+      U.uAmpGas.value = unit * (1 - m.dust);
+      U.uAmpDust.value = unit * m.dust * phase;
+      U.uPixelAngle.value = pixelAngle;
+      U.uSunDirW.value.copy(sun);
+      // 包絡面の頂点：コマの半径の 0.9 倍（放出速度² / (2 × 放射圧の加速度) の目安）[ILLUSTRATIVE]
+      U.uApex.value = 0.9;
     });
+  }
+
+  private setSheet(slot: CometSlot, sheet: CometSheet | null): void {
+    const U = slot.tailU;
+    const prev = U.uSheet.value;
+    if (!sheet) {
+      U.uDustOn.value = 0;
+      U.uSheet.value = null;
+      prev?.dispose();
+      return;
+    }
+    let maxS = 0;
+    for (let i = 0; i < SHEET_W * SHEET_H; i++) maxS = Math.max(maxS, sheet.data[4 * i]);
+    const half = new Uint16Array(SHEET_W * SHEET_H * 4);
+    for (let i = 0; i < SHEET_W * SHEET_H; i++) {
+      half[4 * i] = THREE.DataUtils.toHalfFloat(maxS > 0 ? sheet.data[4 * i] / maxS : 0);
+      half[4 * i + 1] = THREE.DataUtils.toHalfFloat(sheet.data[4 * i + 1] / Math.max(sheet.zMax, 1e-12));
+      half[4 * i + 2] = THREE.DataUtils.toHalfFloat(sheet.data[4 * i + 2] / Math.max(sheet.zMax, 1e-12));
+      half[4 * i + 3] = THREE.DataUtils.toHalfFloat(sheet.data[4 * i + 3]);
+    }
+    const tex = new THREE.DataTexture(half, SHEET_W, SHEET_H, THREE.RGBAFormat, THREE.HalfFloatType);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    U.uSheet.value = tex;
+    prev?.dispose();
+    U.uRange.value.set(sheet.xMin, sheet.xMax, sheet.yMin, sheet.yMax);
+    U.uZMax.value = sheet.zMax;
+    U.uSigmaMax.value = maxS;
+    U.uEx.value.set(...sheet.ex);
+    U.uEy.value.set(...sheet.ey);
+    U.uEz.value.set(...sheet.ez);
+    U.uDustOn.value = 1;
+  }
+
+  dispose(): void {
+    for (const s of this.slots) s.tailU.uSheet.value?.dispose();
   }
 }
 
@@ -301,12 +424,3 @@ function scatterCos(star: readonly number[], p: readonly number[], cam: readonly
   const lo = Math.hypot(...o) || 1;
   return (i[0] * o[0] + i[1] * o[1] + i[2] * o[2]) / (li * lo);
 }
-
-function perpendicular(e: number[]): number[] {
-  const a = Math.abs(e[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-  const c = [e[1] * a[2] - e[2] * a[1], e[2] * a[0] - e[0] * a[2], e[0] * a[1] - e[1] * a[0]];
-  const l = Math.hypot(...c);
-  return c.map((x) => x / l);
-}
-
-export { AU_KM };
