@@ -420,6 +420,10 @@ const SURFACE_CLOUDS = /* glsl */ `
       float d = smoothstep(thr - 0.08, thr + 0.12, det);
       if (d > 0.0) {
         vec3 cloudCol = 0.77 * groundIllum(cn, cn, uSunDir) * SUN_E * starColor() * (1.0 - 0.55 * d);
+        // 薄い縁は太陽の光を前方へ散乱して光る（水滴の位相関数をヘニエイ–グリーンスタイン g = 0.6 で、等方を 1 とした比）[APPROXIMATION]
+        const float CG = 0.6;
+        float hgN = (1.0 - CG * CG) / pow(1.0 + CG * CG - 2.0 * CG * dot(rd, uSunDir), 1.5);
+        cloudCol += 0.77 * 0.35 * hgN * d * (1.0 - d) * 4.0 * at_sunTransmittance(cn * (1.0 + CLOUD_H), uSunDir) * max(dot(cn, uSunDir), 0.0) * SUN_E * starColor();
         vec3 tvc;
         vec3 insc = at_scatter(ro, rd, 0.0, tc, uSunDir, max(uAtmoSteps / 2, 4), 2, tvc);
         cloudCol = cloudCol * tvc + insc * SUN_E * AT_PI * starColor();
