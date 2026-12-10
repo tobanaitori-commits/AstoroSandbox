@@ -23,6 +23,8 @@ import { sharedContextMenu } from './contextMenu';
 import { formatNumber } from './format';
 import { SubHeading, ToggleButton } from './primitives';
 import { formatDuration } from './TimeControls';
+import { watchHandAngles } from './pocketWatch';
+import { clockTimeUncertainty, formatPreciseSeconds, preciseDifference } from './preciseTime';
 
 /**
  * bh-showcase「時計」視点の操作・時計表・時空図（Phase 6 / 6A、ADR 0013）。
@@ -135,6 +137,7 @@ export function BhClocksControls({
   const cameraOn = num(s.cameraOn);
   const selected = Math.min(Math.max(num(s.selectedClock) || 0, 0), Math.max(rows.length - 1, 0));
   const sel = rows[selected];
+  const tick = num(s.clockTickS);
   const rd = num(s.distantRadius) || DISTANT_RADIUS_RANGE.default;
   return (
     <>
@@ -147,6 +150,7 @@ export function BhClocksControls({
             </ToggleButton>
             {rows.map((c, i) => (
               <ToggleButton key={i} active={cameraOn === i} onClick={() => send('cameraOn', i)}>
+                <PocketWatchIcon tau={c.tauS} tick={tick} color={CLOCK_COLORS[i]} />{' '}
                 <span style={{ color: CLOCK_COLORS[i] }}>#{i + 1}</span> {t(`bhShowcase.clocks.kinds.${c.kind}`)}
               </ToggleButton>
             ))}
@@ -216,45 +220,116 @@ export function BhClocksControls({
   );
 }
 
+/**
+ * 懐中時計のアイコン（ビーコンと同じ意匠：金の縁・白いエナメルの文字盤・3 本の針、ADR 0026）。
+ * tau と tick は同じ単位。針の規則は pocketWatch.ts（目盛 1 つ = tick）。
+ */
+export function PocketWatchIcon({ tau, tick, color, size = 14 }: { tau: number; tick: number; color?: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="-10 -11 20 21" aria-hidden="true" className="inline-block align-[-2px]">
+      <PocketWatchGlyph tau={tau} tick={tick} color={color} />
+    </svg>
+  );
+}
+
+/** 懐中時計の図形（中心が原点、半径 ≈ 10）。SVG の中に置くときは transform で位置と大きさを決める */
+function PocketWatchGlyph({ tau, tick, color, transform }: { tau: number; tick: number; color?: string; transform?: string }) {
+  const h = watchHandAngles(tau, tick);
+  const hand = (deg: number, len: number, w: number, c: string) => {
+    const a = (deg * Math.PI) / 180;
+    return <line x1={0} y1={0} x2={len * Math.sin(a)} y2={-len * Math.cos(a)} stroke={c} strokeWidth={w} strokeLinecap="round" />;
+  };
+  return (
+    <g transform={transform}>
+      <rect x={-1.6} y={-11} width={3.2} height={2.4} rx={0.6} fill="#d4a94a" />
+      <circle r={8.6} fill="#f4efe3" stroke="#d4a94a" strokeWidth={1.8} />
+      {color && <circle r={9.8} fill="none" stroke={color} strokeWidth={0.8} />}
+      {[0, 90, 180, 270].map((d) => {
+        const a = (d * Math.PI) / 180;
+        return <line key={d} x1={6 * Math.sin(a)} y1={-6 * Math.cos(a)} x2={7.4 * Math.sin(a)} y2={-7.4 * Math.cos(a)} stroke="#3a3326" strokeWidth={0.9} />;
+      })}
+      {hand(h.hour, 4, 1.4, '#1e2a4a')}
+      {hand(h.minute, 6.2, 1, '#1e2a4a')}
+      {hand(h.second, 7, 0.5, '#b42318')}
+      <circle r={0.9} fill="#d4a94a" />
+    </g>
+  );
+}
+
+/** 計算できる桁までの時刻（ns・ps）。値が不確かさより小さければ「計算の精度以下」 */
+function PreciseSeconds({ sec, unc, t }: { sec: number; unc: number; t: TranslateFn }) {
+  if (!Number.isFinite(sec)) return <>—</>;
+  const p = formatPreciseSeconds(sec, unc);
+  if (p.belowPrecision) return <span className="text-slate-500">{t('bhShowcase.clocks.precise.below')}</span>;
+  return <span className="whitespace-nowrap">{t(`time.units.${p.unit}`, { v: p.text })}</span>;
+}
+
 /** 時計表（左の列の窓、ADR 0015）：各時計の固有時間と、遠方の観測者にいま見えている時刻 */
 export function ClocksTable({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   const s = tel.experiment.state ?? {};
   const rows = readClocks(s);
   const cameraOn = s.view === 'clocks' ? num(s.cameraOn) : -1;
   const tick = num(s.clockTickS);
+  const [precise, setPrecise] = useState(false);
   if (rows.length === 0) return null;
+  // 桁落ちの基準：いまの座標時（秒）。解放後の短い τ も T の丸め誤差を受け継ぐ
+  const scale = Math.abs(num(s.clocksT) * num(s.tUnitS)) || 0;
+  const ref = rows[0];
   return (
     <section
       aria-label={t('bhShowcase.clocks.tableTitle')}
       className="pointer-events-auto rounded-md border border-slate-700/70 bg-slate-950/80 p-2 text-[11px] shadow-lg backdrop-blur-sm"
     >
-      <h2 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t('bhShowcase.clocks.tableTitle')}</h2>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t('bhShowcase.clocks.tableTitle')}</h2>
+        <button
+          type="button"
+          aria-pressed={precise}
+          onClick={() => setPrecise((v) => !v)}
+          title={t('bhShowcase.clocks.precise.hint')}
+          className={`rounded border px-1.5 py-0.5 text-[10px] ${
+            precise ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100' : 'border-slate-700 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          {t('bhShowcase.clocks.precise.toggle')}
+        </button>
+      </div>
       <table className="w-full font-mono-num">
         <thead className="text-[10px] text-slate-500">
           <tr>
             <th className="text-left font-normal">{t('bhShowcase.clocks.table.clock')}</th>
-            <th className="text-right font-normal">r [R_s]</th>
-            <th className="text-right font-normal">{t('bhShowcase.clocks.table.tau')}</th>
-            <th className="text-right font-normal">dτ/dT</th>
-            <th className="text-right font-normal">{t('bhShowcase.clocks.table.seenTau')}</th>
-            <th className="text-right font-normal">{t('bhShowcase.clocks.table.seenRatio')}</th>
+            <th className="pl-1 text-right align-bottom font-normal">r [R_s]</th>
+            <th className="pl-1 text-right align-bottom font-normal">{t('bhShowcase.clocks.table.tau')}</th>
+            <th className="pl-1 text-right align-bottom font-normal">dτ/dT</th>
+            <th className="pl-1 text-right align-bottom font-normal">{t('bhShowcase.clocks.table.seenTau')}</th>
+            <th className="pl-1 text-right align-bottom font-normal">{t('bhShowcase.clocks.table.seenRatio')}</th>
+            {precise && <th className="pl-1 text-right align-bottom font-normal">{t('bhShowcase.clocks.precise.delta')}</th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((c, i) => (
             <tr key={i} className={cameraOn === i ? 'text-cyan-100' : 'text-slate-200'}>
               <td className="text-left">
+                <PocketWatchIcon tau={c.tauS} tick={tick} color={CLOCK_COLORS[i]} />{' '}
                 <span style={{ color: CLOCK_COLORS[i] }}>#{i + 1}</span> {t(`bhShowcase.clocks.kinds.${c.kind}`)}{' '}
                 <span className={c.status === 'outside' ? 'text-slate-500' : 'text-amber-300'}>
                   {t(`bhShowcase.clocks.status.${c.status}`)}
                 </span>
                 {cameraOn === i && <span className="text-cyan-300"> ◀ {t('bhShowcase.clocks.you')}</span>}
               </td>
-              <td className="text-right">{formatNumber(c.r)}</td>
-              <td className="text-right">{formatDuration(c.tauS, t)}</td>
-              <td className="text-right">{formatNumber(c.rate)}</td>
-              <td className="text-right">
-                {Number.isFinite(c.seenTauS) ? formatDuration(c.seenTauS, t) : '—'}
+              <td className="whitespace-nowrap pl-1 text-right align-top">{formatNumber(c.r)}</td>
+              <td className="whitespace-nowrap pl-1 text-right align-top">
+                {precise ? <PreciseSeconds sec={c.tauS} unc={clockTimeUncertainty(c.tauS, scale)} t={t} /> : formatDuration(c.tauS, t)}
+              </td>
+              <td className="whitespace-nowrap pl-1 text-right align-top">{formatNumber(c.rate)}</td>
+              <td className="whitespace-nowrap pl-1 text-right align-top">
+                {!Number.isFinite(c.seenTauS) ? (
+                  '—'
+                ) : precise ? (
+                  <PreciseSeconds sec={c.seenTauS} unc={clockTimeUncertainty(c.seenTauS, scale)} t={t} />
+                ) : (
+                  formatDuration(c.seenTauS, t)
+                )}
                 {Number.isFinite(c.seenToHorizonS) && (
                   <div className="text-[10px] text-slate-500">
                     {t('bhShowcase.clocks.table.toHorizon', {
@@ -263,7 +338,19 @@ export function ClocksTable({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }
                   </div>
                 )}
               </td>
-              <td className="text-right">{Number.isFinite(c.seenRatio) ? formatNumber(c.seenRatio) : '—'}</td>
+              <td className="whitespace-nowrap pl-1 text-right align-top">{Number.isFinite(c.seenRatio) ? formatNumber(c.seenRatio) : '—'}</td>
+              {precise && (
+                <td className="whitespace-nowrap pl-1 text-right align-top">
+                  {i === 0 || !ref ? (
+                    <span className="text-slate-500">{t('bhShowcase.clocks.precise.reference')}</span>
+                  ) : (
+                    (() => {
+                      const d = preciseDifference(c.tauS, ref.tauS, scale);
+                      return <PreciseSeconds sec={d.value} unc={d.unc} t={t} />;
+                    })()
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -274,6 +361,11 @@ export function ClocksTable({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }
           tick: formatDuration(tick, t),
         })}
       </p>
+      {precise && (
+        <p className="mt-1 text-[10px] leading-snug text-slate-500">
+          {t('bhShowcase.clocks.precise.note', { rel: '1e-14' })}
+        </p>
+      )}
     </section>
   );
 }
@@ -393,12 +485,12 @@ export function ClocksSpacetimeDiagram({ tel, t }: { tel: EngineTelemetry; t: Tr
             <g key={`c${i}`}>
               <line x1={X(c.r)} y1={Y(y)} x2={a.x2} y2={a.y2} stroke="#fde68a" strokeWidth="0.8" />
               <line x1={X(c.r)} y1={Y(y)} x2={b.x2} y2={b.y2} stroke="#fde68a" strokeWidth="0.8" />
-              <circle
-                cx={X(c.r)}
-                cy={Y(y)}
-                r={cameraOn === i ? 3.4 : 2.4}
-                fill={CLOCK_COLORS[i]}
-                stroke={cameraOn === i ? '#f8fafc' : 'none'}
+              {cameraOn === i && <circle cx={X(c.r)} cy={Y(y)} r={6.6} fill="none" stroke="#f8fafc" strokeWidth="0.8" />}
+              <PocketWatchGlyph
+                tau={c.tauS}
+                tick={num(s.clockTickS)}
+                color={CLOCK_COLORS[i]}
+                transform={`translate(${X(c.r)} ${Y(y)}) scale(0.55)`}
               />
             </g>
           );

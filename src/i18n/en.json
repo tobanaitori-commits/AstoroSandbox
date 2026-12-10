@@ -199,7 +199,15 @@
         "seenTau": "τ seen from afar",
         "seenRatio": "Apparent rate",
         "toHorizon": "{v} before horizon",
-        "note": "\"Seen from afar\" is the time now arriving by light at a static observer at r_d = {r} R_s in the same direction (radial light). A negative value means light from after the release (T = 0) has not arrived yet, so the clock is still seen as it was before release. Apparent rate is dτ_clock/dτ_observer (< 1: slower and redder). The brightness bumps of each sphere mark every {tick} of its proper time."
+        "note": "\"Seen from afar\" is the time now arriving by light at a static observer at r_d = {r} R_s in the same direction (radial light). A negative value means light from after the release (T = 0) has not arrived yet, so the clock is still seen as it was before release. Apparent rate is dτ_clock/dτ_observer (< 1: slower and redder). The hands of each pocket watch in the model show its proper time at emission (one tick mark = {tick} of proper time; the second hand turns once per 60 marks)."
+      },
+      "precise": {
+        "toggle": "Precise ns/ps",
+        "hint": "Show proper and seen times to the digits that can be computed (down to ns/ps)",
+        "delta": "Δτ (vs #1)",
+        "reference": "ref.",
+        "below": "below precision",
+        "note": "Precise mode shows no digits finer than the computational uncertainty estimated from double precision and the worldline solvers (relative {rel}, scaled by the current coordinate time). It does not include the validity of the physical model (ideal clocks, Schwarzschild spacetime). Values refresh at 10–15 Hz; pause to read the finest digits."
       },
       "status": {
         "outside": "outside",
@@ -1106,7 +1114,7 @@
     "clockWorldlines": "Clock worldlines and proper time (static √(1 − 1/r), circular √(1 − 1.5/r), raindrop dτ = dT, drop from rest: cycloid)",
     "clockSignals": "Times seen: emission times and frequency ratios linked by radial light invariants (outgoing T − U(r), ingoing v)",
     "beaconEmission": "Clock light: an 8000 K blackbody transformed by the frequency ratio g, drawn at the emission-time position",
-    "beaconExaggerated": "Size of the clocks' glowing spheres (0.12 R_s, drawn larger than real) and the brightness-bump markers",
+    "beaconExaggerated": "Size of each pocket-watch clock (0.12 R_s, drawn larger than real) and its dial always facing the viewer (the proper time shown by the hands is computed)",
     "sbGravity": "Gravity: N-body + 1PN (EIH equations, adaptive Dormand–Prince 5(4))",
     "sbClockRate": "Clock rate dτ/dt = 1 − U/c² − v²/(2c²) (weak-field 1PN)",
     "sbStarModel": "Star radius, temperature, luminosity: MIST evolutionary tracks (initial mass 1, 5, 15, 25 M☉)",
@@ -1393,7 +1401,7 @@
     "seenDistantTauS": "Distant clock time now seen [s]",
     "seenDistantRatio": "Apparent rate of the distant clock (frequency ratio)",
     "finalDistantTauS": "Last distant-clock time seen before the singularity [s]",
-    "clockTickS": "Interval of brightness bumps (clock proper time) [s]",
+    "clockTickS": "Proper time per tick mark of the pocket watch [s] (second hand: 60 marks per turn)",
     "sbBodies": "Bodies",
     "sbSimTimeDays": "Elapsed coordinate time [days]",
     "sbCompactness": "Max GM/(rc²)",
@@ -1570,7 +1578,10 @@
       "min": "{v} min",
       "s": "{v} s",
       "ms": "{v} ms",
-      "us": "{v} μs"
+      "us": "{v} μs",
+      "ns": "{v} ns",
+      "ps": "{v} ps",
+      "fs": "{v} fs"
     },
     "details": "Reference clock & rewind",
     "detailsShort": "More",

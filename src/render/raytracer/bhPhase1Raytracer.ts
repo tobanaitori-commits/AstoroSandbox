@@ -133,8 +133,7 @@ uniform sampler2D uProbeLut;            // RGBA32F：(r, τ, u^T, u^r)、幅 PRO
 uniform float uProbeRadius;             // 表示半径（誇張 [ILLUSTRATIVE]）
 uniform float uProbeTemp;               // 放射体の黒体温度 [K]
 uniform float uProbeEmission;
-uniform float uProbeTick;               // 明るさの山の固有時間間隔
-uniform float uProbeTickDepth;          // 山の深さ（0 で無効：WCAG 2.3.1）
+uniform float uProbeTick;               // 文字盤の目盛 1 つの固有時間（秒針 60 目盛で 1 周、ADR 0026）
 
 const int MAX_STEPS_CAP = 800;
 
@@ -221,6 +220,117 @@ bool probeState(int i, float a, vec3 q, float eInf, out vec3 c, out float tau, o
   c = r * rh;
   eEmit = eInf * ut + ur * dot(q, rh);
   return true;
+}
+
+// ───────── 懐中時計の文字盤（ADR 0026）─────────
+// ビーコンは光線の局所方向に正対する円板（インポスター）に懐中時計を描く [ILLUSTRATIVE]。uv は表示半径 = 1 の文字盤座標
+// （+y = 天頂 +y を視線に垂直な面へ射影した向き、+x = 右）。針は放射時の固有時間 τ_emit を指す（src/ui/pocketWatch.ts と同じ規則）。
+// 色と明るさは黒体 B_ν(ν; gT) の赤方偏移をそのまま掛ける（文字盤の模様は放射率の分布として扱う）。
+vec2 probeDialUV(vec3 p, vec3 dn) {
+  vec3 up = vec3(0.0, 1.0, 0.0) - dn.y * dn;
+  if (dot(up, up) < 0.04) up = vec3(1.0, 0.0, 0.0) - dn.x * dn;
+  up = normalize(up);
+  vec3 right = cross(dn, up);
+  return vec2(dot(p, right), dot(p, up)) / uProbeRadius;
+}
+
+bool probeWatchShape(vec2 uv) {
+  if (dot(uv, uv) <= 0.86 * 0.86) return true;
+  return abs(uv.x) < 0.11 && uv.y > 0.0 && uv.y < 0.99; // 竜頭
+}
+
+float probeSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 ab = b - a;
+  float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+  return length(p - a - ab * t);
+}
+
+float probeHand(vec2 uv, float ang, float len, float tail, float w, float aa) {
+  vec2 dir = vec2(sin(ang), cos(ang));
+  float t = clamp(dot(uv, dir), -tail, len);
+  float ww = max(w * (1.0 - 0.55 * max(t, 0.0) / len), 0.6 * aa);
+  return 1.0 - smoothstep(ww, ww + aa, length(uv - dir * t));
+}
+
+// ローマ数字（懐中時計の慣習で 4 は IIII）。1 文字 4 枠：0 なし、1 = I、2 = V、3 = X
+const int ROMAN[48] = int[48](
+  1,0,0,0, 1,1,0,0, 1,1,1,0, 1,1,1,1, 2,0,0,0, 2,1,0,0,
+  2,1,1,0, 2,1,1,1, 1,3,0,0, 3,0,0,0, 3,1,0,0, 3,1,1,0);
+
+float probeGlyph(vec2 p, int g, float x0) {
+  if (g == 1) return probeSeg(p, vec2(x0, -0.5), vec2(x0, 0.5));
+  if (g == 2) return min(probeSeg(p, vec2(x0 - 0.38, 0.5), vec2(x0, -0.5)), probeSeg(p, vec2(x0 + 0.38, 0.5), vec2(x0, -0.5)));
+  return min(probeSeg(p, vec2(x0 - 0.38, 0.5), vec2(x0 + 0.38, -0.5)), probeSeg(p, vec2(x0 + 0.38, 0.5), vec2(x0 - 0.38, -0.5)));
+}
+
+float probeNumerals(vec2 uv, float ang, float aa) {
+  int k = int(floor(ang / 6.2831853 * 12.0 + 0.5)) % 12;
+  if (k < 0) k += 12;
+  float th = float(k) * 0.5235988;
+  vec2 ry = vec2(sin(th), cos(th));
+  vec2 tx = vec2(cos(th), -sin(th));
+  const float H = 0.1;
+  vec2 q = uv - 0.47 * ry;
+  vec2 p = vec2(dot(q, tx), dot(q, ry)) / H;
+  if (abs(p.y) > 0.8 || abs(p.x) > 1.4) return 0.0;
+  int n = (k == 0 ? 12 : k) - 1;
+  float wsum = 0.0;
+  for (int j = 0; j < 4; j++) {
+    int g = ROMAN[n * 4 + j];
+    if (g > 0) wsum += (g == 1 ? 0.3 : 0.76) + (j > 0 ? 0.12 : 0.0);
+  }
+  float x = -0.5 * wsum;
+  float d = 1e3;
+  for (int j = 0; j < 4; j++) {
+    int g = ROMAN[n * 4 + j];
+    if (g == 0) break;
+    float gw = g == 1 ? 0.3 : 0.76;
+    if (j > 0) x += 0.12;
+    d = min(d, probeGlyph(p, g, x + 0.5 * gw));
+    x += gw;
+  }
+  float a = aa / H;
+  return 1.0 - smoothstep(0.08, 0.08 + a, d);
+}
+
+// 文字盤の放射率（1 = 白いエナメル）。aa は画素の大きさ（文字盤座標）で、遠いと目盛・数字を省く（詳細度）
+vec3 probeDial(vec2 uv, float tau, float aa) {
+  vec3 gold = vec3(1.0, 0.74, 0.32);
+  vec3 enamel = vec3(0.97, 0.95, 0.89);
+  vec3 ink = vec3(0.06, 0.055, 0.05);
+  vec3 blued = vec3(0.08, 0.12, 0.30);
+  float rho = length(uv);
+  if (rho > 0.86) {
+    float knurl = 1.0 - 0.3 * step(0.5, fract(uv.x * 28.0)) * (1.0 - smoothstep(0.02, 0.05, aa));
+    return gold * 0.75 * knurl;
+  }
+  float ang = atan(uv.x, uv.y);
+  if (ang < 0.0) ang += 6.2831853;
+  float rim = smoothstep(0.72 - aa, 0.72 + aa, rho);
+  float bevel = 0.6 + 0.4 * cos((rho - 0.79) / 0.07 * 1.5707963) + 0.15 * uv.y;
+  vec3 c = mix(enamel, gold * bevel, rim);
+  float detail = 1.0 - smoothstep(0.03, 0.09, aa);
+  if (detail > 0.0) {
+    float dm = abs(fract(ang / 6.2831853 * 60.0 + 0.5) - 0.5) * 0.1047198 * rho;
+    float dh = abs(fract(ang / 6.2831853 * 12.0 + 0.5) - 0.5) * 0.5235988 * rho;
+    float minor = (1.0 - smoothstep(0.005, 0.005 + aa, dm)) * step(0.65, rho) * step(rho, 0.70);
+    float major = (1.0 - smoothstep(0.016, 0.016 + aa, dh)) * step(0.58, rho) * step(rho, 0.70);
+    c = mix(c, ink, max(minor, major) * detail * (1.0 - rim));
+    float numDetail = 1.0 - smoothstep(0.012, 0.03, aa);
+    if (numDetail > 0.0) c = mix(c, ink, probeNumerals(uv, ang, aa) * numDetail * (1.0 - rim));
+  } else {
+    // 遠景：12 時の印だけ
+    c = mix(c, ink, (1.0 - smoothstep(0.05, 0.05 + aa, length(uv - vec2(0.0, 0.62)))) * (1.0 - rim));
+  }
+  float s = tau / max(uProbeTick, 1e-6);
+  float hh = probeHand(uv, 6.2831853 * fract(s / 43200.0), 0.36, 0.06, 0.045, aa);
+  float hm = probeHand(uv, 6.2831853 * fract(s / 3600.0), 0.56, 0.08, 0.032, aa);
+  float hs = probeHand(uv, 6.2831853 * fract(s / 60.0), 0.64, 0.16, 0.012, aa);
+  c = mix(c, blued, max(hh, hm));
+  c = mix(c, vec3(0.75, 0.08, 0.05), hs);
+  c = mix(c, gold, 1.0 - smoothstep(0.035, 0.035 + aa, rho));
+  if (uBand != 0) c = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722)));
+  return c;
 }
 
 // ───────── 降着円盤 ─────────
@@ -411,6 +521,11 @@ void main() {
   float tBack = 0.0;
   int volSamples = 0;
   int steps = (isGround || eInf <= 0.0) ? 0 : uMaxSteps;
+  // 懐中時計の文字盤（当たった光線だけ、ループの後で模様を付ける：画素の大きさを微分で取るため）
+  bool pHit = false;
+  vec2 pUV = vec2(0.0);
+  float pTau = 0.0;
+  vec3 pE = vec3(0.0);
 
   for (int i = 0; i < MAX_STEPS_CAP; i++) {
     if (i >= steps) break;
@@ -503,12 +618,16 @@ void main() {
         if (!probeState(pi, a, q, eInf, c, tau, eEmit)) continue;
         float t = segSphere(x, xn, c, uProbeRadius);
         if (t < 0.0) continue;
+        vec2 uv = probeDialUV(mix(x, xn, t) - c, normalize(xn - x));
+        if (!probeWatchShape(uv)) continue;
         float g = 1.0 / max(eEmit, 1e-6);
-        float tick = 1.0 - uProbeTickDepth * (0.5 - 0.5 * cos(6.2831853 * tau / max(uProbeTick, 1e-6)));
         vec3 e;
         if (uBand == 0) e = p1Blackbody(g * uProbeTemp) * uProbeEmission;
         else e = vec3(p1PlanckRatio(uBandTheta, g * uProbeTemp, uProbeTemp));
-        col += trans * e * tick;
+        pHit = true;
+        pUV = uv;
+        pTau = tau;
+        pE = trans * e;
         trans = 0.0;
         fate = 3;
         hitProbe = true;
@@ -540,6 +659,10 @@ void main() {
   fp = clamp(fp, uPixelAngle * 0.2, 0.06);
 
   if (fate == 0) fate = (dot(x, dxF) > 0.0 && steps > 0) ? 2 : (steps > 0 ? 1 : 0);
+
+  // 文字盤：隣の画素との uv の差が画素の大きさ（レンズ込み）。縁の画素は隣が外れて大きくなる → 粗い描き方になるだけ
+  vec2 pfw = fwidth(pUV);
+  if (pHit) col += pE * probeDial(pUV, pTau, clamp(max(pfw.x, pfw.y), 2e-3, 0.5));
 
   if (!isGround && fate == 2) {
     vec4 scint = vec4(0.0);
@@ -664,7 +787,6 @@ export class BhPhase1Raytracer {
       uProbeTemp: n(8000),
       uProbeEmission: n(3),
       uProbeTick: n(2),
-      uProbeTickDepth: n(0),
     };
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));

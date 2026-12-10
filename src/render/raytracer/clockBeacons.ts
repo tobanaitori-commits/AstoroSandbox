@@ -25,7 +25,8 @@ export function niceCeil(x: number): number {
 }
 
 /**
- * 明るさの山の間隔 P（固有時間）：届く山の頻度 ≤ (dT/実秒)/P ≤ 1.5 Hz になるよう 1, 2, 5 × 10^k で選ぶ（WCAG 2.3.1）。
+ * 文字盤の目盛 1 つの固有時間 P：届く目盛の頻度 ≤ (dT/実秒)/P ≤ 1.5 Hz になるよう 1, 2, 5 × 10^k で選ぶ
+ * （秒針が 1 周 ≥ 40 実秒で読める速さ。ADR 0026 §2.2）。
  * 進んでいないときは前の値のまま。
  */
 export function nextProbeTick(prev: number, simDt: number, dtReal: number): number {
@@ -86,7 +87,7 @@ export function writeClockBeacons(
   u.uProbeCount.value = n;
   u.uProbeRadius.value = PROBE_DISPLAY_RADIUS;
   u.uProbeTemp.value = PROBE_TEMP_K;
-  u.uProbeEmission.value = 3;
+  u.uProbeEmission.value = 2; // 文字盤が白飛びしない明るさ（ADR 0026）
+  // 目盛 1 つの固有時間。針の回転は明るさの点滅ではないので、prefers-reduced-motion でも止めない（ADR 0026 §2.3）
   u.uProbeTick.value = o.tick;
-  u.uProbeTickDepth.value = prefersReducedMotion() ? 0 : 0.5;
 }

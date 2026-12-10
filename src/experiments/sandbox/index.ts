@@ -257,7 +257,7 @@ class SandboxExperiment implements ExperimentModule {
   /** 時計を解放した世界の時刻 [t₀] */
   private clockStart = 0;
   private clockNow: ClockNow[] = [];
-  /** 時計の座標時 T [r_s/c]・遠方の観測者の半径 [r_s]（いなければ NaN）・ビーコンの明るさの山の間隔 [r_s/c] */
+  /** 時計の座標時 T [r_s/c]・遠方の観測者の半径 [r_s]（いなければ NaN）・懐中時計の目盛 1 つの固有時間 [r_s/c] */
   private clockT = 0;
   private clockRd = Number.NaN;
   private clockTick = 1;
