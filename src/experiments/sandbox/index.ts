@@ -1,3 +1,4 @@
+import { panTarget, zoomAboutCursor } from '../../core/cameraZoom';
 import * as THREE from 'three';
 import type { CameraKeyframe } from '../../core/cameraPath';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
@@ -267,6 +268,8 @@ class SandboxExperiment implements ExperimentModule {
   private camPos: Float64Vec3 = [0, 0, 0];
   private scale = 1;
   private heightPx = 1;
+  /** ホイール・平行移動（ADR 0031）で触るカメラのリグ（step で受け取る） */
+  private rigRef: EngineContext['cameraRig'] | null = null;
   private motion = 0;
   private readonly prevQuat = new THREE.Quaternion();
   private hasPrev = false;
@@ -790,6 +793,7 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   step(ctx: EngineContext, dt: number): void {
+    this.rigRef = ctx.cameraRig;
     this.elapsed = ctx.elapsedSeconds;
     this.closeClock += dt;
     const T = this.dynamicalTime();
@@ -920,6 +924,50 @@ class SandboxExperiment implements ExperimentModule {
       tr.push(p[0], p[1], p[2]);
       if (tr.length > 3 * TRAIL_POINTS) tr.splice(0, tr.length - 3 * TRAIL_POINTS);
     }
+  }
+
+  // ── カメラの操作（ADR 0031）────────────────────────────────
+
+  private rigOffsetDir(): [number, number, number] {
+    const rig = this.rigRef!;
+    const cp = Math.cos(rig.pitch);
+    return [cp * Math.sin(rig.yaw), Math.sin(rig.pitch), cp * Math.cos(rig.yaw)];
+  }
+
+  /** ホイール：Ctrl で視野角（背景も拡大）。自由なカメラではカーソルの下の点を中心に寄る・離れる（天体を追っているときは注視点へ） */
+  wheel(ndcX: number, ndcY: number, deltaY: number, mods: DragModifiers): boolean {
+    const rig = this.rigRef;
+    if (!rig) return false;
+    const f = Math.exp(deltaY * 0.0015);
+    if (mods.ctrl) {
+      if (this.obsCamActive) return false;
+      this.fovDeg = Math.max(VIEW_FOV_RANGE.min, Math.min(VIEW_FOV_RANGE.max, this.fovDeg * f));
+      this.post?.resetHistory();
+      return true;
+    }
+    if (this.obsCamActive || this.focusId !== null || this.drag) return false;
+    const d2 = Math.max(DISTANCE_LIMITS.min, Math.min(DISTANCE_LIMITS.max, rig.distance * f));
+    const z = zoomAboutCursor(this.target(), rig.distance, this.rigOffsetDir(), [ndcX, ndcY], this.camera.fov, this.camera.aspect, d2 / rig.distance);
+    this.center = z.target;
+    rig.target = z.target;
+    rig.distance = d2;
+    this.post?.resetHistory();
+    return true;
+  }
+
+  /** Shift＋ドラッグ：注視点を平行に動かす（天体を追っていたら追うのをやめる） */
+  pan(dxPx: number, dyPx: number): boolean {
+    const rig = this.rigRef;
+    if (!rig || this.obsCamActive) return false;
+    if (this.focusId !== null) {
+      this.center = this.target();
+      this.focusId = null;
+    }
+    const t = panTarget(this.center, rig.distance, this.rigOffsetDir(), dxPx, dyPx, this.camera.fov, this.heightPx);
+    this.center = t;
+    rig.target = t;
+    this.post?.resetHistory();
+    return true;
   }
 
   // ── 描画 ──────────────────────────────────────────────────

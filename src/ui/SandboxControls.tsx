@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { EngineTelemetry, TelemetryValue } from '../core/types';
 import { BANDS, TONE_MAPS } from '../experiments/bh-showcase/params';
-import { PLACE_PLANES, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params';
+import { PLACE_PLANES, SANDBOX_PRESET_GROUPS, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params';
 import type { TranslateFn } from '../i18n';
 import { BODY_RANGES, STAR_INITIAL_MASSES, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
 import { decodeSceneCode, sceneToText } from '../world/sceneCode';
@@ -467,13 +467,27 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
   return (
     <Panel title={t('experiments.sandbox.title')}>
       <SubHeading>{t('hud.presets')}</SubHeading>
-      <div className="flex flex-col gap-1">
-        {SANDBOX_PRESET_IDS.map((id) => (
-          <ToggleButton key={id} active={s.preset === id} onClick={() => send('preset', id)}>
-            {t(`sandbox.presets.${id}.title`)}
-          </ToggleButton>
+      <select
+        aria-label={t('hud.presets')}
+        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+        value={typeof s.preset === 'string' && (SANDBOX_PRESET_IDS as readonly string[]).includes(s.preset) ? s.preset : ''}
+        onChange={(e) => {
+          if (e.target.value !== '') send('preset', e.target.value);
+        }}
+      >
+        <option value="" disabled>
+          {t('sandbox.presetCustom')}
+        </option>
+        {SANDBOX_PRESET_GROUPS.map((g) => (
+          <optgroup key={g.id} label={t(`sandbox.presetGroups.${g.id}`)}>
+            {g.ids.map((id) => (
+              <option key={id} value={id}>
+                {t(`sandbox.presets.${id}.title`)}
+              </option>
+            ))}
+          </optgroup>
         ))}
-      </div>
+      </select>
       {typeof s.preset === 'string' && s.preset !== '' && note(`sandbox.presets.${s.preset}.desc`)}
 
       <SubHeading>{t('sandbox.bodies')}</SubHeading>

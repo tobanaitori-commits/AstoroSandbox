@@ -91,6 +91,18 @@ export const SANDBOX_PRESET_IDS = [
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
+
+/** 右のパネルのドロップダウンの分類（名前は i18n の sandbox.presetGroups.<id>） */
+export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly SandboxPresetId[] }[] = [
+  { id: 'solar', ids: ['sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
+  { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
+  {
+    id: 'blackHole',
+    ids: ['bh-precession', 'bh-companion', 'bh-infall', 'bh-hover-vs-fall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-high-spin-shadow', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
+  },
+  { id: 'compact', ids: ['neutron-star-binary', 'pulsar-lensing', 'white-dwarf', 'brown-dwarf', 'gas-giant-ring'] },
+  { id: 'other', ids: ['empty'] },
+];
 export const DEFAULT_SANDBOX_PRESET_ID: SandboxPresetId = 'sun-earth';
 
 const RAW: Record<SandboxPresetId, unknown> = {

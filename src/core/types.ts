@@ -262,6 +262,13 @@ export interface ExperimentModule {
   dragStart?(ndcX: number, ndcY: number, mods: DragModifiers): boolean;
   dragMove?(ndcX: number, ndcY: number, mods: DragModifiers): void;
   dragEnd?(): void;
+  /**
+   * ホイール（ADR 0031）。ndc はカーソルの位置。true なら実験が処理した（既定の距離のズームはしない）。
+   * sandbox：カーソルの位置を中心に寄る・離れる、Ctrl＋ホイールで視野角
+   */
+  wheel?(ndcX: number, ndcY: number, deltaY: number, mods: DragModifiers): boolean;
+  /** 物をつかんでいない左ドラッグで Shift を押しているとき：平行移動（px、右・下が正）。true なら処理した（視線は回さない） */
+  pan?(dxPx: number, dyPx: number): boolean;
   /** 品質プリセット・解像度の変更通知 */
   onResize?(ctx: EngineContext): void;
 

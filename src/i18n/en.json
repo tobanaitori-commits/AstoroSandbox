@@ -9,7 +9,7 @@
     "controlsHintSurface": "Drag: look around / Wheel: field of view / H: toggle HUD",
     "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover.",
     "controlsHintClocks": "Drag: look around / Wheel: field of view / Right-click: place & actions / Click: select / Space: pause / Ctrl+Z: undo / H: HUD",
-    "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
+    "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom towards the cursor / Ctrl+Wheel: field of view (magnifies the background) / Shift+Drag: pan / Right-click: place & actions / Click: select / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
   },
   "hud": {
     "autoExposure": {
@@ -1893,7 +1893,15 @@
     "standNote": "Stand on the photosphere at the star's pole and look up (drag to look, wheel for field of view). Sun-like stars only.",
     "standSurfaceOn": "Stand on the surface",
     "standSurfaceOff": "Leave the surface",
-    "standSurfaceNote": "Stand on a 50 m hill at 35° N (the cloud tops for Venus-like planets) and look at the sky and horizon (drag to look, yaw 0 is north; wheel for field of view). Day and night follow the planet's rotation. The sky comes from the precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative."
+    "standSurfaceNote": "Stand on a 50 m hill at 35° N (the cloud tops for Venus-like planets) and look at the sky and horizon (drag to look, yaw 0 is north; wheel for field of view). Day and night follow the planet's rotation. The sky comes from the precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative.",
+    "presetGroups": {
+      "solar": "Sun and Solar System",
+      "nbody": "N-body problems",
+      "blackHole": "Black holes",
+      "compact": "Compact objects and planets",
+      "other": "Other"
+    },
+    "presetCustom": "(your own arrangement)"
   },
   "credits": {
     "title": "Data and image sources",

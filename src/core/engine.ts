@@ -640,7 +640,9 @@ export class CoreEngine {
         if (ndc && moved) this.module?.dragMove?.(ndc[0], ndc[1], mods(e));
         return;
       }
-      this.rig.rotate(e.clientX - lastX, e.clientY - lastY);
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (!(e.shiftKey && !this.offlineActive && this.module?.pan?.(dx, dy))) this.rig.rotate(dx, dy);
       lastX = e.clientX;
       lastY = e.clientY;
     };
@@ -658,6 +660,8 @@ export class CoreEngine {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      const ndc = this.toNdc(e.clientX, e.clientY);
+      if (ndc && !this.offlineActive && this.module?.wheel?.(ndc[0], ndc[1], e.deltaY, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey })) return;
       this.rig.zoom(e.deltaY);
     };
     const menu = (e: MouseEvent) => {
