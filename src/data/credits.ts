@@ -59,6 +59,14 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     files: ['earth-bmng-july.jpg', 'earth-water.png'],
   },
   {
+    id: 'nasaBlackMarble',
+    attribution: 'NASA Earth Observatory — Black Marble 2016 (Earth at Night), Suomi NPP VIIRS Day/Night Band (M. Román, NASA GSFC)',
+    license: 'Public Domain (NASA imagery, not copyrighted)',
+    licenseUrl: 'https://www.nasa.gov/nasa-brand-center/images-and-media/',
+    url: 'https://earthobservatory.nasa.gov/features/NightLights',
+    files: ['earth-blackmarble-2016.jpg'],
+  },
+  {
     id: 'astronomyEngine',
     attribution: 'Astronomy Engine (Don Cross)',
     license: 'MIT License',

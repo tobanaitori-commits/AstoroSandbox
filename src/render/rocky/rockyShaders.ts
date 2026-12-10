@@ -256,6 +256,9 @@ function surface(regime: PlanetRegime): string {
   // 雲頂のむら：厚い雲（アルベド約 0.8）と薄い雲・切れ目（下が透ける）[ILLUSTRATIVE の模様]
   float ctex = p1FbmRot(rotY(n, -(uSpin * 1.04 + 0.002 * uTime)) * 7.0 + uSeed.yzx, 4);
   col = mix(col, vec3(0.8) * illum * (0.82 + 0.3 * ctex) + 0.002, cloud * mix(0.7, 0.96, smoothstep(0.35, 0.65, ctex)));
+  ${regime === 'temperate' ? `// 夜の街の明かり（Black Marble、ADR 0041）：雲が光を散らして弱める（厚い雲で約 15% が抜ける）[APPROXIMATION]。
+  // 地表に立つときは足もとの地面には出さない（町の明かりは風景「町」が描く）
+  if (uEarth * uEarthOn > 0.5 && gSurfaceView < 0.5) col += cityNightDisplay(earthLights(q, -1.0) * SUN_E * (1.0 - 0.85 * cloud), mu0s);` : ''}
   col = aerial(col, vWorld, V);
   float T = ${regime === 'icy' ? '230.0' : '288.0'} - 40.0 * lat * lat - 25.0 * cloud;
   vec4 gains = vec4(0.5, 0.55, 0.0, 1.0);
@@ -784,6 +787,8 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
       float cl = smoothstep(0.54, 0.72, p1FbmRot(vec3(wq.x, wq.y * 1.8, wq.z) * 1.2 + vec3(3.1, 1.7, 0.4), 5));
       a = mix(a, vec3(0.7), cl);
       Li = a * max(mu0, 0.0) * SUN_E * starColor();
+      // 夜の街の明かり（ADR 0041）
+      if (uEarthOn > 0.5) Li += cityNightDisplay(earthLights(tq, clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0)) * SUN_E * (1.0 - 0.85 * cl), mu0);
       float limb = pow(1.0 - mu, 3.0);
       Li += vec3(0.1, 0.22, 0.55) * 0.12 * smoothstep(-0.15, 0.3, mu0) * (0.3 + 2.0 * limb) * SUN_E * starColor();
     } else if (mode > 0.5) {

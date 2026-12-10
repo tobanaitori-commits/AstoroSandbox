@@ -1,17 +1,35 @@
 import * as THREE from 'three';
+import { DAY_PER_NIGHT } from '../sandbox/cometLayer';
 
 /**
  * 地球の地表の画像（ADR 0027 追記）：NASA Earth Observatory の Blue Marble Next Generation（2004 年 7 月、雲なし、
  * R. Stöckli et al.）を 4096×2048 に縮めたもの（public/data/earth-bmng-july.jpg）と、そこから作った海の割合
  * （public/data/earth-water.png、2048×1024。青が強く暗い画素を海とした）。正距円筒図法で、左端が経度 −180°、上端が北緯 90°。
  * 読み込む前は uEarthOn = 0（作った模様のまま）。
+ * 夜の街の明かり（ADR 0041）：NASA Earth Observatory の Black Marble 2016（Suomi NPP VIIRS の昼夜バンド、M. Román et al.）の 3 km 版から、
+ * 背景の青い陸（Y − 0.53 B ≤ 0）を引いて街の光だけにし、線形の光で 4096×2048 に縮めたもの（public/data/earth-blackmarble-2016.jpg、
+ * 灰色、γ 2.2 で符号化、いちばん明るい画素 = 1）。
  */
+export const EARTH_LIGHTS_FILE = 'earth-blackmarble-2016.jpg';
+/**
+ * 街の明かりの放射輝度：画像の 1（大都市の中心）を、真上から日が当たる白いランベルト面（SUN_E）の 1.5×10⁻⁵ 倍にする。
+ * VIIRS DNB で大都市の中心は約 2×10⁻⁷ W/cm²/sr = 2×10⁻³ W/m²/sr、同じ帯域（500〜900 nm、約 600 W/m²）の白い面は約 190 W/m²/sr [APPROXIMATION]。
+ * 色は高圧ナトリウム灯と白色 LED の混ざり（暖かい白）。
+ */
+export const CITY_LIGHT_RATIO = 1.5e-5;
+/**
+ * 表示：街の明かりは星・夜光と同じ夜の尺度で見せる（昼の尺度のままでは 10⁻⁵ で見えない。目・長時間露光の写真の見え方）。
+ * 昼の尺度の放射輝度を DAY_PER_NIGHT で夜の値にし（大都市の中心で約 23、夜光は 0.02）、CITY_NIGHT_CAP で頭打ちにする。
+ * 太陽が地平線の上にある所（昼側）では出さない（実際に昼の光の 10⁻⁵ で見えない）[ILLUSTRATIVE]
+ */
+export const CITY_NIGHT_CAP = 3;
 export const EARTH_IMAGE_FILE = 'earth-bmng-july.jpg';
 export const EARTH_WATER_FILE = 'earth-water.png';
 
 export const earthUniforms = {
   uEarthTex: { value: null as THREE.Texture | null },
   uEarthWater: { value: null as THREE.Texture | null },
+  uEarthLights: { value: null as THREE.Texture | null },
   uEarthOn: { value: 0 },
 };
 
@@ -34,10 +52,15 @@ export function loadEarthImages(): Promise<boolean> {
   if (loading) return loading;
   const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
   const loader = new THREE.TextureLoader();
-  loading = Promise.all([loader.loadAsync(`${base}data/${EARTH_IMAGE_FILE}`), loader.loadAsync(`${base}data/${EARTH_WATER_FILE}`)])
-    .then(([img, water]) => {
+  loading = Promise.all([
+    loader.loadAsync(`${base}data/${EARTH_IMAGE_FILE}`),
+    loader.loadAsync(`${base}data/${EARTH_WATER_FILE}`),
+    loader.loadAsync(`${base}data/${EARTH_LIGHTS_FILE}`),
+  ])
+    .then(([img, water, lights]) => {
       earthUniforms.uEarthTex.value = prep(img);
       earthUniforms.uEarthWater.value = prep(water);
+      earthUniforms.uEarthLights.value = prep(lights);
       earthUniforms.uEarthOn.value = 1;
       return true;
     })
@@ -49,6 +72,7 @@ export function loadEarthImages(): Promise<boolean> {
 export const GLSL_EARTH = /* glsl */ `
 uniform sampler2D uEarthTex;
 uniform sampler2D uEarthWater;
+uniform sampler2D uEarthLights;
 uniform float uEarthOn;
 uniform float uEarth;
 vec2 earthUv(vec3 q) {
@@ -66,6 +90,29 @@ vec4 earthSample(vec3 q) {
   vec3 c = textureGrad(uEarthTex, uv, dx, dy).rgb;
   float w = textureGrad(uEarthWater, uv, dx * 0.5, dy * 0.5).r;
   return vec4(pow(c, vec3(2.2)), w);
+}
+// 夜の街の明かり（放射輝度、SUN_E に対する比。ADR 0041）。lod < 0 なら画面の微分で選ぶ
+const vec3 CITY_COL = vec3(1.0, 0.78, 0.52) / 0.808;
+vec3 earthLights(vec3 q, float lod) {
+  vec2 uv = earthUv(q);
+  float l;
+  if (lod < 0.0) {
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+    vec2 ub = vec2(fract(uv.x + 0.5), uv.y);
+    vec2 dxb = dFdx(ub);
+    vec2 dyb = dFdy(ub);
+    if (abs(dxb.x) + abs(dyb.x) < abs(dx.x) + abs(dy.x)) { dx.x = dxb.x; dy.x = dyb.x; }
+    l = textureGrad(uEarthLights, uv, dx, dy).r;
+  } else {
+    l = textureLod(uEarthLights, uv, lod).r;
+  }
+  return CITY_COL * (pow(l, 2.2) * ${CITY_LIGHT_RATIO.toExponential(3)});
+}
+// 昼の尺度の放射輝度 rad（SUN_E を掛けた値）→ 夜の尺度の表示。mu0 はその地点の太陽の高度の sin
+vec3 cityNightDisplay(vec3 rad, float mu0) {
+  vec3 n = rad / ${DAY_PER_NIGHT.toExponential(6)};
+  return n / (1.0 + n / ${CITY_NIGHT_CAP.toFixed(2)}) * (1.0 - smoothstep(-0.1, 0.03, mu0));
 }
 // 粗い段（雲の量の判定。微分を使わない）
 vec4 earthSampleLod(vec3 q, float lod) {
