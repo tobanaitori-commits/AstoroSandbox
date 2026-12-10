@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
+import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockyVertex } from './rockyShaders';
 
 /**
@@ -81,14 +82,16 @@ export class RockyScene {
     let g = this.groups.get(regime);
     if (g) return g;
     g = new THREE.Group();
-    this.mesh(new THREE.SphereGeometry(1, 192, 128), this.material(rockyVertex, rockyFragment(regime), this.body), g);
     const atmo = REGIME_ATMOSPHERE[regime];
+    // 大気の前計算の表（V3 第 2 段。大気ごとに 1 回）
+    const luts = atmo ? atmosphereUniforms(atmo) : {};
+    this.mesh(new THREE.SphereGeometry(1, 192, 128), this.material(rockyVertex, rockyFragment(regime), { ...this.body, ...luts }), g);
     if (atmo) {
       // 大気の上端を少し外まで覆う殻（加算）。裏面を描くので、カメラが大気の中にいても描ける
       const top = 1 + atmo.topM / atmo.planetRadiusM;
       this.mesh(
         new THREE.SphereGeometry(top * 1.002, 128, 96),
-        this.material(rockyVertex, rockyRimFragment(regime), this.body, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }),
+        this.material(rockyVertex, rockyRimFragment(regime), { ...this.body, ...luts }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }),
         g,
         1,
       );

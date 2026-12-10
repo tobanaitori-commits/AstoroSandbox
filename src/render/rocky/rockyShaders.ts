@@ -127,23 +127,19 @@ vec3 bumpNormal(vec3 n, vec3 grad, float s) {
 }
 `;
 
-/** 大気のある区分：地表の照度（直射 + 2 流の天空光）と、視線の大気遠近法 */
+/** 大気のある区分：地表の照度（直射 + 天空照度の表）と、視線の大気遠近法（ADR 0027 V3 第 2 段） */
 const ATMO_HELPERS = /* glsl */ `
-// 地表の照度 = 直射 + 散乱で抜けた光の約半分の拡散光（2 流の近似）[APPROXIMATION]
 vec3 groundIllum(vec3 n, vec3 nb, vec3 sunDir) {
   vec3 sunAt = at_sunTransmittance(n * 1.00002, sunDir);
-  float mu0 = dot(nb, sunDir);
-  float muG = dot(n, sunDir);
-  vec3 sky = 0.5 * (1.0 - sunAt) * smoothstep(-0.1, 0.15, muG);
-  return sunAt * max(mu0, 0.0) + sky * max(muG + 0.1, 0.0);
+  return sunAt * max(dot(nb, sunDir), 0.0) + at_skyIrradiance(dot(n, sunDir));
 }
+// 地表の放射輝度は albedo·E·SUN_E（1/π を SUN_E に含めた単位）なので、空の放射輝度 L は π·SUN_E を掛ける
 vec3 aerial(vec3 col, vec3 worldPos, vec3 V) {
   vec2 at = at_sphere(cameraPosition, -V, AT_TOP);
   float tSurf = length(worldPos - cameraPosition);
   vec3 tv;
-  vec3 ins = at_scatter(cameraPosition, -V, max(at.x, 0.0), tSurf, uSunDir, uAtmoSteps, true, tv);
-  vec3 tEff = tv + 0.5 * (1.0 - tv);
-  return col * tEff + ins * SUN_E * 2.0 * starColor();
+  vec3 ins = at_scatter(cameraPosition, -V, max(at.x, 0.0), tSurf, uSunDir, uAtmoSteps, 1, tv);
+  return col * tv + ins * SUN_E * AT_PI * starColor();
 }
 `;
 
@@ -330,8 +326,8 @@ void main() {
   vec2 ground = at_sphere(cameraPosition, d, 1.0);
   if (top.x > top.y || top.y <= 0.0 || (ground.x < ground.y && ground.y > 0.0)) discard;
   vec3 tv;
-  vec3 ins = at_scatter(cameraPosition, d, max(top.x, 0.0), top.y, uSunDir, uAtmoSteps, false, tv);
-  vec3 col = ins * SUN_E * 2.0 * starColor();
+  vec3 ins = at_scatter(cameraPosition, d, max(top.x, 0.0), top.y, uSunDir, uAtmoSteps, 0, tv);
+  vec3 col = ins * SUN_E * AT_PI * starColor();
   if (uBand == 4) col = vec3(0.0);
   fragColor = rockyOutput(col, vec4(0.2, 1.1, 0.02, 0.0), 1.0);
 }

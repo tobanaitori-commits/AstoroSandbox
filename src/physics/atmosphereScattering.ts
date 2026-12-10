@@ -27,6 +27,8 @@ export interface AtmosphereParams {
   ozoneHalfWidthM: number;
   /** ミーの粒子（塵）の色ごとの吸収 [1/m]（地表の値、ミーと同じ高さの尺度）。火星の塵が青を吸う */
   mieAbsorptionPerM?: Rgb;
+  /** 地面のアルベド（多重散乱の表の地面の反射。既定 0.3） */
+  groundAlbedo?: number;
 }
 
 export const EARTH_ATMOSPHERE: AtmosphereParams = {
@@ -64,6 +66,7 @@ export const MARS_ATMOSPHERE: AtmosphereParams = {
   ozoneCenterM: 25_000,
   ozoneHalfWidthM: 15_000,
   mieAbsorptionPerM: [0.02, 0.05, 0.2].map((a) => MARS_DUST_EXT * a) as Rgb,
+  groundAlbedo: 0.25,
 };
 
 /**
@@ -85,6 +88,8 @@ export const VENUS_CLOUD_TOP_ATMOSPHERE: AtmosphereParams = {
   ozoneCenterM: 25_000,
   ozoneHalfWidthM: 15_000,
   mieAbsorptionPerM: [0, 0.02, 0.1].map((a) => (0.15 / 4_000) * a) as Rgb,
+  // 雲頂（硫酸の雲）のアルベド
+  groundAlbedo: 0.75,
 };
 
 /** レイリーの位相関数 3/(16π)(1 + μ²) */

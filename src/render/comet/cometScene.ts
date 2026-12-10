@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { ATMOSPHERE_STEPS } from '../atmosphere/atmosphereGlsl';
+import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
+import { EARTH_ATMOSPHERE } from '../../physics/atmosphereScattering';
 import type { CometViewId } from '../../experiments/comet-showcase/params';
 import {
   JUPITER,
@@ -234,16 +236,18 @@ export class CometScene {
 
     // ── 地球 ──
     const sphere = () => new THREE.SphereGeometry(1, 192, 128);
-    this.mesh(sphere(), this.material(meshVertex, earthFragment, { ...sunDir(EARTH_SUN), uSpin: this.earthSpin, uAtmoSteps: this.atmoSteps }), this.earth);
+    // 大気の前計算の表（V3 第 2 段）
+    const atmo = atmosphereUniforms(EARTH_ATMOSPHERE);
+    this.mesh(sphere(), this.material(meshVertex, earthFragment, { ...sunDir(EARTH_SUN), uSpin: this.earthSpin, uAtmoSteps: this.atmoSteps, ...atmo }), this.earth);
     this.mesh(
       new THREE.SphereGeometry(1.05, 128, 96),
-      this.additive(meshVertex, atmosphereFragment, { ...sunDir(EARTH_SUN), uAtmoSteps: this.atmoSteps }),
+      this.additive(meshVertex, atmosphereFragment, { ...sunDir(EARTH_SUN), uAtmoSteps: this.atmoSteps, ...atmo }),
       this.earth,
       1,
     );
 
     // ── 地表の風景 ──
-    this.mesh(dome(), this.additive(domeVertex, airglowFragment, sunDir(SURFACE_SUN), { side: THREE.BackSide, depthTest: false }), this.surface, 10);
+    this.mesh(dome(), this.additive(domeVertex, airglowFragment, { ...sunDir(SURFACE_SUN), uAtmoSteps: this.atmoSteps, ...atmo }, { side: THREE.BackSide, depthTest: false }), this.surface, 10);
     // 彗星より後（透明パスの最後）に描いて手前を隠す
     this.mesh(
       dome(),

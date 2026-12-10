@@ -312,10 +312,8 @@ void main() {
   vec3 sunAtGround = at_sunTransmittance(n * 1.00002, uSunDir);
   float diffuse = max(mu0, 0.0);
   vec3 sunColor = sunAtGround;
-  // 地表の照度 = 直射 + 空からの散乱光。散乱で抜けた光の約半分が下向きの拡散光として届く（2 流の近似）[APPROXIMATION]
-  // 単散乱だけでは多重散乱の分が抜けて、地表と雲が暗く赤く出る
-  vec3 sky = 0.5 * (1.0 - sunAtGround) * smoothstep(-0.1, 0.15, mu0);
-  vec3 illum = sunAtGround * diffuse + sky * max(mu0 + 0.1, 0.0);
+  // 地表の照度 = 直射 + 空からの散乱光（天空照度の表：単散乱 + 多重散乱、Hillaire 2020）[V3 第 2 段]
+  vec3 illum = sunAtGround * diffuse + at_skyIrradiance(mu0);
   // 雲の影：地表から太陽へ向かう光線が雲の層（約 10 km）を通る点の雲の量 [APPROXIMATION]
   float shadow = mu0 > 0.0 ? earthCloud(normalize(n + uSunDir * (0.0016 / max(mu0, 0.08)))) : 0.0;
   vec3 col = albedo * illum * SUN_E * (1.0 - 0.75 * shadow * (1.0 - cloud));
@@ -333,10 +331,9 @@ void main() {
   vec2 at = at_sphere(cameraPosition, -V, AT_TOP);
   float tSurf = length(vWorld - cameraPosition);
   vec3 tv;
-  vec3 ins = at_scatter(cameraPosition, -V, max(at.x, 0.0), tSurf, uSunDir, uAtmoSteps, true, tv);
-  // 視線から散乱で抜けた光の一部は、周りから散乱で戻ってくる（多重散乱。同じ 2 流の近似で半分）[APPROXIMATION]
-  vec3 tEff = tv + 0.5 * (1.0 - tv);
-  col = col * tEff + ins * SUN_E * 2.0;
+  vec3 ins = at_scatter(cameraPosition, -V, max(at.x, 0.0), tSurf, uSunDir, uAtmoSteps, 1, tv);
+  // 地表の放射輝度は albedo·E·SUN_E（1/π を SUN_E に含めた単位）なので、空の放射輝度 L は π·SUN_E を掛ける
+  col = col * tv + ins * SUN_E * AT_PI;
 
   // 夜の街の明かり：沿岸と人口の集まる場所（演出）
   float night = 1.0 - smoothstep(-0.12, 0.06, mu0);
@@ -373,28 +370,35 @@ void main() {
   vec2 ground = at_sphere(cameraPosition, d, 1.0);
   if (top.x > top.y || top.y <= 0.0 || (ground.x < ground.y && ground.y > 0.0)) discard;
   vec3 tv;
-  vec3 ins = at_scatter(cameraPosition, d, max(top.x, 0.0), top.y, uSunDir, uAtmoSteps, false, tv);
-  // 多重散乱の分を 2 倍で近似（地表の大気遠近法と同じ）[APPROXIMATION]
-  fragColor = cometOutput(ins * 1.8 * 2.0, vec4(0.2, 1.1, 0.02, 0.35), 1.0);
+  vec3 ins = at_scatter(cameraPosition, d, max(top.x, 0.0), top.y, uSunDir, uAtmoSteps, 0, tv);
+  // 単散乱 + 多重散乱（表）。単位は地表と同じ π·SUN_E
+  fragColor = cometOutput(ins * 1.8 * AT_PI, vec4(0.2, 1.1, 0.02, 0.35), 1.0);
 }
 `;
 
 // ───────────────────────────── 地表から ─────────────────────────────
 
+/**
+ * 地表から見上げる空（ADR 0027 V3 第 2 段）：観測者（海抜 0、地球の半径 = 1 の単位で (0, 1, 0)）から大気の上端までの
+ * 単散乱 + 多重散乱（表）。太陽が地平線の下 15.7° なので、空は地平線の太陽の側にわずかな薄明が残るだけになる。
+ * 高さ約 90 km の大気光（緑の帯）の明るさは演出 [ILLUSTRATIVE]。
+ */
 export const airglowFragment = /* glsl */ `
 ${PLAIN_HEADER}
+${EARTH_ATMO}
 uniform vec3 uSunDir;
+uniform int uAtmoSteps;
 in vec3 vDir;
+const float SUN_E = 1.8;
 void main() {
   vec3 d = normalize(vDir);
   float el = asin(clamp(d.y, -1.0, 1.0));
-  vec2 h = d.xz / max(length(d.xz), 1e-5);
-  vec2 s = uSunDir.xz / max(length(uSunDir.xz), 1e-5);
-  float toward = pow(clamp(0.5 + 0.5 * dot(h, s), 0.0, 1.0), 4.0);
-  float up = max(el, 0.0);
-  vec3 col = vec3(0.20, 0.085, 0.035) * exp(-up / 0.07) * toward;
-  col += vec3(0.012, 0.028, 0.070) * exp(-up / 0.28) * (0.35 + toward);
-  // 高度約 90 km の大気光（地平線の少し上の淡い緑の帯）
+  // 地平線の下は地面（horizonFragment が隠す）。地平線のすぐ下まで空を描いて継ぎ目を出さない
+  vec3 dd = normalize(vec3(d.x, max(d.y, 0.002), d.z));
+  vec3 ro = vec3(0.0, 1.0 + 1e-6, 0.0);
+  vec2 top = at_sphere(ro, dd, AT_TOP);
+  vec3 tv;
+  vec3 col = at_scatter(ro, dd, 0.0, top.y, uSunDir, uAtmoSteps, 2, tv) * SUN_E * AT_PI;
   float g = (el - 0.17) / 0.055;
   col += vec3(0.006, 0.022, 0.011) * exp(-g * g);
   fragColor = cometOutput(col, vec4(0.2, 0.5, 0.0, 0.8), 1.0);

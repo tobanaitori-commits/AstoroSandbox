@@ -705,7 +705,11 @@ class CometShowcaseExperiment implements ExperimentModule {
           add('APPROXIMATION', 'earthAtmosphere');
           add('ILLUSTRATIVE', 'earthSurface', 'cityLights');
         }
-        else add('ILLUSTRATIVE', 'nightLandscape');
+        else {
+          // 地表から見上げる空も同じ大気の式（ADR 0027 V3 第 2 段）
+          add('APPROXIMATION', 'earthAtmosphere');
+          add('ILLUSTRATIVE', 'nightLandscape');
+        }
         break;
       case 'sl9':
         add('OBSERVED', 'sl9Observed');
