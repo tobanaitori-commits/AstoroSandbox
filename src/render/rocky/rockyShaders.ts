@@ -658,6 +658,21 @@ const float SUN_DISC_MAX = 400.0;
 const float RIDGE_AMP = 0.014;
 // 星が半分の明るさに見える空の輝度（表示の単位。昼の空の約 1/100、航海薄明の頃）[APPROXIMATION]
 const float STAR_ADAPT_Y = 0.004;
+// 暗順応（ADR 0033）：恒星が地平線の下 18° より深い夜は、星空・夜光・地面を NIGHT_GAIN 倍に見せる（目の暗順応・長時間露光の写真の見え方）。
+// 恒星の高度 −6°（市民薄明の終わり）で 1 倍 [ILLUSTRATIVE]
+const float NIGHT_GAIN = 4.0;
+// 大気光（夜光）の天頂の明るさ：約 22 mag/″²（自然の夜空の背景、Leinert et al. 1998）を深宇宙天体と同じ換算（21.5 mag/″² → 0.08）、
+// 全天の係数 0.4 と uSkyGain を掛けた値。色はわずかに緑（OI 557.7 nm）[APPROXIMATION]
+const float AIRGLOW_ZENITH = 0.05 * 0.4;
+const vec3 AIRGLOW_COLOR = vec3(0.85, 1.0, 0.8);
+// 夜光の層の高さ（約 90 km）。地平線に近いほど層を斜めに見るので明るい（van Rhijn の式）[ESTABLISHED]
+const float AIRGLOW_H_KM = 90.0;
+// 夜の地面の反射率（星明かりと夜光の照度 × 平均の反射率、無彩色）[ILLUSTRATIVE]
+const float NIGHT_GROUND_ALBEDO = 0.15;
+float nightGainAt(vec3 up) {
+  float sunEl = dot(up, uSunDir);
+  return mix(1.0, NIGHT_GAIN, 1.0 - smoothstep(-0.309, -0.105, sunEl));
+}
 
 // 可視以外の帯域は無彩色の強度（rockyOutput と同じ）
 vec3 bandMix(vec3 c, vec4 gains) {
@@ -721,6 +736,9 @@ void main() {
     gCrackK = 0.12 / uEyeH;
     gCrackW = 1.0 - smoothstep(0.15, 0.6, foot * gCrackK * 4.0);
     col = shadeGround(n, -rd, wp, T, gains);
+    ${atmo ? `// 夜の地面：夜光と星明かりの照度（夜光の天頂の明るさ × π の半分くらい）で薄く照らす
+    col += NIGHT_GROUND_ALBEDO * AIRGLOW_ZENITH * uSkyGain * 2.0 * AIRGLOW_COLOR;` : ''}
+    col *= nightGainAt(up);
     vec3 q = rotY(n, -uSpin);
     col *= mix(1.0, 0.7 + 0.6 * p1FbmRot(q * k + uSeed, 4), near * 0.8) * mix(1.0, 0.75 + 0.5 * p1FbmRot(q * (k / 30.0) + uSeed.zxy, 4), mid * 0.6);
     // 丘は少し暗く（斜面の陰影の平均）
@@ -756,7 +774,16 @@ void main() {
     float adapt = 1.0 / (1.0 + skyY * skyY / (STAR_ADAPT_Y * STAR_ADAPT_Y));
     col = uBand == 4 ? vec3(0.0) : bandMix(col, vec4(0.2, 1.1, 0.02, 0.0)) * eyeGain;
     // 星空・ほかの天体（帯域の扱いはキューブマップの側）
-    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt * (1.0 - occ);
+    float ng = nightGainAt(up);
+    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt * (1.0 - occ) * ng;
+    ${atmo ? `{
+      // 大気光：高さ H の層を見上げる道のりの比 1/√(1 − (R/(R+H))² cos² el)
+      float Rk = 0.05 / uEyeH;
+      float kk = Rk / (Rk + AIRGLOW_H_KM);
+      float ce = cos(max(el, 0.0));
+      float vr = 1.0 / sqrt(max(1.0 - kk * kk * ce * ce, 1e-3));
+      col += AIRGLOW_ZENITH * uSkyGain * vr * AIRGLOW_COLOR * tv * adapt * (1.0 - occ) * ng * (uBand == 0 ? 1.0 : 0.0);
+    }` : ''}
     ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS : ''}
   }
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);

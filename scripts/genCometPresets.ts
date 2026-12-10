@@ -124,6 +124,8 @@ for (const pr of PRESETS) {
     gravity: { onePN: true },
     view: { focus: 2, distance: 0.05, yawDeg: +az.toFixed(2), elevationDeg: +el.toFixed(2), fovDeg: pr.fovDeg },
     time: { log10Rate: pr.rate },
+    // 彗星を見るための晴れた夜空（雲の量 0）
+    display: { cloudAmount: 0 },
     standOn: 2,
   };
   writeFileSync(`src/data/scenes/${pr.id}.json`, `${JSON.stringify(doc, null, 2)}\n`);
