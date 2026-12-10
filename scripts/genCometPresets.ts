@@ -12,7 +12,7 @@
 import { writeFileSync } from 'node:fs';
 import { ROCKY_STAND_LAT_DEG, rockyStandPose } from '../src/render/sandbox/closeRouting';
 import { equatorialFromSandbox, mat3MulVec } from '../src/physics/starCatalog';
-import { AU, EARTH_MASS, EARTH_RADIUS, T0_SECONDS } from '../src/world/units';
+import { AU, EARTH_MASS, EARTH_RADIUS, KM_PER_S_PER_UNIT, T0_SECONDS } from '../src/world/units';
 
 type V = [number, number, number];
 const OBLIQUITY = 23.44;
@@ -52,10 +52,18 @@ function spinForLst(lstH: number): number {
 interface CometPreset {
   id: string;
   earth: { p: V; v: V };
-  comet: { p: V; v: V };
+  /** 実在の彗星：JPL のベクトル。架空の彗星は design から作る */
+  comet?: { p: V; v: V };
+  /**
+   * 架空の彗星の置き方：観測地から見た方位 azFromSunDeg（太陽の方位からの差、北回りが正）・高度 elDeg・地心距離 deltaAu の所に置き、
+   * 近日点距離 qAu の放物線軌道で近日点を過ぎて遠ざかる向き（軌道面は動径と黄道の北極を含む面から tiltDeg 回す）
+   */
+  design?: { azFromSunDeg: number; elDeg: number; deltaAu: number; qAu: number; tiltDeg: number };
+  /** 観測地の太陽の高度 [deg] で時刻を選ぶ（夕方）。lstH の代わり */
+  sunElDeg?: number;
   /** 彗星：核の半径 [km]・H・n・塵の割合 */
   spec: { radiusKm: number; absMag: number; activityN: number; dust: number; name: string };
-  lstH: number;
+  lstH?: number;
   fovDeg: number;
   rate: number;
 }
@@ -84,14 +92,74 @@ const PRESETS: CometPreset[] = [
     fovDeg: 50,
     rate: 1,
   },
+  {
+    // 架空の大彗星（大きめの核の彗星が地球の近くを通ったら）。地球はネオワイズのときと同じ 7 月の位置、
+    // 時刻は日没後に空が暗くなった頃（太陽の高度 −20°、天文薄明の後）。彗星は北西の空の高度 20°、地心距離 0.12 au。
+    // 核の半径 12 km、H = 2（百武の約 13 倍の明るさ。ヘール・ボップ級の H ≈ −1 だと見えるコマの半径が約 150 万 km になり、
+    // 0.12 au からは半径 5° の白い光の玉が空を覆った）、塵の多い彗星
+    id: 'comet-great-fictional',
+    earth: { p: [4.051911843697955e-1, -9.321962327845628e-1, 4.391107604913629e-5], v: [1.550383941401024e-2, 6.790556513303445e-3, -8.947714761739627e-7] },
+    design: { azFromSunDeg: 25, elDeg: 20, deltaAu: 0.12, qAu: 0.45, tiltDeg: 30 },
+    spec: { radiusKm: 12, absMag: 2, activityN: 4, dust: 0.6, name: 'Great Comet (fictional)' },
+    sunElDeg: -20,
+    fovDeg: 100,
+    rate: 1,
+  },
 ];
 
+const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const scl = (a: V, k: number): V => [a[0] * k, a[1] * k, a[2] * k];
+const add = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+/** 観測地の太陽の高度が sunElDeg になる夕方（太陽が西にある）の自転角 [deg] */
+function spinForSunEl(eP: V, sunElDeg: number): number {
+  let best = 0;
+  let bestErr = Infinity;
+  for (let i = 0; i < 360000; i++) {
+    const s = (i / 1000) * (Math.PI / 180);
+    const pose = rockyStandPose(OBLIQUITY, s, ROCKY_STAND_LAT_DEG, EARTH_RADIUS, 0);
+    const su = nrm(sub([0, 0, 0], eP));
+    const el = (Math.asin(dot(su, pose.up)) * 180) / Math.PI;
+    if (dot(su, pose.east) > 0) continue; // 西（夕方）だけ
+    const err = Math.abs(el - sunElDeg);
+    if (err < bestErr) {
+      bestErr = err;
+      best = i / 1000;
+    }
+  }
+  return best;
+}
+
 for (const pr of PRESETS) {
-  const spinPhaseDeg = spinForLst(pr.lstH);
   const eP = toSandbox(pr.earth.p);
-  const cP = toSandbox(pr.comet.p);
+  const spinPhaseDeg = pr.sunElDeg !== undefined ? spinForSunEl(eP, pr.sunElDeg) : spinForLst(pr.lstH!);
   const pose = rockyStandPose(OBLIQUITY, (spinPhaseDeg * Math.PI) / 180, ROCKY_STAND_LAT_DEG, EARTH_RADIUS, 0);
   const obs: V = [eP[0] + pose.pos[0], eP[1] + pose.pos[1], eP[2] + pose.pos[2]];
+  let cP: V;
+  let cV: V;
+  if (pr.design) {
+    const d = pr.design;
+    const su = nrm(sub([0, 0, 0], obs));
+    const sunAz = Math.atan2(dot(su, pose.east), dot(su, pose.north));
+    const az = sunAz + (d.azFromSunDeg * Math.PI) / 180;
+    const el = (d.elDeg * Math.PI) / 180;
+    const u = add(add(scl(pose.north, Math.cos(el) * Math.cos(az)), scl(pose.east, Math.cos(el) * Math.sin(az))), scl(pose.up, Math.sin(el)));
+    cP = add(obs, scl(u, d.deltaAu * AU));
+    // 放物線軌道（G = M☉ = 1）：v = √(2/r)、角運動量 h = √(2q)、近日点を過ぎて遠ざかる（動径の速度が正）
+    const r = Math.hypot(...cP);
+    const rh = nrm(cP);
+    const v = Math.sqrt(2 / r);
+    const vt = Math.sqrt(2 * d.qAu * AU) / r;
+    const vr = Math.sqrt(Math.max(v * v - vt * vt, 0));
+    const t0 = nrm(sub([0, 1, 0], scl(rh, rh[1])));
+    const b0 = cross(rh, t0);
+    const tl = (d.tiltDeg * Math.PI) / 180;
+    const th = add(scl(t0, Math.cos(tl)), scl(b0, Math.sin(tl)));
+    cV = add(scl(rh, vr), scl(th, vt));
+  } else {
+    cP = toSandbox(pr.comet!.p);
+    cV = velSandbox(pr.comet!.v);
+  }
   const u = nrm(sub(cP, obs));
   const az = (Math.atan2(dot(u, pose.east), dot(u, pose.north)) * 180) / Math.PI;
   const el = (Math.asin(dot(u, pose.up)) * 180) / Math.PI;
@@ -119,7 +187,7 @@ for (const pr of PRESETS) {
         position: eP,
         velocity: velSandbox(pr.earth.v),
       },
-      { id: 3, class: 'comet', ...pr.spec, position: cP, velocity: velSandbox(pr.comet.v) },
+      { id: 3, class: 'comet', ...pr.spec, position: cP, velocity: cV },
     ],
     gravity: { onePN: true },
     view: { focus: 2, distance: 0.05, yawDeg: +az.toFixed(2), elevationDeg: +el.toFixed(2), fovDeg: pr.fovDeg },
@@ -129,5 +197,5 @@ for (const pr of PRESETS) {
     standOn: 2,
   };
   writeFileSync(`src/data/scenes/${pr.id}.json`, `${JSON.stringify(doc, null, 2)}\n`);
-  console.log(`${pr.id}: spin ${spinPhaseDeg.toFixed(3)}°, comet RA ${ra.toFixed(3)} h Dec ${dec.toFixed(2)}° az ${az.toFixed(1)} el ${el.toFixed(1)}, sun el ${sunEl.toFixed(1)}, Δ ${(Math.hypot(...sub(cP, eP)) / AU).toFixed(4)} au`);
+  console.log(`${pr.id}: spin ${spinPhaseDeg.toFixed(3)}°, comet RA ${ra.toFixed(3)} h Dec ${dec.toFixed(2)}° az ${az.toFixed(1)} el ${el.toFixed(1)}, sun el ${sunEl.toFixed(1)}, Δ ${(Math.hypot(...sub(cP, eP)) / AU).toFixed(4)} au, r ${(Math.hypot(...cP) / AU).toFixed(3)} au, v ${(Math.hypot(...cV) * KM_PER_S_PER_UNIT).toFixed(1)} km/s`);
 }

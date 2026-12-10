@@ -1718,6 +1718,10 @@
         "title": "Comet NEOWISE (July 2020, evening)",
         "desc": "Comet NEOWISE low in the north-west about an hour after sunset on 2020 July 15: a curved, spreading yellow-white dust tail and a thin, straight blue ion tail. Positions and velocities are from JPL."
       },
+      "comet-great-fictional": {
+        "title": "A fictional great comet (a tail across the night sky)",
+        "desc": "What if a comet with a large nucleus (12 km radius) passed 0.12 au from Earth (about 47 times the Moon's distance)? On a July night after astronomical twilight, the north-western sky shows a head brighter than Jupiter (about −3 mag), a fan-shaped yellow-white dust tail and a straight blue ion tail reaching past the zenith. This is not a real comet: its orbit (a parabola with perihelion 0.45 au) and brightness are chosen from real great comets, and the tails are drawn from the N-body motion and comet physics. The tail follows a great circle towards the antisolar point, so with a wide field of view it appears as an arc."
+      },
       "empty": {
         "title": "Empty",
         "desc": "Empty space. Right-click to place any body."
