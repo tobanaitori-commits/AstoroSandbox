@@ -12,9 +12,14 @@
  *   ガリレオ衛星は木星の自転軸、経度 0 が木星を向く（潮汐固定）[APPROXIMATION]。
  *   自転軸は時刻 0 の向きに固定（歳差は日付を選び直せば入る）[APPROXIMATION]。
  * - 土星の環あり。太陽は 1 M☉・46 億年の恒星（MIST）。
+ * - ほかの衛星（groups.satellites、ADR 0042）：火星・土星・天王星・海王星・冥王星の衛星 19 個を、軌道のデータで動く天体（rails）として
+ *   親の惑星に付ける（JPL の平均要素を Horizons に合わせたもの、ephem.ts）。重力を及ぼさない。自転は公転と同期、経度 0 が親を向く
+ *   [APPROXIMATION]（ヒペリオンの不規則な自転・フェーベの速い自転は入れない）。
  */
 import * as A from 'astronomy-engine';
 import { siteFromDirection } from '../render/sandbox/closeRouting';
+import { SATELLITES, satelliteRailKey } from './ephem';
+import { railState } from './rails';
 import type { SceneView } from './scene';
 import { AU, KM, T0_SECONDS } from './units';
 
@@ -101,7 +106,16 @@ export interface SolarSystemExtra {
   site?: { latDeg: number; lonDeg: number; altitudeM: number; landscape?: string };
   display?: Record<string, unknown>;
   time?: { log10Rate: number };
+  /** 入れる天体の組（既定はすべて） */
+  groups?: SolarGroups;
 }
+
+/** 日時を指定した太陽系に足す天体の組（ADR 0042） */
+export interface SolarGroups {
+  satellites?: boolean;
+}
+
+export const SOLAR_GROUP_KEYS = ['satellites'] as const;
 
 /** 日時 date（UTC）の太陽系のシーン（parseScene に渡す生の JSON） */
 export function solarSystemScene(date: Date, extra: SolarSystemExtra = {}): Record<string, unknown> {
@@ -177,13 +191,53 @@ export function solarSystemScene(date: Date, extra: SolarSystemExtra = {}): Reco
       velocity,
     });
   });
+  const rails: { id: number; key: string; parent: number }[] = [];
+  const groups = extra.groups ?? {};
+  let nextId = SOLAR_SYSTEM_IDS.length + 1;
+  if (groups.satellites !== false) {
+    const ms = date.getTime();
+    for (const sat of SATELLITES) {
+      const parentKey = sat.parent as SolarBodyKey;
+      const pd = PLANETS[parentKey as Exclude<SolarBodyKey, 'sun'>];
+      const parent = state.get(parentKey);
+      const rel = railState(sat.rail, ms);
+      if (!pd?.body || !parent || !rel) continue;
+      const id = nextId++;
+      const pPos = toSandbox(parent.p, POS_K);
+      const pVel = toSandbox(parent.v, VEL_K);
+      // 自転軸は親の惑星の向き（右ねじの北）、経度 0 が親を向く。自転周期 = 公転周期
+      const ax = A.RotationAxis(pd.body, t).north;
+      let north: V = [ax.x, ax.y, ax.z];
+      if (pd.retrograde) north = [-north[0], -north[1], -north[2]];
+      const { obliquityDeg, poleLonDeg } = axisAngles(eqjToEcl(north[0], north[1], north[2], t));
+      const spin0 = siteFromDirection(obliquityDeg, 0, [-rel.pos[0], -rel.pos[1], -rel.pos[2]], poleLonDeg).lonDeg;
+      bodies.push({
+        id,
+        name: sat.name,
+        class: 'planet',
+        mass: sat.gm / GM_SUN,
+        radius: sat.radiusKm * KM,
+        flattening: 0,
+        rotationHours: (360 / sat.rail.nDegPerDay) * 24,
+        ring: 0,
+        obliquityDeg: +obliquityDeg.toFixed(6),
+        poleLonDeg: +poleLonDeg.toFixed(6),
+        spinPhaseDeg: +(((spin0 % 360) + 360) % 360).toFixed(6),
+        position: [pPos[0] + rel.pos[0], pPos[1] + rel.pos[1], pPos[2] + rel.pos[2]],
+        velocity: [pVel[0] + rel.vel[0], pVel[1] + rel.vel[1], pVel[2] + rel.vel[2]],
+      });
+      rails.push({ id, key: satelliteRailKey(sat), parent: solarBodyId(parentKey) });
+    }
+  }
+  const { groups: _g, ...rest } = extra;
   return {
     format: 'astrosandbox-scene',
     version: 1,
     bodies,
     gravity: { onePN: true },
     epoch: date.toISOString(),
-    ...extra,
+    ...(rails.length > 0 ? { rails } : {}),
+    ...rest,
   };
 }
 

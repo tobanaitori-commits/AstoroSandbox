@@ -111,9 +111,9 @@ export const BODY_RANGES = {
     teffK: { min: 250, max: 3000, default: 1300 },
   },
   planet: {
-    // 冥王星・エウロパ程度〜重水素燃焼の境目（約 13 木星質量）。ADR 0040 で月から冥王星まで下げた
-    mass: { min: 5e-9, max: 0.0124, default: EARTH_MASS },
-    radius: { min: 1000 * KM, max: 2.2 * JUPITER_RADIUS, default: EARTH_RADIUS },
+    // 小惑星（イトカワ 3.5×10¹⁰ kg・半径 0.16 km）〜重水素燃焼の境目（約 13 木星質量）。ADR 0040 で月・冥王星、ADR 0042 で小さな衛星・小惑星まで下げた
+    mass: { min: 1e-20, max: 0.0124, default: EARTH_MASS },
+    radius: { min: 0.1 * KM, max: 2.2 * JUPITER_RADIUS, default: EARTH_RADIUS },
     flattening: { min: 0, max: 0.2, default: 0 },
     rotationHours: { min: 0.1, max: 10000, default: 24 },
     // 0〜180°（90° を超えると逆行の自転：金星 177°）
@@ -131,7 +131,7 @@ export const BODY_RANGES = {
   },
 } as const satisfies Record<string, Record<string, NumberRange>>;
 
-export const MAX_BODIES = 32;
+export const MAX_BODIES = 160;
 
 /** 0／1 の印（0.5 以上を 1、それ以外・NaN を 0） */
 const flag = (v: number) => (v >= 0.5 ? 1 : 0);

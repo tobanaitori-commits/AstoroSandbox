@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { closeViewParams, rockyStandPose, siteFromDirection, spinAxisOf } from '../src/render/sandbox/closeRouting';
 import { parseScene } from '../src/world/scene';
-import { SOLAR_SYSTEM_IDS, solarSystemScene } from '../src/world/solarSystem';
+import { SOLAR_SYSTEM_IDS, solarBodyId, solarSystemScene } from '../src/world/solarSystem';
 import { AU, KM, T0_SECONDS } from '../src/world/units';
 import { World } from '../src/world/world';
 
@@ -47,10 +47,11 @@ describe('自転軸の向き（黄経 poleLonDeg）', () => {
 });
 
 describe('日時を指定した太陽系', () => {
-  it('太陽・8 惑星・月・冥王星・ガリレオ衛星を入れる', () => {
-    const { doc } = load('2026-01-01T00:00:00Z');
+  it('太陽・8 惑星・月・冥王星・ガリレオ衛星を入れる（ほかの衛星を外すとちょうどこれだけ）', () => {
+    const doc = parseScene(solarSystemScene(new Date('2026-01-01T00:00:00Z'), { groups: { satellites: false } }));
     expect(doc.bodies.length).toBe(SOLAR_SYSTEM_IDS.length);
     expect(doc.epoch).toBe('2026-01-01T00:00:00.000Z');
+    expect(doc.rails).toBeUndefined();
   });
   it('地球と太陽の距離：近日点（2026-01-03）0.9833 au・遠日点（2026-07-06）1.0166 au', () => {
     for (const [iso, au] of [
@@ -120,5 +121,42 @@ describe('日時を指定した太陽系', () => {
     expect(spec('uranus').obliquityDeg).toBeLessThan(100);
     expect(spec('venus').obliquityDeg).toBeGreaterThan(175);
     expect(spec('saturn').ring).toBe(1);
+  });
+});
+
+describe('ほかの衛星（rails、ADR 0042）', () => {
+  // JPL Horizons の衛星の位置（惑星中心、黄道 J2000、km、UT）
+  const REF: [string, string, string, V][] = [
+    ['Titan', 'saturn', '2026-03-01T00:00:00Z', [-797605, -806765, 495406]],
+    ['Phobos', 'mars', '1990-06-15T06:00:00Z', [3111, -8511, -2074]],
+    ['Triton', 'neptune', '2100-01-01T00:00:00Z', [-212471, 86667, 270531]],
+    ['Miranda', 'uranus', '1986-01-24T18:00:00Z', [-124103, 29197, 23892]],
+  ];
+  it('19 個の衛星が親の惑星に付いた rails として入る', () => {
+    const { doc, w } = load('2026-01-01T00:00:00Z');
+    expect(doc.rails?.length).toBe(19);
+    const titan = doc.bodies.find((b) => b.spec.name === 'Titan')!;
+    expect(w.isRail(titan.spec.id)).toBe(true);
+    expect(w.railRef(titan.spec.id)?.parent).toBe(solarBodyId('saturn'));
+  });
+  it('Horizons の位置と 1.5° 以内', () => {
+    for (const [name, parent, iso, ref] of REF) {
+      const { doc, w } = load(iso);
+      const id = doc.bodies.find((b) => b.spec.name === name)!.spec.id;
+      const rel = sub(w.position(id), w.position(solarBodyId(parent as never)));
+      const want: V = [ref[0] * KM, ref[2] * KM, -ref[1] * KM];
+      const ang = (Math.acos(dot(nrm(rel), nrm(want))) * 180) / Math.PI;
+      expect(ang, name).toBeLessThan(1.5);
+      expect(Math.hypot(...rel) / Math.hypot(...want)).toBeCloseTo(1, 1);
+    }
+  });
+  it('N 体で 28 日進めても親の惑星のまわりの日時の位置', () => {
+    const { doc, w } = load('2026-02-01T00:00:00Z');
+    w.advance((28 * 86400) / T0_SECONDS);
+    const id = doc.bodies.find((b) => b.spec.name === 'Titan')!.spec.id;
+    const rel = sub(w.position(id), w.position(solarBodyId('saturn')));
+    const ref = REF[0][3];
+    const want: V = [ref[0] * KM, ref[2] * KM, -ref[1] * KM];
+    expect((Math.acos(dot(nrm(rel), nrm(want))) * 180) / Math.PI).toBeLessThan(1.5);
   });
 });
