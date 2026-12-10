@@ -361,6 +361,288 @@
    "max": 0.9998928308486938,
    "hide": [],
    "object": null
+  },
+  {
+   "eso": "noao-m31fsqblock",
+   "name": "Andromeda Galaxy (M31)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "ra": 10.612093951365022,
+   "dec": 41.28049465812483,
+   "tanHalf": 0.02489991999685962,
+   "tile": 18,
+   "max": 0.9386372566223145,
+   "hide": [
+    "M 110",
+    "M 31",
+    "M 32"
+   ],
+   "object": {
+    "name": "M 31",
+    "mag": 3.6,
+    "maj": 190.5,
+    "min": 61.7,
+    "meanInObject": 0.04698
+   }
+  },
+  {
+   "eso": "noao-m45denton",
+   "name": "Pleiades (M45)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Tad Denton/Adam Block",
+   "ra": 56.81633214846028,
+   "dec": 24.143925456887594,
+   "tanHalf": 0.02228545240622715,
+   "tile": 19,
+   "max": 0.91943359375,
+   "hide": [
+    "Maia nebula",
+    "Merope nebula"
+   ],
+   "object": {
+    "name": "Maia nebula",
+    "mag": 10,
+    "maj": 60,
+    "min": 40,
+    "meanInObject": 0.12333
+   }
+  },
+  {
+   "eso": "noao-02190",
+   "name": "Rosette Nebula (NGC 2237)",
+   "credit": "NOIRLab/NSF/AURA",
+   "ra": 98.12012478164434,
+   "dec": 4.958782852162151,
+   "tanHalf": 0.02441061036858978,
+   "tile": 20,
+   "max": 0.9974141716957092,
+   "hide": [
+    "NGC 2244",
+    "Rosette nebula"
+   ],
+   "object": {
+    "name": "Rosette nebula",
+    "mag": 3.6,
+    "maj": 90,
+    "min": 90,
+    "meanInObject": 0.17265
+   }
+  },
+  {
+   "eso": "noao0126a",
+   "name": "Horsehead Nebula (IC 434)",
+   "credit": "T.A.Rector (NOIRLab/NSF/AURA) and Hubble Heritage Team (STScI/AURA/NASA)",
+   "ra": 85.23974339332983,
+   "dec": -2.481893847251838,
+   "tanHalf": 0.008499491437487345,
+   "tile": 21,
+   "max": 0.9996328353881836,
+   "hide": [
+    "Horsehead nebula",
+    "NGC 2023"
+   ],
+   "object": {
+    "name": "Horsehead nebula",
+    "mag": 10,
+    "maj": 60,
+    "min": 60,
+    "meanInObject": 0.05604
+   }
+  },
+  {
+   "eso": "noao-n7000mosblock",
+   "name": "North America and Pelican Nebulae (NGC 7000, IC 5070)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "ra": 313.24878689590935,
+   "dec": 44.44960205917,
+   "tanHalf": 0.03800935935597624,
+   "tile": 22,
+   "max": 0.9734513163566589,
+   "hide": [
+    "North America nebula",
+    "Pelican nebula"
+   ],
+   "object": {
+    "name": "North America nebula",
+    "mag": 10,
+    "maj": 100,
+    "min": 60,
+    "meanInObject": 0.23292
+   }
+  },
+  {
+   "eso": "noao-n1499block",
+   "name": "California Nebula (NGC 1499)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "ra": 60.22749346687678,
+   "dec": 36.384707222149885,
+   "tanHalf": 0.026870417903914846,
+   "tile": 23,
+   "max": 0.9985668659210205,
+   "hide": [
+    "California nebula"
+   ],
+   "object": {
+    "name": "California nebula",
+    "mag": 10,
+    "maj": 160,
+    "min": 40,
+    "meanInObject": 0.16375
+   }
+  },
+  {
+   "eso": "noao-m81wideblock",
+   "name": "Bode’s Galaxy and Cigar Galaxy (M81, M82)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "ra": 148.5866991855439,
+   "dec": 69.1934401638146,
+   "tanHalf": 0.01935432199085161,
+   "tile": 24,
+   "max": 0.9811393022537231,
+   "hide": [
+    "M 81",
+    "M 82",
+    "NGC 3077"
+   ],
+   "object": {
+    "name": "M 81",
+    "mag": 7.3,
+    "maj": 26.9,
+    "min": 14.1,
+    "meanInObject": 0.03788
+   }
+  },
+  {
+   "eso": "noao1209a",
+   "name": "Cygnus Loop (Veil Nebula)",
+   "credit": "T.A. Rector (University of Alaska Anchorage) and WIYN/NOIRLab/NSF/AURA",
+   "ra": 312.9099698682941,
+   "dec": 31.037323318923132,
+   "tanHalf": 0.025910510143440313,
+   "tile": 25,
+   "max": 0.9997384548187256,
+   "hide": [
+    "IC 1340",
+    "Veil nebula"
+   ],
+   "object": {
+    "name": "Veil nebula",
+    "mag": 10,
+    "maj": 70,
+    "min": 6,
+    "meanInObject": 0.05239
+   }
+  },
+  {
+   "eso": "noao-ic2118calvert",
+   "name": "Witch Head Nebula (IC 2118)",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Fred Calvert/Adam Block",
+   "ra": 76.3385336542052,
+   "dec": -6.97887081937103,
+   "tanHalf": 0.021539985186253354,
+   "tile": 26,
+   "max": 0.37602365016937256,
+   "hide": [
+    "NGC 1909",
+    "Witch Head nebula"
+   ],
+   "object": {
+    "name": "Witch Head nebula",
+    "mag": 10,
+    "maj": 180,
+    "min": 180,
+    "meanInObject": 0.03613
+   }
+  },
+  {
+   "eso": "noao-vdb142block",
+   "name": "Elephant’s Trunk and IC 1396",
+   "credit": "KPNO/NOIRLab/NSF/AURA/Adam Block",
+   "ra": 323.67658616699663,
+   "dec": 57.38166054596895,
+   "tanHalf": 0.015139177126755173,
+   "tile": 27,
+   "max": 0.941809892654419,
+   "hide": [
+    "IC 1396"
+   ],
+   "object": {
+    "name": "IC 1396",
+    "mag": 3.5,
+    "maj": 170,
+    "min": 170,
+    "meanInObject": 0.0172
+   }
+  },
+  {
+   "eso": "noao-04494",
+   "name": "Crescent Nebula (NGC 6888)",
+   "credit": "T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA)",
+   "ra": 303.12198816980003,
+   "dec": 38.80685852093592,
+   "tanHalf": 0.008926513657203991,
+   "tile": 28,
+   "max": 0.9977370500564575,
+   "hide": [],
+   "object": null
+  },
+  {
+   "eso": "noao-04493",
+   "name": "Cone Nebula and Christmas Tree Cluster (NGC 2264)",
+   "credit": "T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA) and B.A. Wolpa (NOIRLab/NSF/AURA)",
+   "ra": 100.26728907091156,
+   "dec": 9.726552948384695,
+   "tanHalf": 0.008434298304299323,
+   "tile": 29,
+   "max": 0.9996328353881836,
+   "hide": [
+    "Cone nebula"
+   ],
+   "object": {
+    "name": "Cone nebula",
+    "mag": 4.1,
+    "maj": 20,
+    "min": 20,
+    "meanInObject": 0.17001
+   }
+  },
+  {
+   "eso": "noao0702a",
+   "name": "Bubble Nebula (NGC 7635)",
+   "credit": "T.A. Rector/University of Alaska Anchorage, H. Schweiker/WIYN and NOIRLab/NSF/AURA",
+   "ra": 350.1277826242856,
+   "dec": 61.2493486909569,
+   "tanHalf": 0.0053445514462260885,
+   "tile": 30,
+   "max": 0.904961347579956,
+   "hide": [
+    "Bubble nebula"
+   ],
+   "object": {
+    "name": "Bubble nebula",
+    "mag": 10,
+    "maj": 15,
+    "min": 8,
+    "meanInObject": 0.18887
+   }
+  },
+  {
+   "eso": "noao-02881",
+   "name": "Pinwheel Galaxy (M101)",
+   "credit": "George Jacoby, Bruce Bohannan, Mark Hanna/NOIRLab/NSF/AURA/",
+   "ra": 210.79955231785877,
+   "dec": 54.34061437932199,
+   "tanHalf": 0.004879958161077389,
+   "tile": 31,
+   "max": 0.9999430775642395,
+   "hide": [
+    "M 101"
+   ],
+   "object": {
+    "name": "M 101",
+    "mag": 7.5,
+    "maj": 28.8,
+    "min": 26.9,
+    "meanInObject": 0.01512
+   }
   }
  ]
 }

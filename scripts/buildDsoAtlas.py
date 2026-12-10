@@ -5,7 +5,7 @@
   （PixInsight の StarNet2 で <作業フォルダ>/tile_*.tif の星を除き、tile_*_starless.tif に保存する）
   python -I scripts/buildDsoAtlas.py pack <作業フォルダ>                         # 2. 背景を引いてアトラスと目録へ
 
-入力：ESO・ESA/Hubble の公開画像（CC BY 4.0）の publicationjpg（なければ large）。画像に埋め込まれた AVM（Astronomy Visualization Metadata 1.2）の
+入力：ESO・ESA/Hubble・NOIRLab の公開画像（CC BY 4.0）の publicationjpg（なければ large）。画像に埋め込まれた AVM（Astronomy Visualization Metadata 1.2）の
 Spatial.*（参照値・参照画素・縮尺・回転・参照の寸法、投影は TAN）で天球に合わせる。FITS の規約（画素は 1 始まり・左下が原点、
 CDELT と CROTA2）。
 出力：public/data/dso-atlas.jpg（4096×2048、512 px のタイル 8×4）・public/data/dso-atlas.json（目録）。
@@ -51,7 +51,24 @@ SOURCES = [
     ('opo0328a', 'Sombrero Galaxy (M104)', 'NASA/ESA and The Hubble Heritage Team (STScI/AURA)'),
     ('heic0515a', 'Crab Nebula (M1)', 'NASA, ESA and Allison Loll/Jeff Hester (Arizona State University). Acknowledgement: Davide De Martin (ESA/Hubble)'),
     ('heic1310a', 'Ring Nebula (M57)', 'NASA, ESA, and C. Robert O’Dell (Vanderbilt University)'),
+    # NOIRLab（CC BY 4.0、https://noirlab.edu/public/、画像の xmpRights:UsageTerms も CC BY 4.0）。北天の広い天体
+    ('noao-m31fsqblock', 'Andromeda Galaxy (M31)', 'KPNO/NOIRLab/NSF/AURA/Adam Block'),
+    ('noao-m45denton', 'Pleiades (M45)', 'KPNO/NOIRLab/NSF/AURA/Tad Denton/Adam Block'),
+    ('noao-02190', 'Rosette Nebula (NGC 2237)', 'NOIRLab/NSF/AURA'),
+    ('noao0126a', 'Horsehead Nebula (IC 434)', 'T.A.Rector (NOIRLab/NSF/AURA) and Hubble Heritage Team (STScI/AURA/NASA)'),
+    ('noao-n7000mosblock', 'North America and Pelican Nebulae (NGC 7000, IC 5070)', 'KPNO/NOIRLab/NSF/AURA/Adam Block'),
+    ('noao-n1499block', 'California Nebula (NGC 1499)', 'KPNO/NOIRLab/NSF/AURA/Adam Block'),
+    ('noao-m81wideblock', 'Bode’s Galaxy and Cigar Galaxy (M81, M82)', 'KPNO/NOIRLab/NSF/AURA/Adam Block'),
+    ('noao1209a', 'Cygnus Loop (Veil Nebula)', 'T.A. Rector (University of Alaska Anchorage) and WIYN/NOIRLab/NSF/AURA'),
+    ('noao-ic2118calvert', 'Witch Head Nebula (IC 2118)', 'KPNO/NOIRLab/NSF/AURA/Fred Calvert/Adam Block'),
+    ('noao-vdb142block', 'Elephant’s Trunk and IC 1396', 'KPNO/NOIRLab/NSF/AURA/Adam Block'),
+    ('noao-04494', 'Crescent Nebula (NGC 6888)', 'T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA)'),
+    ('noao-04493', 'Cone Nebula and Christmas Tree Cluster (NGC 2264)', 'T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA) and B.A. Wolpa (NOIRLab/NSF/AURA)'),
+    ('noao0702a', 'Bubble Nebula (NGC 7635)', 'T.A. Rector/University of Alaska Anchorage, H. Schweiker/WIYN and NOIRLab/NSF/AURA'),
+    ('noao-02881', 'Pinwheel Galaxy (M101)', 'George Jacoby, Bruce Bohannan, Mark Hanna/NOIRLab/NSF/AURA/'),
 ]
+# 元の画像の長い辺の上限（タイルは 1024 px なので十分。NOIRLab の 8000 px 級の画像のメモリを抑える）
+MAX_SRC = 4096
 
 
 def avm(path):
@@ -120,7 +137,11 @@ def reproject(src_dir, work, hyg_csv=None):
     meta = []
     for k, (eso, name, credit) in enumerate(SOURCES):
         path = os.path.join(src_dir, eso + '.jpg')
-        im = np.asarray(Image.open(path).convert('RGB')).astype(np.float32)
+        src = Image.open(path).convert('RGB')
+        if max(src.size) > MAX_SRC:
+            f = MAX_SRC / max(src.size)
+            src = src.resize((round(src.size[0] * f), round(src.size[1] * f)), Image.LANCZOS)
+        im = np.asarray(src).astype(np.float32)
         h, w = im.shape[:2]
         wcs = Wcs(avm(path), w, h)
         # タイルの中心 = 画像の中心、幅 = 画像の長い辺の角度
