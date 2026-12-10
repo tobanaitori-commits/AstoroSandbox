@@ -1650,6 +1650,7 @@
       "white_dwarf": "White dwarf",
       "brown_dwarf": "Brown dwarf",
       "planet": "Planet",
+      "comet": "Comet",
       "probe": "Clock"
     },
     "planes": {
@@ -1707,6 +1708,14 @@
         "title": "Total solar eclipse (from the ground)",
         "desc": "Stand on the ground at latitude 35° and look up as the Moon near perigee covers the Sun. It starts as a thin partial crescent; after about 8 minutes comes roughly 3 minutes of totality (corona, prominences, a darkened sky and a sunset-like ring on the horizon). The Moon's shadow moves by the N-body simulation itself. The corona streamers and prominence patterns are illustrative."
       },
+      "comet-hyakutake-1996": {
+        "title": "Comet Hyakutake (March 1996, from the ground)",
+        "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky."
+      },
+      "comet-neowise-2020": {
+        "title": "Comet NEOWISE (July 2020, evening)",
+        "desc": "Comet NEOWISE low in the north-west about an hour after sunset on 2020 July 15: a curved, spreading yellow-white dust tail and a thin, straight blue ion tail. Positions and velocities are from JPL."
+      },
       "empty": {
         "title": "Empty",
         "desc": "Empty space. Right-click to place any body."
@@ -1761,6 +1770,11 @@
       "ageNote": "Stars do not evolve in 6B (age is fixed). Whole-life evolution comes in 6F.",
       "radius": "Radius",
       "probeNote": "A clock is a massless observer. It moves under gravity and keeps its own proper time.",
+      "cometRadiusKm": "Nucleus radius",
+      "cometAbsMag": "Absolute magnitude H",
+      "cometActivityN": "Activity index n",
+      "cometDust": "Dust fraction",
+      "cometNote": "Brightness follows the total-magnitude law m = H + 5 log Δ + 2.5 n log r (r: distance from the star in au, Δ: distance from the viewer in au). From the star that lights it most, the coma (1/ρ falloff), the blue ion tail (along the solar wind, tilted a few degrees by aberration) and the yellow-white dust tail (one curve per radiation-pressure ratio β, fanning out and curving back) are computed. Beyond about 3 au water stops sublimating and the tails vanish. Dust scatters forward, so the comet brightens when seen from beyond the star. Colours follow observations (no rainbow). The nucleus mass assumes 500 kg/m³.",
       "disk": "Accretion disk",
       "jet": "Jet",
       "diskTilt": "Disk tilt (from the spin axis)",
@@ -1896,6 +1910,7 @@
     "standSurfaceNote": "Stand on a 50 m hill at 35° N (the cloud tops for Venus-like planets) and look at the sky and horizon (drag to look, yaw 0 is north; wheel for field of view). Day and night follow the planet's rotation. The sky comes from the precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative.",
     "presetGroups": {
       "solar": "Sun and Solar System",
+      "comet": "Comets",
       "nbody": "N-body problems",
       "blackHole": "Black holes",
       "compact": "Compact objects and planets",

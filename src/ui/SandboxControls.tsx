@@ -279,6 +279,19 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
           <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.planetNote')}</p>
         </>
       );
+    case 'comet': {
+      // 彗星（ADR 0032）：核の半径・全光度の H と n・塵の割合
+      const r = BODY_RANGES.comet;
+      return (
+        <>
+          <ValueSlider label={t('sandbox.params.cometRadiusKm')} range={r.radiusKm} value={s.radiusKm} step={0.1} digits={1} log format={(v) => t('sandbox.units.km', { v })} onChange={(v) => set({ radiusKm: v })} />
+          <ValueSlider label={t('sandbox.params.cometAbsMag')} range={r.absMag} value={s.absMag} step={0.1} digits={1} format={(v) => v} onChange={(v) => set({ absMag: v })} />
+          <ValueSlider label={t('sandbox.params.cometActivityN')} range={r.activityN} value={s.activityN} step={0.1} digits={1} format={(v) => v} onChange={(v) => set({ activityN: v })} />
+          <ValueSlider label={t('sandbox.params.cometDust')} range={r.dust} value={s.dust} step={0.01} digits={2} format={(v) => v} onChange={(v) => set({ dust: v })} />
+          <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.cometNote')}</p>
+        </>
+      );
+    }
     case 'probe':
       return <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('sandbox.params.probeNote')}</p>;
   }

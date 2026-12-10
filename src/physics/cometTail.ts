@@ -213,14 +213,18 @@ export function dustBetaWeights(betas: readonly number[]): number[] {
 
 // ── 彗星の全体 ─────────────────────────────────────────────
 
-/** 頭部（コマ）に対する尾の明るさの割合：塵の尾 0.5 × dust、イオン尾 0.25 × (1 − dust) [ILLUSTRATIVE] */
-export const DUST_TAIL_SHARE = 0.5;
-export const ION_TAIL_SHARE = 0.25;
+/**
+ * 頭部（コマ）の光度に対する尾の光度の割合：塵の尾 × dust、イオン尾 × (1 − dust) [ILLUSTRATIVE]。
+ * 百武彗星（1996）・ヘール・ボップ彗星（1997）の尾が暗い空で天の川くらい（核の近くで約 21〜22 mag/″²）に見えたことに合わせた目安。
+ * 観測者の「全光度」はコマの数分角の中の光なので、空に何十度も広がる尾の光度の合計はそれより大きくてよい
+ */
+export const DUST_TAIL_SHARE = 3.0;
+export const ION_TAIL_SHARE = 5.0;
 /** 塵を放出してきた時間の長さ [day]（古い塵は広がって暗くなる）[ILLUSTRATIVE] */
 export const DUST_TAU_MAX_DAYS = 45;
 export const DUST_SAMPLES = 24;
-/** イオン尾の明るさの減る長さ [km]（CO⁺ の尾は 10⁷〜10⁸ km 見える）[APPROXIMATION] */
-export const ION_SCALE_KM = 2e7;
+/** イオン尾の明るさの減る長さ [km]（CO⁺ の尾は 10⁷〜10⁸ km 見える。百武彗星の尾は Ulysses が 3.8 au 先で横切った）[APPROXIMATION] */
+export const ION_SCALE_KM = 3e7;
 export const ION_SAMPLES = 32;
 /** 塵の放出速度 v = 0.5 √β / √r [km/s]（尾の幅の広がり）[APPROXIMATION] */
 const DUST_EJECT_KMS = 0.5;
@@ -319,7 +323,7 @@ export function cometModel(inp: CometInput): CometModel {
     return {
       offsetAu: [dir[0] * sAu, dir[1] * sAu, dir[2] * sAu],
       flux: Fi * Math.exp(-s / ION_SCALE_KM) * (ds / ION_SCALE_KM),
-      sigmaKm: Math.hypot(sigma0, 0.04 * s),
+      sigmaKm: Math.hypot(sigma0, 0.03 * s),
       sKm: s,
     };
   });

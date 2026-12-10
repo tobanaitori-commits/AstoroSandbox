@@ -1,0 +1,78 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Earth",
+      "class": "planet",
+      "mass": 0.000003003489,
+      "radius": 0.009157682909299986,
+      "flattening": 0,
+      "rotationHours": 23.9345,
+      "ring": 0,
+      "obliquityDeg": 23.44,
+      "spinPhaseDeg": 309,
+      "position": [
+        -213.74622411199184,
+        -0.00009379455742082309,
+        17.51726916891025
+      ],
+      "velocity": [
+        0.00448097339666981,
+        9.609459821045225e-7,
+        0.06824034336032708
+      ]
+    },
+    {
+      "id": 3,
+      "class": "comet",
+      "radiusKm": 2.1,
+      "absMag": 4.8,
+      "activityN": 4,
+      "dust": 0.3,
+      "name": "C/1996 B2 Hyakutake",
+      "position": [
+        -223.83332726264265,
+        19.52211111738407,
+        17.87193838334986
+      ],
+      "velocity": [
+        0.08372567391951292,
+        0.028787091950694916,
+        -0.03213340776002448
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 2,
+    "distance": 0.05,
+    "yawDeg": -0.48,
+    "elevationDeg": 71.03,
+    "fovDeg": 100
+  },
+  "time": {
+    "log10Rate": 1
+  },
+  "standOn": 2
+}

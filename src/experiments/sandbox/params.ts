@@ -21,6 +21,8 @@ import pulsarLensing from '../../data/scenes/pulsar-lensing.json';
 import nsBinary from '../../data/scenes/neutron-star-binary.json';
 import sunEarth from '../../data/scenes/sun-earth.json';
 import totalSolarEclipse from '../../data/scenes/total-solar-eclipse.json';
+import cometHyakutake from '../../data/scenes/comet-hyakutake-1996.json';
+import cometNeowise from '../../data/scenes/comet-neowise-2020.json';
 import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../../world/scene';
 
 /**
@@ -63,6 +65,8 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *   - total-solar-eclipse（ADR 0029）：太陽（1 M☉・4.6 Gyr）・地球（1 au の円軌道、赤道傾斜 23.44°、1 恒星日 23.9345 h）・
  *     月（近地点 363,300 km、相対速度 1.082 km/s、質量 0.0123 M⊕・半径 1737.4 km）。地表の観測者（緯度 35°）から見て 600 秒後に
  *     月と太陽の中心が重なるよう scripts/genEclipsePreset.ts で作った（N 体計算で確かめて直す）。観測の日付ではない。
+ *   - comet-hyakutake-1996・comet-neowise-2020（ADR 0032）：太陽・地球・彗星の位置と速度は JPL Horizons のベクトル
+ *     （1996-03-25 00:00 TDB・2020-07-15 20:00 TDB）。観測地の地方恒星時は地球の自転の位相で選んだ（scripts/genCometPresets.ts）。
  */
 
 export const SANDBOX_PRESET_IDS = [
@@ -88,6 +92,8 @@ export const SANDBOX_PRESET_IDS = [
   'bh-planet-surface',
   'bh-time-clocks',
   'total-solar-eclipse',
+  'comet-hyakutake-1996',
+  'comet-neowise-2020',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -95,6 +101,7 @@ export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
 /** 右のパネルのドロップダウンの分類（名前は i18n の sandbox.presetGroups.<id>） */
 export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly SandboxPresetId[] }[] = [
   { id: 'solar', ids: ['sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
+  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020'] },
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
     id: 'blackHole',
@@ -128,6 +135,8 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'bh-planet-surface': bhPlanetSurface,
   'bh-time-clocks': bhTimeClocks,
   'total-solar-eclipse': totalSolarEclipse,
+  'comet-hyakutake-1996': cometHyakutake,
+  'comet-neowise-2020': cometNeowise,
   empty,
 };
 

@@ -25,7 +25,8 @@ vec4 sbOutput(vec3 c, float a) {
 }
 `;
 
-const HEADER = /* glsl */ `
+/** 各フラグメントシェーダーの頭（精度・出力 sbOutput）。cometLayer でも使う */
+export const HEADER = /* glsl */ `
 precision highp float;
 precision highp int;
 ${OUTPUT}

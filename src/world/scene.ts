@@ -119,7 +119,11 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
         rotationHours: num(r.rotationHours),
         ring: flagOf(r.ring),
         obliquityDeg: num(r.obliquityDeg),
+        spinPhaseDeg: num(r.spinPhaseDeg),
       };
+      break;
+    case 'comet':
+      s = { ...base, class: 'comet', radiusKm: num(r.radiusKm), absMag: num(r.absMag), activityN: num(r.activityN), dust: num(r.dust) };
       break;
     case 'probe':
       s = { ...base, class: 'probe' };

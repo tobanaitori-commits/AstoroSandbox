@@ -1,0 +1,78 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Earth",
+      "class": "planet",
+      "mass": 0.000003003489,
+      "radius": 0.009157682909299986,
+      "flattening": 0,
+      "rotationHours": 23.9345,
+      "ring": 0,
+      "obliquityDeg": 23.44,
+      "spinPhaseDeg": 328.5,
+      "position": [
+        87.12913383373943,
+        0.00944229334065913,
+        200.45216544362816
+      ],
+      "velocity": [
+        0.06146191895245342,
+        -0.0000035471453541936744,
+        -0.02691982436850822
+      ]
+    },
+    {
+      "id": 3,
+      "class": "comet",
+      "radiusKm": 2.5,
+      "absMag": 6,
+      "activityN": 4,
+      "dust": 0.65,
+      "name": "C/2020 F3 NEOWISE",
+      "position": [
+        32.49507488263554,
+        72.56848341560561,
+        62.333931363005846
+      ],
+      "velocity": [
+        -0.04573794227174028,
+        0.028422748196123865,
+        0.1299336996827068
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 2,
+    "distance": 0.05,
+    "yawDeg": -36.71,
+    "elevationDeg": 8.6,
+    "fovDeg": 50
+  },
+  "time": {
+    "log10Rate": 1
+  },
+  "standOn": 2
+}

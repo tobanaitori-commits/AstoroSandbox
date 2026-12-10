@@ -27,9 +27,9 @@ const gg = clampSpec({
   radius: GAS_GIANT.equatorialRadiusKm * KM,
   flattening: GAS_GIANT.flattening,
   rotationHours: GAS_GIANT.rotationPeriodS / 3600,
-  ring: 1, obliquityDeg: 0,
+  ring: 1, obliquityDeg: 0, spinPhaseDeg: 0,
 });
-const earth = clampSpec({ id: 4, name: '', class: 'planet', mass: EARTH_MASS, radius: 6371 * KM, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0});
+const earth = clampSpec({ id: 4, name: '', class: 'planet', mass: EARTH_MASS, radius: 6371 * KM, flattening: 0, rotationHours: 24, ring: 0 , obliquityDeg: 0, spinPhaseDeg: 0});
 
 describe('closeKindOf', () => {
   it('白色矮星・褐色矮星・10 地球質量以上の惑星はガス惑星、それより軽い惑星は岩石惑星（ADR 0027 V4）', () => {
@@ -86,18 +86,18 @@ describe('closeViewParams：compact-objects のシェーダーに渡す値と同
 describe('自転軸の傾き（ADR 0027 V4）', () => {
   it('自転軸 = (0, cos ε, −sin ε)（sandbox は黄道 J2000 なので、地球の ε = 23.44° で天の北極を向く、ADR 0028）。傾きなしは +y', () => {
     expect(closeViewParams(earth, deriveBody(earth), 0).spinAxis).toEqual([0, 1, 0]);
-    const tilted = clampSpec({ ...earth, obliquityDeg: 90 } as BodySpec);
+    const tilted = clampSpec({ ...earth, obliquityDeg: 90, spinPhaseDeg: 0 } as BodySpec);
     const a = closeViewParams(tilted, deriveBody(tilted), 0).spinAxis;
     expect(a[2]).toBeCloseTo(-1, 12);
     expect(a[1]).toBeCloseTo(0, 12);
-    const sat = clampSpec({ ...gg, obliquityDeg: 26.73 } as BodySpec);
+    const sat = clampSpec({ ...gg, obliquityDeg: 26.73, spinPhaseDeg: 0 } as BodySpec);
     const b = closeViewParams(sat, deriveBody(sat), 0).spinAxis;
     expect(b[0]).toBeCloseTo(0, 12);
     expect(b[1]).toBeCloseTo(Math.cos((26.73 * Math.PI) / 180), 12);
     expect(b[2]).toBeCloseTo(-Math.sin((26.73 * Math.PI) / 180), 12);
   });
   it('地球の傾き 23.4392911° の自転軸は天の北極（赤道座標の +z）', () => {
-    const e = clampSpec({ ...earth, obliquityDeg: 23.4392911 } as BodySpec);
+    const e = clampSpec({ ...earth, obliquityDeg: 23.4392911, spinPhaseDeg: 0 } as BodySpec);
     const ax = closeViewParams(e, deriveBody(e), 0).spinAxis;
     const pole = mat3MulVec(equatorialFromSandbox(), ax);
     expect(pole[2]).toBeCloseTo(1, 6);
@@ -186,7 +186,7 @@ describe('立てる天体（ADR 0025・0027 V4）', () => {
 });
 
 describe('地球の実際の地表の画像を貼る惑星（ADR 0027 追記）', () => {
-  const earthSpec = { id: 2, name: '', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 23.9345, ring: 0, obliquityDeg: 23.44 };
+  const earthSpec = { id: 2, name: '', class: 'planet' as const, mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 23.9345, ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0 };
   const light = { insolation: 1, starTeffK: 5772, starAngularRadius: 0.00465 };
   it('地球と同じ質量・半径（±5%）で温暖な気候なら貼る', () => {
     expect(closeViewParams(earthSpec, deriveBody(earthSpec), 0, light).rocky!.earth).toBe(true);

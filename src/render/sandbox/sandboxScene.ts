@@ -7,6 +7,7 @@ import { AU } from '../../world/units';
 import { MAX_LENSES, lensSkyFragment, lensSkyVertex } from '../nbody/nbodyShaders';
 import {
   MAX_LIGHTS,
+  HEADER,
   billboardVertex,
   bodyFragment,
   bodyVertex,
@@ -17,6 +18,7 @@ import {
   ringFragment,
 } from './sandboxShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
+import { CometLayer, type CometRenderInput } from './cometLayer';
 
 /**
  * sandbox のラスタ描画（ADR 0016 §2.7）。HdrPostPipeline.sceneTarget へ描く。
@@ -55,6 +57,8 @@ export interface SandboxFrame {
   grid: { center: Float64Vec3; normal: Float64Vec3; step: number } | null;
   band: number;
   bandTheta: number;
+  /** 彗星のコマと尾（ADR 0032）。核の位置・照らす恒星・形と明るさ */
+  comets?: readonly CometRenderInput[];
 }
 
 const MAX_SLOTS = 32;
@@ -73,6 +77,7 @@ const CLASS_COLOR: Partial<Record<BodyClass, THREE.Color>> = {
   black_hole: new THREE.Color(1.0, 0.62, 0.3),
   planet: new THREE.Color(0.55, 0.75, 1.0),
   probe: new THREE.Color(0.35, 0.95, 1.0),
+  comet: new THREE.Color(0.6, 0.95, 0.85),
 };
 
 interface Slot {
@@ -116,6 +121,7 @@ export class SandboxScene {
   /** 選んだ天体の ◆ のハンドル（ドラッグでつかむ所、ADR 0017 §2.2）[ILLUSTRATIVE] */
   private readonly handle: THREE.Mesh;
   private readonly handleU: Record<string, THREE.IUniform>;
+  private readonly comets: CometLayer;
 
   constructor(
     noise: THREE.Data3DTexture,
@@ -225,6 +231,9 @@ export class SandboxScene {
     this.handle.renderOrder = 5;
     this.handle.visible = false;
     this.scene.add(this.handle);
+    // 彗星（加算。惑星の後ろに隠れるよう深度は見る）
+    this.comets = new CometLayer((vs, fs, u, extra) => this.additive(vs, fs, u, extra), billboardVertex, HEADER, quad, this.geometries);
+    this.scene.add(this.comets.group);
   }
 
   /** ワールド座標 → 描画座標（カメラが原点、注視距離で割り、遠方は対数的に縮める）。戻り値の k は半径に掛ける倍率 */
@@ -280,7 +289,8 @@ export class SandboxScene {
       const pxWorld = s.pixelAngle * dist; // 1 画素の大きさ（描画の長さ）
       const rReal = b.radius * k;
       let r = rReal;
-      if (s.exaggerate && b.cls !== 'probe') r = Math.max(r, MIN_BODY_PX * pxWorld);
+      // 彗星の核（数 km）は大きく見せない（コマが目印）
+      if (s.exaggerate && b.cls !== 'probe' && b.cls !== 'comet') r = Math.max(r, MIN_BODY_PX * pxWorld);
       slot.body.position.copy(tmp);
       slot.body.scale.setScalar(Math.max(r, 1e-12));
       slot.body.visible = b.cls !== 'probe' && r > 0.3 * pxWorld;
@@ -292,8 +302,8 @@ export class SandboxScene {
         (bu.uColor.value as THREE.Color).copy(chroma(b.teffK)).multiplyScalar(3);
       } else {
         bu.uKind.value = 1;
-        // 岩石惑星（地球の 2 倍未満）は青灰色、それより大きいものは淡い黄褐色 [ILLUSTRATIVE]
-        (bu.uColor.value as THREE.Color).set(b.radius < 2 * 0.009158 ? 0x7d93ad : 0xc9b48f);
+        // 岩石惑星（地球の 2 倍未満）は青灰色、それより大きいものは淡い黄褐色、彗星の核は暗い（アルベド約 0.04）[ILLUSTRATIVE]
+        (bu.uColor.value as THREE.Color).set(b.cls === 'comet' ? 0x262420 : b.radius < 2 * 0.009158 ? 0x7d93ad : 0xc9b48f);
         const dirs = bu.uLightDir.value as THREE.Vector3[];
         const cols = bu.uLightColor.value as THREE.Vector3[];
         const ranked = lights
@@ -375,6 +385,7 @@ export class SandboxScene {
       else tc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!).multiplyScalar(0.35);
     });
 
+    this.comets.update(s.comets ?? [], s.camPos, s.pixelAngle, (p, out) => this.toView(p, s.camPos, s.scale, out));
     this.updateGrid(s);
   }
 

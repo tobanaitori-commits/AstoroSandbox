@@ -124,7 +124,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     const periodS = Math.max(spec.rotationHours, 1e-6) * 3600;
     out.rocky = {
       climate: planetClimate(d.mass / EARTH_MASS, d.radius / KM, s),
-      spin: ((2 * Math.PI * worldSeconds) / periodS) % (2 * Math.PI),
+      spin: ((2 * Math.PI * worldSeconds) / periodS + (spec.spinPhaseDeg * Math.PI) / 180) % (2 * Math.PI),
       starTeffK,
       dilution: s > 0 ? (s * SOLAR_CONSTANT) / (SIGMA * starTeffK ** 4) : 0,
       sunAngularRadius: light?.starAngularRadius ?? SUN_ANGULAR_RADIUS_1AU,

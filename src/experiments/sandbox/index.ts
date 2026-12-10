@@ -48,6 +48,9 @@ import { PRECESSION_RADIUS } from '../kerr-bh/params';
 import { lenseThirringPrecessionRate } from '../../physics/kerr';
 import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
+import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLayer';
+import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
+import { AU_KM } from '../../physics/cometImpact';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
 import { VIEW_FOV_RANGE, type SceneDoc, type Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
@@ -1007,6 +1010,50 @@ class SandboxExperiment implements ExperimentModule {
     cam.updateMatrixWorld(true);
   }
 
+  /** 彗星の形と明るさの前の計算（天体ごと。時刻と照らす恒星が同じなら使い回す） */
+  private cometCache = new Map<number, { key: string; model: CometModel }>();
+
+  /**
+   * 彗星のコマと尾（ADR 0032）：いちばん強く照らす恒星（L/d² が最大）に対する位置・速度から cometTail.cometModel。
+   * 単位の換算：位置 R☉ → au、速度 R☉/t₀ → km/s → au/day、μ = k² M。
+   */
+  private cometInputs(): CometRenderInput[] {
+    const out: CometRenderInput[] = [];
+    for (const b of this.world.bodies) {
+      if (b.spec.class !== 'comet' || out.length >= MAX_COMETS) continue;
+      const id = b.spec.id;
+      const p = this.world.position(id);
+      let best: { flux: number; id: number; L: number; mass: number; teff: number } | null = null;
+      for (const s of this.world.bodies) {
+        if (s.spec.class !== 'star' || s.derived.luminosity === null || s.derived.teffK === null) continue;
+        const q = this.world.position(s.spec.id);
+        const d2 = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
+        const flux = s.derived.luminosity / Math.max(d2, 1e-30);
+        if (!best || flux > best.flux) best = { flux, id: s.spec.id, L: s.derived.luminosity, mass: s.derived.mass, teff: s.derived.teffK };
+      }
+      if (!best) continue;
+      const sp = this.world.position(best.id);
+      const v = this.world.velocity(id);
+      const sv = this.world.velocity(best.id);
+      const toAuDay = (KM_PER_S_PER_UNIT * 86400) / AU_KM;
+      const state = {
+        position: [(p[0] - sp[0]) / AU, (p[1] - sp[1]) / AU, (p[2] - sp[2]) / AU] as [number, number, number],
+        velocity: [(v[0] - sv[0]) * toAuDay, (v[1] - sv[1]) * toAuDay, (v[2] - sv[2]) * toAuDay] as [number, number, number],
+      };
+      const spec = b.spec;
+      const key = `${this.world.time}|${best.id}|${spec.absMag}|${spec.activityN}|${spec.dust}|${state.position.join(',')}`;
+      let cached = this.cometCache.get(id);
+      if (!cached || cached.key !== key) {
+        const rAu = Math.hypot(...state.position);
+        const model = cometModel({ H: spec.absMag, n: spec.activityN, dust: spec.dust, rAu, state, mu: GAUSS_K * GAUSS_K * best.mass, luminosity: best.L, timeDays: (this.world.time * T0_SECONDS) / 86400 });
+        cached = { key, model };
+        this.cometCache.set(id, cached);
+      }
+      out.push({ pos: [...p] as Float64Vec3, starPos: [...sp] as Float64Vec3, starTeffK: best.teff, model: cached.model, timeSec: this.world.time * T0_SECONDS });
+    }
+    return out;
+  }
+
   private renderBodies(): SandboxRenderBody[] {
     return this.world.bodies.map((b) => ({
       id: b.spec.id,
@@ -1304,6 +1351,7 @@ class SandboxExperiment implements ExperimentModule {
       // 近接描画の背景は実際の空なので目印の輪を描かない（太陽のまわりの輪に見えた）。厳密な BH の背景では位置の目印として残す
       markers: this.exactId !== null,
       grid: null,
+      comets: this.cometInputs(),
       band: BAND_INDEX[this.band],
       bandTheta: BAND_THETA[this.band],
     });
@@ -1425,6 +1473,7 @@ class SandboxExperiment implements ExperimentModule {
       exaggerate: this.exaggerate,
       selectedId: capture ? null : this.selectedId,
       grid: capture ? null : { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
+      comets: this.cometInputs(),
       band: BAND_INDEX[this.band],
       bandTheta: BAND_THETA[this.band],
     });

@@ -5,10 +5,14 @@
  * 運動の状態（位置・速度）は World が SoA で持つ。
  */
 import { STELLAR_TRACKS, TRACK_MASSES, stellarStateAt, trackByMass, type StellarTrack } from '../physics/stellarEvolution';
-import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from './units';
+import { EARTH_MASS, EARTH_RADIUS, GM_SUN_SI, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from './units';
 
-export type BodyClass = 'black_hole' | 'star' | 'neutron_star' | 'white_dwarf' | 'brown_dwarf' | 'planet' | 'probe';
-export const BODY_CLASSES: readonly BodyClass[] = ['black_hole', 'star', 'neutron_star', 'white_dwarf', 'brown_dwarf', 'planet', 'probe'];
+/** 彗星の核の密度 [kg/m³] と万有引力定数（CODATA 2018） */
+const COMET_DENSITY = 500;
+const G_SI = 6.6743e-11;
+
+export type BodyClass = 'black_hole' | 'star' | 'neutron_star' | 'white_dwarf' | 'brown_dwarf' | 'planet' | 'comet' | 'probe';
+export const BODY_CLASSES: readonly BodyClass[] = ['black_hole', 'star', 'neutron_star', 'white_dwarf', 'brown_dwarf', 'planet', 'comet', 'probe'];
 
 interface SpecBase {
   /** 単調に増える番号（削除・元に戻すのあとも使い回さない） */
@@ -32,9 +36,15 @@ export type BodySpec =
   | (SpecBase & { class: 'brown_dwarf'; mass: number; radius: number; teffK: number })
   /**
    * 惑星：radius は赤道半径、flattening は扁平率 (a − c)/a、rotationHours は自転周期、ring は 0／1（土星の環の比、ADR 0024 §2.1）、
-   * obliquityDeg は自転軸の傾き [deg]（慣性系の +y から +x の側へ。自転軸 = (sin ε, cos ε, 0)、ADR 0027 V4）
+   * obliquityDeg は自転軸の傾き [deg]（x 軸まわりに −ε：自転軸 = (0, cos ε, −sin ε)。地球なら黄道座標の天の北極、ADR 0027 V4）、
+   * spinPhaseDeg は時刻 0 の自転角 [deg]（観測地の地方恒星時を決める。書いていなければ 0）
    */
-  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number; obliquityDeg: number })
+  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number; obliquityDeg: number; spinPhaseDeg: number })
+  /**
+   * 彗星（ADR 0032）：radiusKm は核の半径 [km]、absMag は全光度の絶対等級 H（r = Δ = 1 au）、activityN は活動の指数 n
+   * （m = H + 5 log Δ + 2.5 n log r）、dust は塵の割合（0 = ガスだけ・青いイオン尾、1 = 塵だけ・黄白色の塵の尾）
+   */
+  | (SpecBase & { class: 'comet'; radiusKm: number; absMag: number; activityN: number; dust: number })
   | (SpecBase & { class: 'probe' });
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -107,6 +117,15 @@ export const BODY_RANGES = {
     rotationHours: { min: 0.1, max: 10000, default: 24 },
     // 0〜180°（90° を超えると逆行の自転：金星 177°）
     obliquityDeg: { min: 0, max: 180, default: 0 },
+    spinPhaseDeg: { min: 0, max: 360, default: 0 },
+  },
+  comet: {
+    // 核の半径：小さい彗星 0.1 km 〜 ヘール・ボップ彗星の約 30 km・C/2014 UN271 の約 60 km
+    radiusKm: { min: 0.1, max: 60, default: 3 },
+    // 絶対等級：ヘール・ボップ彗星 約 −1、百武彗星 約 5、ネオワイズ彗星 約 6、暗い彗星 15
+    absMag: { min: -2, max: 16, default: 6 },
+    activityN: { min: 2, max: 6, default: 4 },
+    dust: { min: 0, max: 1, default: 0.5 },
   },
 } as const satisfies Record<string, Record<string, NumberRange>>;
 
@@ -171,7 +190,12 @@ export function clampSpec(s: BodySpec): BodySpec {
         rotationHours: clamp(s.rotationHours, r.rotationHours),
         ring: flag(s.ring),
         obliquityDeg: clamp(s.obliquityDeg, r.obliquityDeg),
+        spinPhaseDeg: Number.isFinite(s.spinPhaseDeg) ? ((s.spinPhaseDeg % 360) + 360) % 360 : 0,
       };
+    }
+    case 'comet': {
+      const r = BODY_RANGES.comet;
+      return { ...s, radiusKm: clamp(s.radiusKm, r.radiusKm), absMag: clamp(s.absMag, r.absMag), activityN: clamp(s.activityN, r.activityN), dust: clamp(s.dust, r.dust) };
     }
     case 'probe':
       return { ...s };
@@ -201,7 +225,11 @@ export function defaultSpec(cls: BodyClass): NewBodySpec {
     }
     case 'planet': {
       const r = BODY_RANGES.planet;
-      return { class: cls, mass: r.mass.default, radius: r.radius.default, flattening: 0, rotationHours: r.rotationHours.default, ring: 0, obliquityDeg: 0 };
+      return { class: cls, mass: r.mass.default, radius: r.radius.default, flattening: 0, rotationHours: r.rotationHours.default, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0 };
+    }
+    case 'comet': {
+      const r = BODY_RANGES.comet;
+      return { class: cls, radiusKm: r.radiusKm.default, absMag: r.absMag.default, activityN: r.activityN.default, dust: r.dust.default };
     }
     case 'probe':
       return { class: cls };
@@ -248,6 +276,11 @@ export function deriveBody(s: BodySpec): DerivedBody {
       return { mass: s.mass, radius: s.radius, teffK: s.teffK, luminosity: null, phase: null };
     case 'planet':
       return { mass: s.mass, radius: s.radius, teffK: null, luminosity: null, phase: null };
+    case 'comet': {
+      // 核の密度 500 kg/m³（67P の 533 kg/m³、Pätzold et al. 2016, Nature 530, 63）[APPROXIMATION]
+      const rM = s.radiusKm * 1000;
+      return { mass: ((4 / 3) * Math.PI * rM ** 3 * COMET_DENSITY) / (GM_SUN_SI / G_SI), radius: s.radiusKm * KM, teffK: null, luminosity: null, phase: null };
+    }
     case 'probe':
       return { mass: 0, radius: 0, teffK: null, luminosity: null, phase: null };
   }

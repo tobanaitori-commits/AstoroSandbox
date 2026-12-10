@@ -5,6 +5,7 @@
  * v2（6C、ADR 0021 §5）で BH に disk・diskTiltDeg・jet、中性子星に spinHz・magneticTiltDeg を足した。
  * v3（6C、ADR 0024 §2.1）で白色矮星に radiusKm・teffK、褐色矮星（bd）、惑星に flattening・rotationHours・ring を足した。
  * v4（ADR 0027 V4）で惑星に obliquityDeg（自転軸の傾き）を足した。
+ * v5（ADR 0032）で惑星に spinPhaseDeg（時刻 0 の自転角）、彗星（cm）を足した。
  * 古い版の符号も読める（足した値は既定）。
  * を UTF-8 にして base64url（=なし）にする。数は有効数字 10 桁。単位系は scene.ts と同じ太陽単位（位置 R☉、速度 R☉/t₀、質量 M☉）。
  * 読み取りは parseScene を通す（範囲に収め、知らない種類・壊れた要素は捨てる）。壊れた符号は null。例外は投げない。
@@ -22,6 +23,7 @@ const ABBR: Record<BodyClass, string> = {
   white_dwarf: 'wd',
   brown_dwarf: 'bd',
   planet: 'pl',
+  comet: 'cm',
   probe: 'pr',
 };
 const CLASS_OF: Record<string, BodyClass> = Object.fromEntries(Object.entries(ABBR).map(([k, v]) => [v, k as BodyClass]));
@@ -34,6 +36,8 @@ const PARAMS_V1: Record<BodyClass, readonly string[]> = {
   white_dwarf: ['mass'],
   brown_dwarf: [],
   planet: ['mass', 'radius'],
+  // 彗星は v5 から（古い版の符号には出てこない）
+  comet: ['radiusKm', 'absMag', 'activityN', 'dust'],
   probe: [],
 };
 
@@ -53,9 +57,15 @@ const PARAMS_V3: Record<BodyClass, readonly string[]> = {
 };
 
 /** 種類ごとのパラメータの並び（v4、ADR 0027 V4） */
-const PARAMS: Record<BodyClass, readonly string[]> = {
+const PARAMS_V4: Record<BodyClass, readonly string[]> = {
   ...PARAMS_V3,
   planet: ['mass', 'radius', 'flattening', 'rotationHours', 'ring', 'obliquityDeg'],
+};
+
+/** 種類ごとのパラメータの並び（v5、ADR 0032：惑星の自転の位相、彗星） */
+const PARAMS: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V4,
+  planet: ['mass', 'radius', 'flattening', 'rotationHours', 'ring', 'obliquityDeg', 'spinPhaseDeg'],
 };
 
 const r10 = (x: number) => Number(x.toPrecision(10));
@@ -91,7 +101,7 @@ export function encodeSceneCode(doc: SceneDoc): string {
       ...velocity.map(r10),
     ];
   });
-  const short: Record<string, unknown> = { v: 4, p: doc.gravity.onePN ? 1 : 0, b };
+  const short: Record<string, unknown> = { v: 5, p: doc.gravity.onePN ? 1 : 0, b };
   if (doc.view) {
     short.f = doc.view.focus;
     short.d = r10(doc.view.distance);
@@ -123,8 +133,8 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if ((r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4) || !Array.isArray(r.b)) return null;
-  const params = r.v === 1 ? PARAMS_V1 : r.v === 2 ? PARAMS_V2 : r.v === 3 ? PARAMS_V3 : PARAMS;
+  if ((r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5) || !Array.isArray(r.b)) return null;
+  const params = r.v === 1 ? PARAMS_V1 : r.v === 2 ? PARAMS_V2 : r.v === 3 ? PARAMS_V3 : r.v === 4 ? PARAMS_V4 : PARAMS;
   const bodies: Record<string, unknown>[] = [];
   for (const e of r.b) {
     if (!Array.isArray(e) || e.length < 9) continue;
