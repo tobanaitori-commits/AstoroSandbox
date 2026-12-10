@@ -103,6 +103,19 @@ export function baumbachCorona(r: number): number {
   return 1e-6 * (0.0532 * x ** -2.5 + 1.425 * x ** -7 + 2.565 * x ** -17);
 }
 
+/**
+ * 太陽のまわりの光暈（大気の塵・水滴の前方への回折、circumsolar aureole）の定数 K [sr⁻¹ rad²]：放射輝度 L(θ) = K E / θ²
+ * （E は太陽の放射照度、θ は太陽の中心からの角）。θ⁻² の落ち方と、澄んだ空の周辺光比（CSR、0.27〜3.5° の積分 / 円盤）約 0.5% から
+ * K ≈ 3×10⁻⁴（Buie, Monger & Dey 2003, Solar Energy 74, 381 の CSR の範囲の澄んだ側）[APPROXIMATION]。
+ * 分子の散乱（空の青）とミー散乱の滑らかな位相関数では太陽のすぐそばの明るさが 2〜3 桁足りず、部分日食でコロナが見えてしまう。
+ */
+export const AUREOLE_K = 3e-4;
+
+/** 光暈の面輝度（太陽円盤の面輝度に対する比）：v π K θs² / θ²。v は見えている円盤の割合、θs は太陽の見かけの半径 [rad] */
+export function aureoleRatio(theta: number, thetaSun: number, visible: number): number {
+  return (visible * Math.PI * AUREOLE_K * thetaSun * thetaSun) / Math.max(theta * theta, thetaSun * thetaSun);
+}
+
 /** 日食の遮蔽天体の最大数（シェーダーの uOcc の数と同じ） */
 export const ECLIPSE_MAX_OCCLUDERS = 2;
 

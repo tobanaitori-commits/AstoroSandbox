@@ -57,7 +57,7 @@ import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physi
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLayer';
 import { Fireball, SUN_IRRADIANCE_W_M2 } from '../../physics/fireball';
-import { MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDraw, type MeteorSource } from '../../render/sandbox/meteorView';
+import { METEOR_MAX, MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDraw, type MeteorSource } from '../../render/sandbox/meteorView';
 import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
 import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
 import { AU_KM } from '../../physics/cometImpact';
@@ -86,7 +86,8 @@ import { CloseView } from '../../render/sandbox/closeView';
 import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, siteFromDirection, spinAxisOf, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
 import { aberrationCameraForward, lightTimePosition } from '../../core/retardedTime';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
-import { eclipseOccluders } from '../../physics/eclipse';
+import { eclipseOccluders, eclipseVisibility } from '../../physics/eclipse';
+import { DEFAULT_PROBE_STD_MAG, SATELLITE_STD_MAG, absoluteMagnitude, reflectedMagnitude, satelliteMagnitude, type PhaseLaw } from '../../physics/apparentMagnitude';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
 import {
   BAND_EXPOSURE as SUN_BAND_EXPOSURE,
@@ -1562,9 +1563,12 @@ class SandboxExperiment implements ExperimentModule {
     // 光球に立つ地点（ADR 0036 追記）：光球の描画は足元が +y なので、地点の上向きを「自転軸」として回す（光球の模様は一様なので自転の向きは見えない）
     if (isSun && mode === 'photosphere') params.spinAxis = rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg).up;
     const band = this.closeBand();
-    const meteors = params.view === 'rocky' && this.standBody()?.id === id && params.rocky?.earth ? this.closeMeteors(id) : [];
+    const shower = params.view === 'rocky' && this.standBody()?.id === id && params.rocky?.earth ? this.closeMeteors(id) : [];
     const impact = params.view === 'rocky' && this.standBody()?.id === id ? this.closeImpact(id) : null;
-    if (this.post && (meteors.length > 0 || (impact && impact.flash > 0))) this.post.reactiveAlpha = true;
+    if (this.post && (shower.length > 0 || (impact && impact.flash > 0))) this.post.reactiveAlpha = true;
+    // 点にしか見えない惑星・小天体・人工衛星（見かけの等級、ADR 0042 追記）：流星と同じ点の描き方に、流星の残りの枠で
+    const points = params.view === 'rocky' && this.standBody()?.id === id && !this.exaggerate ? this.closeSkyPoints(id) : [];
+    const meteors = [...shower, ...points].slice(0, METEOR_MAX);
     this.close!.render(ctx.renderer, target, {
       sun: isSun
         ? {
@@ -1737,6 +1741,68 @@ class SandboxExperiment implements ExperimentModule {
     return list.map((m) => ({ ...m, head: [m.head[0] * s, m.head[1] * s, m.head[2] * s], tail: [m.tail[0] * s, m.tail[1] * s, m.tail[2] * s] }));
   }
 
+  /** 見かけの等級の計算の前の値（天体ごとの直径・幾何アルベド・位相の形。配置が変わったら作り直す） */
+  private pointLookCache = { version: -1, map: new Map<number, { H: number; law: PhaseLaw }>() };
+
+  /**
+   * 地表から見た、点にしか見えない天体（ADR 0042 追記）：光る天体・彗星（コマを描く）・円盤で描く天体・立っている天体を除き、
+   * 照らす恒星の光の反射の見かけの等級（光時間の位置、恒星の光度、立っている天体の影）が 7.5 等より明るいものを明るい順に。
+   * 頭と尾は同じ点（観測者から視線の先 10⁴ 半径）、速さ −1 で惑星の色にする
+   */
+  private closeSkyPoints(id: number): MeteorDraw[] {
+    const self = this.world.body(id);
+    if (!self) return [];
+    const R = self.derived.radius;
+    const o = this.closeOccluders(id);
+    if (o.light === null) return [];
+    const star = this.world.body(o.light)!;
+    const sunPos = this.world.position(o.light);
+    const lum = star.derived.luminosity ?? 1;
+    const skip = new Set<number>([id, o.light]);
+    for (const c of this.closeSkyBodies(id)) skip.add(c.id);
+    if (this.pointLookCache.version !== this.world.version) this.pointLookCache = { version: this.world.version, map: new Map() };
+    const cache = this.pointLookCache.map;
+    const bp = this.world.position(id);
+    const obsRel = [(this.camPos[0] - bp[0]) / R, (this.camPos[1] - bp[1]) / R, (this.camPos[2] - bp[2]) / R];
+    const out: MeteorDraw[] = [];
+    for (const b of this.world.bodies) {
+      const bid = b.spec.id;
+      if (skip.has(bid) || b.derived.teffK !== null || b.spec.class === 'comet' || b.spec.class === 'black_hole' || !this.world.inRailRange(bid)) continue;
+      if (b.spec.class !== 'planet' && b.spec.class !== 'probe') continue;
+      const p = this.seenPos(bid);
+      const toSun = [sunPos[0] - p[0], sunPos[1] - p[1], sunPos[2] - p[2]];
+      const toObs = [this.camPos[0] - p[0], this.camPos[1] - p[1], this.camPos[2] - p[2]];
+      const rs = Math.hypot(toSun[0], toSun[1], toSun[2]);
+      const ro = Math.hypot(toObs[0], toObs[1], toObs[2]);
+      if (!(rs > 0 && ro > 0)) continue;
+      const alpha = Math.acos(Math.max(-1, Math.min(1, (toSun[0] * toObs[0] + toSun[1] * toObs[1] + toSun[2] * toObs[2]) / (rs * ro))));
+      let mag: number;
+      if (b.spec.class === 'planet') {
+        let look = cache.get(bid);
+        if (!look) {
+          const prm = closeViewParams(b.spec, b.derived, 0, this.planetLight(bid));
+          const lk = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false);
+          const albedo = (lk.albedo[0] + lk.albedo[1] + lk.albedo[2]) / 3;
+          look = { H: absoluteMagnitude((2 * b.derived.radius) / KM, albedo), law: lk.mode === 'lambert' || lk.mode === 'earth' ? 'lambert' : 'hg' };
+          cache.set(bid, look);
+        }
+        mag = reflectedMagnitude(look.H, rs / AU, ro / AU, alpha, look.law);
+      } else {
+        mag = satelliteMagnitude(SATELLITE_STD_MAG[b.spec.name] ?? DEFAULT_PROBE_STD_MAG, ro / KM, alpha);
+      }
+      // 恒星の光度（太陽 = 1）と、立っている天体の影（人工衛星が地球の影に入る）
+      mag -= 2.5 * Math.log10(Math.max(lum, 1e-12));
+      const vis = eclipseVisibility(p, sunPos, star.derived.radius, bp, R);
+      if (!(vis > 1e-4)) continue;
+      mag -= 2.5 * Math.log10(vis);
+      if (!(mag < 7.5)) continue;
+      const dir = [-toObs[0] / ro, -toObs[1] / ro, -toObs[2] / ro];
+      const head: Vec3 = [obsRel[0] + dir[0] * 1e4, obsRel[1] + dir[1] * 1e4, obsRel[2] + dir[2] * 1e4];
+      out.push({ head, tail: head, mag, speedKmS: -1 });
+    }
+    return out.sort((a, b) => a.mag - b.mag);
+  }
+
   private closeSkyBodies(id: number): CloseSkyBody[] {
     const self = this.world.body(id);
     if (!self) return [];
@@ -1779,6 +1845,10 @@ class SandboxExperiment implements ExperimentModule {
       for (const c of o.occ) if (c.id !== undefined) drawnBySky.add(c.id);
       // 画素ごとに描く空の近い天体（ADR 0036）
       for (const c of this.closeSkyBodies(this.closeId)) drawnBySky.add(c.id);
+      // 見やすくしないときは、光らない惑星・探査機は地表の空のシェーダーが見かけの等級の点で描く（ADR 0042 追記）
+      if (!this.exaggerate) {
+        for (const b of this.world.bodies) if (b.derived.teffK === null && (b.spec.class === 'planet' || b.spec.class === 'probe')) drawnBySky.add(b.spec.id);
+      }
     }
     const bodies = this.renderBodies().filter((b) => b.id !== skip && !drawnBySky.has(b.id));
     raster.update({

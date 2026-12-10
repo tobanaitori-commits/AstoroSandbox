@@ -1,6 +1,7 @@
 // 日食の幾何（円盤の重なり・本影/半影・コロナの明るさ分布）の純関数テスト（ADR 0029）
 import { describe, expect, it } from 'vitest';
 import {
+  aureoleRatio,
   baumbachCorona,
   discOverlapFraction,
   limbDarkenedVisibility,
@@ -168,5 +169,21 @@ describe('limbDarkenedVisibility（周縁減光 I = 1 − u(1 − cos) の太陽
     let th = 0;
     for (let t = 0; t < 2 * a; t += a / 2000) if (discOverlapFraction(a, b, t) >= 0.99) th = t;
     expect(limbDarkenedVisibility(a, b, th)).toBeLessThan(0.75 * (1 - discOverlapFraction(a, b, th)));
+  });
+});
+
+describe('太陽のまわりの光暈とコロナ（部分日食ではコロナが見えない）', () => {
+  const ts = 0.00465;
+  it('99% 隠れても（見える割合 1%）光暈がコロナより明るい（1.1〜4 太陽半径）', () => {
+    for (const r of [1.1, 1.5, 2, 4]) expect(aureoleRatio(r * ts, ts, 0.01), String(r)).toBeGreaterThan(baumbachCorona(r));
+  });
+  it('皆既（見える割合 0）と第 2 接触の直前（0.01%）は内側のコロナが勝つ', () => {
+    expect(aureoleRatio(1.1 * ts, ts, 0)).toBe(0);
+    expect(baumbachCorona(1.1)).toBeGreaterThan(aureoleRatio(1.1 * ts, ts, 1e-4));
+  });
+  it('日食でない空：太陽から 1° の光暈は円盤の約 10⁻⁴（澄んだ空の測定は 10⁻⁵〜10⁻³）', () => {
+    const x = aureoleRatio(Math.PI / 180, ts, 1);
+    expect(x).toBeGreaterThan(1e-5);
+    expect(x).toBeLessThan(1e-3);
   });
 });

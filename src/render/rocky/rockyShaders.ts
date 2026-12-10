@@ -28,7 +28,7 @@ import { GLSL_ECLIPSE, MAX_OCCLUDERS, atmosphereGlsl } from '../atmosphere/atmos
 import { GLSL_SKYFIELD } from '../raytracer/skyfield';
 import { METEOR_MAX } from '../sandbox/meteorView';
 import { STAR_MAG_GAMMA, STAR_P0 } from '../../physics/starCatalog';
-import { SHADOW_ENLARGEMENT, UMBRA_CENTER_LIGHT, UMBRA_EDGE_GAIN } from '../../physics/eclipse';
+import { AUREOLE_K, SHADOW_ENLARGEMENT, UMBRA_CENTER_LIGHT, UMBRA_EDGE_GAIN } from '../../physics/eclipse';
 
 /** 区分ごとの大気（airless は大気なし） */
 export const REGIME_ATMOSPHERE: Record<PlanetRegime, AtmosphereParams | null> = {
@@ -878,7 +878,8 @@ vec3 sf_meteors(vec3 ro, vec3 rd, float pa) {
     if (w < 1e-4) continue;
     float peak = ${STAR_P0.toFixed(3)} * pow(10.0, -0.4 * ${STAR_MAG_GAMMA.toFixed(3)} * uMetH[i].w);
     // 色は速さで：遅い流星は Na・Fe の黄橙、速い流星は Mg・O（557.7 nm）・Ca⁺ の緑がかった青白 [APPROXIMATION]
-    vec3 c = mix(vec3(1.0, 0.8, 0.5), vec3(0.75, 1.0, 0.92), smoothstep(25.0, 60.0, uMetT[i].w));
+    // 速さが負のものは点にしか見えない惑星・小天体（ADR 0042 追記）：日の光の反射の暖かい白
+    vec3 c = uMetT[i].w < 0.0 ? vec3(1.0, 0.95, 0.86) : mix(vec3(1.0, 0.8, 0.5), vec3(0.75, 1.0, 0.92), smoothstep(25.0, 60.0, uMetT[i].w));
     c /= dot(c, vec3(0.2126, 0.7152, 0.0722));
     acc += c * peak * w * s * s;
   }
@@ -1182,7 +1183,14 @@ void main() {
       atmo
         ? `vec2 top = at_sphere(ro, rd, AT_TOP);
     vec3 ins = at_scatter(ro, rd, 0.0, max(top.y, 0.0), uSunDir, uAtmoSteps, 2, tv);
-    col = ins * SUN_E * AT_PI * starColor();`
+    col = ins * SUN_E * AT_PI * starColor();
+    // 太陽のまわりの光暈（塵・水滴の前方への回折、K E / θ²、ADR 0042 追記）。見えている円盤の割合で弱まるので、部分日食では
+    // 隠れ残った光がコロナより明るく、皆既の直前に初めてコロナが勝つ。tv は視線の透過率（太陽の近くでは太陽への透過率とほぼ同じ）
+    {
+      float thA = atan(length(cross(rd, uSunDir)), dot(rd, uSunDir));
+      float visA = uOccN > 0 ? at_eclipse(ro, uSunDir, uSunRadius) : 1.0;
+      col += min(AT_PI * ${AUREOLE_K.toExponential(3)} * SUN_E / max(thA * thA, uSunRadius * uSunRadius), SUN_DISC_MAX) * visA * starColor() * tv;
+    }`
         : ''
     }
     vec3 scat = col;
@@ -1203,7 +1211,7 @@ void main() {
       gReact = max(gReact, smoothstep(0.02, 0.5, dot(fbL, vec3(0.2126, 0.7152, 0.0722))));
     }
     if (uTrailN > 1) col += sf_trail(ro, rd) * tv;
-    // コロナと彩層（月に隠されない所だけ。昼の空より暗いので、皆既のときだけ見える）
+    // コロナと彩層（月に隠されない所だけ。昼の空・太陽のまわりの光暈より暗いので、皆既のときだけ見える）
     if (uOccN > 0) col += sf_corona(rd, a) * (1.0 - occ) * tv;
     col += moonL * occ * tv;
     // 星空の見え方は空の明るさへの目の順応で決める：昼の空（表示の輝度 ~0.1 以上）では見えず、薄明で現れる [APPROXIMATION]。

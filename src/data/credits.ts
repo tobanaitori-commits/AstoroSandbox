@@ -82,4 +82,12 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     url: 'https://github.com/cosinekitty/astronomy',
     files: [],
   },
+  {
+    id: 'jplSsd',
+    attribution: 'NASA/JPL Solar System Dynamics — Horizons ephemerides, Small-Body Database, Planetary Satellite Mean Elements and Physical Parameters',
+    license: 'Public Domain (U.S. Government work)',
+    licenseUrl: 'https://www.jpl.nasa.gov/jpl-image-use-policy',
+    url: 'https://ssd.jpl.nasa.gov/',
+    files: [],
+  },
 ];

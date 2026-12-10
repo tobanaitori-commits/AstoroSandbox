@@ -2026,7 +2026,8 @@
       "nasaBlueMarble": "Cloud-free image of Earth's surface (July 2004). Used on a temperate planet with Earth's mass and size. The land/water mask was derived from the image colours.",
       "nasaBlackMarble": "City lights on Earth's night side (2016). The faint land background was subtracted to keep only the lights, then reduced to 4096×2048",
       "usgsMoon": "Lunar surface maps. The reflectance (Clementine 750 nm) was read row by row and reduced to 4096×2048, data gaps were filled from their surroundings, and latitudes beyond 66° were set to the mean highland brightness (polar images are full of shadows). Terrain slopes (east–west and north–south) were computed from the LOLA elevation model (2304×1152)",
-      "astronomyEngine": "Ephemeris for the dated Solar System (VSOP87 planets; positions and velocities of the Moon, Pluto and the Galilean moons; spin axes; Greenwich sidereal time). Used unmodified via the npm package astronomy-engine."
+      "astronomyEngine": "Ephemeris for the dated Solar System (VSOP87 planets; positions and velocities of the Moon, Pluto and the Galilean moons; spin axes; Greenwich sidereal time). Used unmodified via the npm package astronomy-engine.",
+      "jplSsd": "Positions and velocities of planetary moons, dwarf planets, asteroids, comets, spacecraft and artificial satellites (Horizons values, fitted or thinned and bundled in src/data/ephem), small-body diameters, masses and rotation periods (SBDB), and satellite mean elements, masses and radii. Built by scripts/buildSatellites.ts, buildSmallBodies.ts, buildProbes.ts and buildArtificial.ts."
     }
   },
   "constellations": {
