@@ -1,0 +1,12 @@
+milkyway-eso0932a-starless.jpg
+
+Derived from "The Milky Way panorama" (eso0932a), credit: ESO/S. Brunier
+https://www.eso.org/public/images/eso0932a/
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes made for AstroSandbox:
+- stars removed with StarNet2 (PixInsight)
+- converted to linear light, sky background level subtracted, Gaussian blur 1.2 px
+- downscaled from 6000x3000 to 4096x2048, re-encoded as sRGB-like gamma 2.2 JPEG
+  (encoded value = (linear / 0.9212)^(1/2.2))

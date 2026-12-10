@@ -45,6 +45,56 @@ export function setSkyEquatorialFrame(rowMajor: readonly number[]): void {
   skyCatalogUniforms.uSkyEq.value.set(rowMajor[0], rowMajor[1], rowMajor[2], rowMajor[3], rowMajor[4], rowMajor[5], rowMajor[6], rowMajor[7], rowMajor[8]);
 }
 
+/**
+ * 天の川の画像（ESO/S. Brunier の eso0932a から星を除いたもの、CC BY 4.0、public/data/LICENSE-ESO.txt）。
+ * 銀河座標の正距円筒図法（中央が銀河中心、銀経は左へ増える、上が銀河の北極）。
+ * 値は線形の光の (L / MW_IMAGE_MAX)^(1/2.2) で、L は元の画像の背景を引いた線形の値（0..1）。
+ */
+export const MW_IMAGE_FILE = 'milkyway-eso0932a-starless.jpg';
+export const MW_IMAGE_MAX = 0.9212;
+/** 画像に写っている（重ねて描くと二重になる）深宇宙天体 */
+export const MW_IMAGE_DUPLICATE_DSOS: readonly string[] = ['Large Magellanic Cloud', 'Small Magellanic Cloud', 'Sagittarius Star Cloud'];
+
+export const skyMilkyWayUniforms = {
+  uMwTex: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture },
+  uMwOn: { value: 0 },
+};
+skyMilkyWayUniforms.uMwTex.value.needsUpdate = true;
+
+let mwLoading: Promise<boolean> | null = null;
+const mwListeners = new Set<() => void>();
+
+/** 天の川の画像を読み込む（1 回だけ）。読み込めたら uMwOn = 1 にして登録した関数を呼ぶ */
+export function loadMilkyWayImage(): Promise<boolean> {
+  if (mwLoading) return mwLoading;
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  mwLoading = new THREE.TextureLoader()
+    .loadAsync(`${base}data/${MW_IMAGE_FILE}`)
+    .then((tex) => {
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+      skyMilkyWayUniforms.uMwTex.value = tex;
+      skyMilkyWayUniforms.uMwOn.value = 1;
+      for (const cb of mwListeners) cb();
+      mwListeners.clear();
+      return true;
+    })
+    .catch(() => false);
+  return mwLoading;
+}
+
+/** 天の川の画像が読み込めたら呼ぶ（読み込み済みならすぐ）。戻り値で登録を外す */
+export function onMilkyWayImage(cb: () => void): () => void {
+  if (skyMilkyWayUniforms.uMwOn.value > 0.5) cb();
+  else mwListeners.add(cb);
+  return () => mwListeners.delete(cb);
+}
+
 export interface SkyCatalogData {
   faint: CatalogStar[];
   dsos: CatalogDso[];

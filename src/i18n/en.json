@@ -80,7 +80,8 @@
       "tabs": {
         "experiment": "Experiment",
         "display": "Display",
-        "capture": "Capture"
+        "capture": "Capture",
+        "credits": "Credits"
       }
     }
   },
@@ -1893,5 +1894,16 @@
     "standSurfaceOn": "Stand on the surface",
     "standSurfaceOff": "Leave the surface",
     "standSurfaceNote": "Stand on a 50 m hill at 35° N (the cloud tops for Venus-like planets) and look at the sky and horizon (drag to look, yaw 0 is north; wheel for field of view). Day and night follow the planet's rotation. The sky comes from the precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative."
+  },
+  "credits": {
+    "title": "Data and image sources",
+    "intro": "External data and images used by this app, including modified versions (format conversion, star removal, downscaling, etc.).",
+    "license": "License",
+    "source": "Source",
+    "items": {
+      "hygStars": "Star catalog (119,000 stars: positions, magnitudes, colors), bundled in a converted format",
+      "hygDso": "Positions, sizes and brightness of 592 deep-sky objects (galaxies, nebulae, clusters)",
+      "esoMilkyWay": "Milky Way background. Stars removed with StarNet2 (PixInsight), sky background subtracted and downscaled to 4096×2048 (stars are drawn from the catalog)"
+    }
   }
 }

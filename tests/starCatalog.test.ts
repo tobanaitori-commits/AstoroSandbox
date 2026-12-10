@@ -7,6 +7,7 @@ import {
   GALACTIC_FROM_EQUATORIAL,
   STAR_CELL_GRID,
   bvToTeff,
+  milkyWayImageUv,
   buildStarCells,
   cubeFaceCell,
   decodeStarCatalog,
@@ -111,5 +112,24 @@ describe('表示の明るさ [ILLUSTRATIVE の圧縮]', () => {
     const a = dsoMeanSurfaceDisplay(4, 10, 10);
     const b = dsoMeanSurfaceDisplay(4, 20, 20);
     expect(a / b).toBeCloseTo(4, 6);
+  });
+});
+
+describe('milkyWayImageUv（ESO のパノラマ eso0932a の画素の位置）', () => {
+  const deg = Math.PI / 180;
+  it('銀河中心は画像の中央', () => {
+    const [u, v] = milkyWayImageUv(0, 0);
+    expect(u).toBeCloseTo(0.5, 12);
+    expect(v).toBeCloseTo(0.5, 12);
+  });
+  it('大マゼラン雲（l = 280.5°, b = −32.9°）は画像の右下（元の画像で x ≈ 0.72・上から y ≈ 0.68 に写っている）', () => {
+    const [u, v] = milkyWayImageUv(280.47 * deg, -32.89 * deg);
+    expect(u).toBeCloseTo(0.721, 2);
+    expect(1 - v).toBeCloseTo(0.683, 2);
+  });
+  it('銀経は左へ増え、一周でつながる', () => {
+    expect(milkyWayImageUv(90 * deg, 0)[0]).toBeCloseTo(0.25, 12);
+    expect(milkyWayImageUv(-90 * deg, 0)[0]).toBeCloseTo(0.75, 12);
+    expect(milkyWayImageUv(Math.PI, 0)[0]).toBeCloseTo(0, 12);
   });
 });

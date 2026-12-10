@@ -1,0 +1,40 @@
+/**
+ * アプリに同梱した外部のデータ・画像の出典と使用許諾（右のパネルの「クレジット」タブ）。
+ * 説明は src/i18n/{ja,en}.json の credits.items.<id>。files は public/data/ の下のファイル。
+ */
+export interface DataCredit {
+  id: string;
+  /** 表示する出典（著作者の表記。翻訳しない） */
+  attribution: string;
+  license: string;
+  licenseUrl: string;
+  url: string;
+  files: readonly string[];
+}
+
+export const DATA_CREDITS: readonly DataCredit[] = [
+  {
+    id: 'hygStars',
+    attribution: 'HYG Database v4.1 (David Nash / astronexus)',
+    license: 'CC BY-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    url: 'https://github.com/astronexus/HYG-Database',
+    files: ['stars-hyg41.bin', 'LICENSE-HYG.txt'],
+  },
+  {
+    id: 'hygDso',
+    attribution: 'HYG Database — deep-sky objects (David Nash / astronexus)',
+    license: 'CC BY-SA 2.5',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/2.5/',
+    url: 'https://github.com/astronexus/HYG-Database',
+    files: ['dso-hyg.json'],
+  },
+  {
+    id: 'esoMilkyWay',
+    attribution: 'ESO/S. Brunier — The Milky Way panorama (eso0932a)',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    url: 'https://www.eso.org/public/images/eso0932a/',
+    files: ['milkyway-eso0932a-starless.jpg', 'LICENSE-ESO.txt'],
+  },
+];

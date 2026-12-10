@@ -9,7 +9,7 @@ import {
   SCINT_TERMS,
   SCINT_TERM_AMPLITUDE,
 } from '../../physics/scintillation';
-import { GLSL_SKY_CATALOG } from './skyCatalogGpu';
+import { GLSL_SKY_CATALOG, MW_IMAGE_MAX } from './skyCatalogGpu';
 
 /** GLSL の float リテラル（整数値にも小数点を付ける） */
 function f(x: number): string {
@@ -139,6 +139,18 @@ vec3 p1StarLayer(vec3 dir, float S, float prob, float peakMax, float seed, float
 export const GLSL_SKYFIELD_BAKE = /* glsl */ `
 ${GLSL_SKYFIELD_CORE}
 uniform float uStarOn;
+// 天の川の画像（skyCatalogGpu.ts の MW_IMAGE_*、読み込めたら uMwOn = 1）
+uniform sampler2D uMwTex;
+uniform float uMwOn;
+// 画像の線形の値を表示の単位へ（手続きの天の川のバルジ ~0.3・円盤 ~0.08 に合わせた）[ILLUSTRATIVE]
+const float MW_IMAGE_GAIN = 0.55 * ${MW_IMAGE_MAX.toFixed(4)};
+
+vec3 p1MilkyWayImage(float l, float b) {
+  vec2 uv = vec2(0.5 - l / (2.0 * P1_PI), 0.5 + b / P1_PI);
+  // キューブマップの 1 画素（0.18°）は画像の約 2 画素なので詳細度 1 で引く（経度の継ぎ目で微分が飛ばないように固定）
+  vec3 c = textureLod(uMwTex, uv, 1.0).rgb;
+  return pow(c, vec3(2.2)) * MW_IMAGE_GAIN;
+}
 
 vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
   vec3 gc = galactic * dir;
@@ -190,6 +202,8 @@ vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
   if (band == 0) {
     vec3 neb = vec3(1.0, 0.25, 0.48) * hii * 0.05 + vec3(0.25, 0.85, 0.95) * oiii * 0.025;
     mw = (em + neb + faintStars) * extinction;
+    // 実写の天の川（星を除いた ESO のパノラマ）。塵の減光・星雲は画像に写っている
+    if (uMwOn > 0.5) mw = p1MilkyWayImage(l, b) + faintStars * extinction;
   } else {
     float lum = dot(em, vec3(0.2126, 0.7152, 0.0722));
     if (band == 1) mw = vec3((lum * 0.25 + hii * 0.35) * extScalar);

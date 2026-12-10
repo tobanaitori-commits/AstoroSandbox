@@ -21,6 +21,7 @@ import { useSandboxInteraction } from './sandboxMenu';
 import { BODY_CLASSES, MAX_BODIES } from '../world/bodies';
 import { TransportDock } from './TimeControls';
 import { SidePanel, useSideLayout, type SideTab } from './layout/SidePanel';
+import { CreditsPanel } from './CreditsPanel';
 import { Toolbar, toolbarButtonClass } from './layout/Toolbar';
 import type { MenuItem } from './contextMenu';
 import { CometControls } from './CometControls';
@@ -725,6 +726,7 @@ export function Hud({
     ...(capture
       ? [{ id: 'capture', label: t('hud.side.tabs.capture'), content: <CapturePanel controller={capture} tel={tel} t={t} /> }]
       : []),
+    { id: 'credits', label: t('hud.side.tabs.credits'), content: <CreditsPanel t={t} /> },
   ];
 
   // ツールバーの ▾ メニュー

@@ -259,3 +259,12 @@ function normalize(v: readonly number[]): number[] {
   const r = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / r, v[1] / r, v[2] / r];
 }
+
+/**
+ * 天の川の画像（銀河座標の正距円筒図法、中央が銀河中心、銀経は左へ増える）のテクスチャ座標（v は下が 0、three の flipY の向き）。
+ * l・b はラジアン。シェーダーの p1MilkyWayImage と同じ式。
+ */
+export function milkyWayImageUv(l: number, b: number): [number, number] {
+  const u = 0.5 - l / (2 * Math.PI);
+  return [u - Math.floor(u), 0.5 + b / Math.PI];
+}
