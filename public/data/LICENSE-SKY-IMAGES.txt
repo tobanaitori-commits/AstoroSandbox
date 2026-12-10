@@ -1,0 +1,40 @@
+milkyway-eso0932a-starless.jpg
+
+Derived from "The Milky Way panorama" (eso0932a), credit: ESO/S. Brunier
+https://www.eso.org/public/images/eso0932a/
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes made for AstroSandbox:
+- stars removed with StarNet2 (PixInsight)
+- converted to linear light, sky background level subtracted, Gaussian blur 1.2 px
+- downscaled from 6000x3000 to 4096x2048, re-encoded as sRGB-like gamma 2.2 JPEG
+  (encoded value = (linear / 0.9212)^(1/2.2))
+
+dso-atlas.jpg / dso-atlas.json
+
+Derived from ESO (https://www.eso.org/public/images/) and ESA/Hubble (https://esahubble.org/images/) public images,
+license: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+- eso1723a: Orion Nebula (M42) — credit: ESO/G. Beccari
+- eso1403a: Lagoon Nebula (M8) — credit: ESO/VPHAS+ team
+- eso0926a: Eagle Nebula (M16) — credit: ESO
+- eso0930a: Trifid Nebula (M20) — credit: ESO
+- eso0925a: Omega Nebula (M17) — credit: ESO
+- eso1250a: Carina Nebula — credit: ESO. Acknowledgement: VPHAS+ Consortium/Cambridge Astronomical Survey Unit
+- eso1424a: Triangulum Galaxy (M33) — credit: ESO
+- eso0907a: Helix Nebula (NGC 7293) — credit: ESO
+- eso1152a: Sculptor Galaxy (NGC 253) — credit: ESO/INAF-VST. Acknowledgement: A. Grado/L. Limatola/INAF-Capodimonte Observatory
+- eso0903a: Centaurus A (NGC 5128) — credit: ESO/WFI (Optical); MPIfR/ESO/APEX/A.Weiss et al. (Submillimetre); NASA/CXC/CfA/R.Kraft et al. (X-ray)
+- eso0825a: Southern Pinwheel (M83) — credit: ESO
+- eso1340a: Prawn Nebula (IC 4628) — credit: ESO. Acknowledgement: Martin Pugh
+- eso1105a: Messier 78 — credit: ESO/Igor Chekalin
+- eso1135a: Running Chicken Nebula (IC 2944) — credit: ESO
+- heic0506a: Whirlpool Galaxy (M51) — credit: NASA, ESA, S. Beckwith (STScI), and The Hubble Heritage Team (STScI/AURA)
+- opo0328a: Sombrero Galaxy (M104) — credit: NASA/ESA and The Hubble Heritage Team (STScI/AURA)
+- heic0515a: Crab Nebula (M1) — credit: NASA, ESA and Allison Loll/Jeff Hester (Arizona State University). Acknowledgement: Davide De Martin (ESA/Hubble)
+- heic1310a: Ring Nebula (M57) — credit: NASA, ESA, and C. Robert O’Dell (Vanderbilt University)
+
+Changes made for AstroSandbox (scripts/buildDsoAtlas.py):
+- reprojected with the embedded AVM coordinates to gnomonic tiles (north up, east left)
+- stars removed with StarNet2 (PixInsight)
+- converted to linear light, background subtracted, edges feathered, downscaled to 512 px and packed into an 8x4 atlas

@@ -1,6 +1,7 @@
 {
- "tile": 1024,
- "grid": 4,
+ "tile": 512,
+ "gridX": 8,
+ "gridY": 4,
  "patches": [
   {
    "eso": "eso1723a",
@@ -288,6 +289,78 @@
     "min": 60,
     "meanInObject": 0.07188
    }
+  },
+  {
+   "eso": "heic0506a",
+   "name": "Whirlpool Galaxy (M51)",
+   "credit": "NASA, ESA, S. Beckwith (STScI), and The Hubble Heritage Team (STScI/AURA)",
+   "ra": 202.46808372136664,
+   "dec": 47.21318022078452,
+   "tanHalf": 0.00143590769283795,
+   "tile": 14,
+   "max": 0.9999430775642395,
+   "hide": [
+    "Whirlpool galaxy"
+   ],
+   "object": {
+    "name": "Whirlpool galaxy",
+    "mag": 8.5,
+    "maj": 11,
+    "min": 7.8,
+    "meanInObject": 0.05913
+   }
+  },
+  {
+   "eso": "opo0328a",
+   "name": "Sombrero Galaxy (M104)",
+   "credit": "NASA/ESA and The Hubble Heritage Team (STScI/AURA)",
+   "ra": 189.99702552109028,
+   "dec": -11.622731988590958,
+   "tanHalf": 0.0014692955603177913,
+   "tile": 15,
+   "max": 0.9998248815536499,
+   "hide": [
+    "Sombrero galaxy"
+   ],
+   "object": {
+    "name": "Sombrero galaxy",
+    "mag": 7.9,
+    "maj": 8.7,
+    "min": 3.5,
+    "meanInObject": 0.16991
+   }
+  },
+  {
+   "eso": "heic0515a",
+   "name": "Crab Nebula (M1)",
+   "credit": "NASA, ESA and Allison Loll/Jeff Hester (Arizona State University). Acknowledgement: Davide De Martin (ESA/Hubble)",
+   "ra": 83.63554921512356,
+   "dec": 22.015227280914687,
+   "tanHalf": 0.0009416070099565199,
+   "tile": 16,
+   "max": 1.0,
+   "hide": [
+    "M 1"
+   ],
+   "object": {
+    "name": "M 1",
+    "mag": 8.4,
+    "maj": 6,
+    "min": 4,
+    "meanInObject": 0.2708
+   }
+  },
+  {
+   "eso": "heic1310a",
+   "name": "Ring Nebula (M57)",
+   "credit": "NASA, ESA, and C. Robert O’Dell (Vanderbilt University)",
+   "ra": 283.39670996412167,
+   "dec": 33.02892944809302,
+   "tanHalf": 0.0003645125327193318,
+   "tile": 17,
+   "max": 0.9998928308486938,
+   "hide": [],
+   "object": null
   }
  ]
 }

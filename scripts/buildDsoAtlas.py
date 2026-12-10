@@ -5,10 +5,10 @@
   （PixInsight の StarNet2 で <作業フォルダ>/tile_*.tif の星を除き、tile_*_starless.tif に保存する）
   python -I scripts/buildDsoAtlas.py pack <作業フォルダ>                         # 2. 背景を引いてアトラスと目録へ
 
-入力：ESO の公開画像（CC BY 4.0）の publicationjpg。画像に埋め込まれた AVM（Astronomy Visualization Metadata 1.2）の
+入力：ESO・ESA/Hubble の公開画像（CC BY 4.0）の publicationjpg（なければ large）。画像に埋め込まれた AVM（Astronomy Visualization Metadata 1.2）の
 Spatial.*（参照値・参照画素・縮尺・回転・参照の寸法、投影は TAN）で天球に合わせる。FITS の規約（画素は 1 始まり・左下が原点、
 CDELT と CROTA2）。
-出力：public/data/dso-atlas.jpg（4096×4096、1024 px のタイル 4×4）・public/data/dso-atlas.json（目録）。
+出力：public/data/dso-atlas.jpg（4096×2048、512 px のタイル 8×4）・public/data/dso-atlas.json（目録）。
 タイルは src/physics/starCatalog.ts の dsoTileBasis / dsoTileUv と同じ規約（天体の中心を接点にした TAN、北が上・東が左）。
 値は線形の光 L を (L / max)^(1/2.2) で 8 ビットにしたもの。目録の gain は表示の単位への係数（max を含む）。
 """
@@ -23,8 +23,11 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import map_coordinates
 
 Image.MAX_IMAGE_PIXELS = None
+# 投影し直しと星の除去は 1024 px、アトラスへは 512 px に縮めて 8×4（4096×2048、GPU のメモリを抑える）
 TILE = 1024
-GRID = 4
+OUT_TILE = 512
+GRID_X = 8
+GRID_Y = 4
 
 # ESO の画像 id、表示名、元の画像の出典の表記（画像に埋め込まれた photoshop:Credit のとおり）。
 # Centaurus A は可視光にサブミリ波（APEX）と X 線（Chandra）を重ねた合成の画像
@@ -43,6 +46,11 @@ SOURCES = [
     ('eso1340a', 'Prawn Nebula (IC 4628)', 'ESO. Acknowledgement: Martin Pugh'),
     ('eso1105a', 'Messier 78', 'ESO/Igor Chekalin'),
     ('eso1135a', 'Running Chicken Nebula (IC 2944)', 'ESO'),
+    # ESA/Hubble（CC BY 4.0、https://esahubble.org/）
+    ('heic0506a', 'Whirlpool Galaxy (M51)', 'NASA, ESA, S. Beckwith (STScI), and The Hubble Heritage Team (STScI/AURA)'),
+    ('opo0328a', 'Sombrero Galaxy (M104)', 'NASA/ESA and The Hubble Heritage Team (STScI/AURA)'),
+    ('heic0515a', 'Crab Nebula (M1)', 'NASA, ESA and Allison Loll/Jeff Hester (Arizona State University). Acknowledgement: Davide De Martin (ESA/Hubble)'),
+    ('heic1310a', 'Ring Nebula (M57)', 'NASA, ESA, and C. Robert O’Dell (Vanderbilt University)'),
 ]
 
 
@@ -183,7 +191,7 @@ def load_hyg_stars(path):
 def pack(work, dso_json, out_dir):
     meta = json.load(open(os.path.join(work, 'meta.json')))
     dsos = json.load(open(dso_json, encoding='utf-8'))
-    atlas = np.zeros((TILE * GRID, TILE * GRID, 3), np.float32)
+    atlas = np.zeros((OUT_TILE * GRID_Y, OUT_TILE * GRID_X, 3), np.float32)
     entries = []
     for m in meta:
         k = m['tile']
@@ -196,9 +204,10 @@ def pack(work, dso_json, out_dir):
         floor = np.percentile(lin[band], 25, axis=0)
         lin = np.clip(lin - floor, 0, None) * alpha[..., None]
         mx = float(lin.max())
-        enc = np.power(lin / mx, 1 / 2.2)
-        gy, gx = divmod(k, GRID)
-        atlas[gy * TILE:(gy + 1) * TILE, gx * TILE:(gx + 1) * TILE] = enc
+        small = np.stack([np.asarray(Image.fromarray(lin[..., ch] / mx, mode='F').resize((OUT_TILE, OUT_TILE), Image.LANCZOS)) for ch in range(3)], -1)
+        enc = np.power(np.clip(small, 0, 1), 1 / 2.2)
+        gy, gx = divmod(k, GRID_X)
+        atlas[gy * OUT_TILE:(gy + 1) * OUT_TILE, gx * OUT_TILE:(gx + 1) * OUT_TILE] = enc
         # 画像に写っている星表の深宇宙天体（中心がタイルの内側で 2′ 以上）は四角形を重ねない
         c, e, n = basis(m['ra'], m['dec'])
         hide = []
@@ -227,7 +236,7 @@ def pack(work, dso_json, out_dir):
         print(m['eso'], m['name'], 'max', round(mx, 4), 'hide', hide)
     enc8 = (atlas * 255 + 0.5).clip(0, 255).astype(np.uint8)
     Image.fromarray(enc8).save(os.path.join(out_dir, 'dso-atlas.jpg'), quality=88, optimize=True, progressive=True)
-    json.dump({'tile': TILE, 'grid': GRID, 'patches': entries}, open(os.path.join(out_dir, 'dso-atlas.json'), 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+    json.dump({'tile': OUT_TILE, 'gridX': GRID_X, 'gridY': GRID_Y, 'patches': entries}, open(os.path.join(out_dir, 'dso-atlas.json'), 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
 
 
 if __name__ == '__main__':

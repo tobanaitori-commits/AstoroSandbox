@@ -30,10 +30,11 @@ import {
  * uSkyEq は「実験の座標系 → 赤道座標 J2000」。SkyCubemap が自分の銀河の向きから設定する（いま動いている実験のもの）。
  */
 
-/** 深宇宙天体の画像の数の上限（アトラスは 1024 px の区画 4×4） */
-export const MAX_DSO_PATCHES = 16;
-const DSO_ATLAS_GRID = 4;
-const DSO_TILE_PX = 1024;
+/** 深宇宙天体の画像の数の上限（アトラスは 512 px の区画 8×4） */
+export const MAX_DSO_PATCHES = 32;
+const DSO_ATLAS_GX = 8;
+const DSO_ATLAS_GY = 4;
+const DSO_TILE_PX = 512;
 
 function emptyTexture(): THREE.DataTexture {
   const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
@@ -47,15 +48,12 @@ export const skyCatalogUniforms = {
   uStarGrid: { value: STAR_CELL_GRID },
   uStarOn: { value: 0 },
   uSkyEq: { value: new THREE.Matrix3() },
-  // 深宇宙天体の画像のアトラス（ESO、星を除いたもの。public/data/dso-atlas.*）
+  // 深宇宙天体の画像のアトラス（ESO・ESA/Hubble、星を除いたもの。public/data/dso-atlas.*）
   uDsoTex: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture },
   uDsoN: { value: 0 },
-  /** 中心（赤道座標）と tan(半分の幅) */
-  uDsoC: { value: Array.from({ length: MAX_DSO_PATCHES }, () => new THREE.Vector4()) },
-  /** 東の向きと明るさの係数 */
-  uDsoE: { value: Array.from({ length: MAX_DSO_PATCHES }, () => new THREE.Vector4()) },
-  /** 北の向きとアトラスの区画の番号 */
-  uDsoNo: { value: Array.from({ length: MAX_DSO_PATCHES }, () => new THREE.Vector4()) },
+  /** 区画ごとに 3 テクセル：(中心, tan 半分の幅)・(東, 明るさの係数)・(北, 区画の番号)。中心・東・北は赤道座標。
+   * uniform の配列にしないのは、BH のレイトレーサーなど uniform の多いシェーダーで上限を超えないように */
+  uDsoParams: { value: emptyTexture() as THREE.DataTexture },
 };
 skyCatalogUniforms.uDsoTex.value.needsUpdate = true;
 
@@ -65,7 +63,7 @@ export function setSkyEquatorialFrame(rowMajor: readonly number[]): void {
 }
 
 /**
- * 天の川の画像（ESO/S. Brunier の eso0932a から星を除いたもの、CC BY 4.0、public/data/LICENSE-ESO.txt）。
+ * 天の川の画像（ESO/S. Brunier の eso0932a から星を除いたもの、CC BY 4.0、public/data/LICENSE-SKY-IMAGES.txt）。
  * 銀河座標の正距円筒図法（中央が銀河中心、銀経は左へ増える、上が銀河の北極）。
  * 値は線形の光の (L / MW_IMAGE_MAX)^(1/2.2) で、L は元の画像の背景を引いた線形の値（0..1）。
  */
@@ -136,12 +134,15 @@ export function loadDsoAtlas(): Promise<DsoAtlasPatch[] | null> {
       tex.needsUpdate = true;
       const patches = doc.patches.slice(0, MAX_DSO_PATCHES);
       const u = skyCatalogUniforms;
+      const data = new Float32Array(MAX_DSO_PATCHES * 3 * 4);
       patches.forEach((p, i) => {
         const b = dsoTileBasis(p.ra, p.dec);
-        u.uDsoC.value[i].set(b.c[0], b.c[1], b.c[2], p.tanHalf);
-        u.uDsoE.value[i].set(b.east[0], b.east[1], b.east[2], dsoPatchGain(p) * DSO_PATCH_VISIBILITY);
-        u.uDsoNo.value[i].set(b.north[0], b.north[1], b.north[2], p.tile);
+        data.set([b.c[0], b.c[1], b.c[2], p.tanHalf, b.east[0], b.east[1], b.east[2], dsoPatchGain(p) * DSO_PATCH_VISIBILITY, b.north[0], b.north[1], b.north[2], p.tile], i * 12);
       });
+      const params = new THREE.DataTexture(data, MAX_DSO_PATCHES * 3, 1, THREE.RGBAFormat, THREE.FloatType);
+      params.needsUpdate = true;
+      u.uDsoParams.value.dispose();
+      u.uDsoParams.value = params;
       u.uDsoTex.value = tex;
       u.uDsoN.value = patches.length;
       dsoLoaded = patches;
@@ -246,9 +247,7 @@ uniform float uStarOn;
 uniform mat3 uSkyEq;
 uniform highp sampler2D uDsoTex;
 uniform int uDsoN;
-uniform vec4 uDsoC[${MAX_DSO_PATCHES}];
-uniform vec4 uDsoE[${MAX_DSO_PATCHES}];
-uniform vec4 uDsoNo[${MAX_DSO_PATCHES}];
+uniform highp sampler2D uDsoParams;
 
 // 深宇宙天体の画像（starCatalog.ts の dsoTileUv と同じ式）。向き dir は実験の座標系、footprint は画素の角幅 [rad]。
 // 詳細度は画素の角幅と区画の 1 テクセルの角幅から決める（自動の微分は区画の境目で飛んで、粗い段の平均が線になった）
@@ -257,18 +256,20 @@ vec3 p1DsoPatches(vec3 dir, float footprint) {
   vec3 d = uSkyEq * dir;
   for (int i = 0; i < ${MAX_DSO_PATCHES}; i++) {
     if (i >= uDsoN) break;
-    float z = dot(d, uDsoC[i].xyz);
+    vec4 C = texelFetch(uDsoParams, ivec2(3 * i, 0), 0);
+    float z = dot(d, C.xyz);
     if (z <= 0.0) continue;
-    float t = uDsoC[i].w;
-    vec2 q = vec2(0.5 - dot(d, uDsoE[i].xyz) / z / (2.0 * t), 0.5 + dot(d, uDsoNo[i].xyz) / z / (2.0 * t));
+    float t = C.w;
+    vec4 E = texelFetch(uDsoParams, ivec2(3 * i + 1, 0), 0);
+    vec4 N = texelFetch(uDsoParams, ivec2(3 * i + 2, 0), 0);
+    vec2 q = vec2(0.5 - dot(d, E.xyz) / z / (2.0 * t), 0.5 + dot(d, N.xyz) / z / (2.0 * t));
     if (any(lessThan(q, vec2(0.001))) || any(greaterThan(q, vec2(0.999)))) continue;
-    float tile = uDsoNo[i].w;
-    float gx = mod(tile, ${f(DSO_ATLAS_GRID)});
-    float gy = floor(tile / ${f(DSO_ATLAS_GRID)});
-    vec2 uv = (vec2(gx, ${f(DSO_ATLAS_GRID - 1)} - gy) + q) / ${f(DSO_ATLAS_GRID)};
+    float gx = mod(N.w, ${f(DSO_ATLAS_GX)});
+    float gy = floor(N.w / ${f(DSO_ATLAS_GX)} + 0.001);
+    vec2 uv = (vec2(gx, ${f(DSO_ATLAS_GY - 1)} - gy) + q) / vec2(${f(DSO_ATLAS_GX)}, ${f(DSO_ATLAS_GY)});
     float lod = clamp(log2(max(footprint, 1e-9) * ${f(DSO_TILE_PX)} / (2.0 * t)), 0.0, 8.0);
     vec3 c = textureLod(uDsoTex, uv, lod).rgb;
-    return pow(c, vec3(2.2)) * uDsoE[i].w;
+    return pow(c, vec3(2.2)) * E.w;
   }
   return vec3(0.0);
 }

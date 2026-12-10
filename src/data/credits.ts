@@ -39,15 +39,15 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     license: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     url: 'https://www.eso.org/public/images/eso0932a/',
-    files: ['milkyway-eso0932a-starless.jpg', 'LICENSE-ESO.txt'],
+    files: ['milkyway-eso0932a-starless.jpg', 'LICENSE-SKY-IMAGES.txt'],
   },
   {
     id: 'esoDso',
-    attribution: 'ESO — nebula and galaxy images',
+    attribution: 'ESO, ESA/Hubble — nebula and galaxy images',
     license: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     url: 'https://www.eso.org/public/images/',
-    files: ['dso-atlas.jpg', 'dso-atlas.json', 'LICENSE-ESO.txt'],
+    files: ['dso-atlas.jpg', 'dso-atlas.json', 'LICENSE-SKY-IMAGES.txt'],
     details: dsoAtlas.patches.map((p) => `${p.name} (${p.eso}): ${p.credit}`),
   },
 ];
