@@ -45,6 +45,7 @@ uniform float uEncodeLdr;
 uniform int uBand;
 uniform vec3 uSunDir;
 uniform float uSpin;
+uniform float uNucleus;
 uniform vec3 uSeed;
 uniform int uAtmoSteps;
 // 直下点の温度 [K]・恒星の有効温度 [K]・希釈係数（放射照度 / σT⋆⁴）
@@ -164,6 +165,8 @@ function surface(regime: PlanetRegime): string {
   float mare = smoothstep(0.5, 0.58, p1FbmRot(q * 0.35 + uSeed, 5));
   float base = mix(0.15, 0.07, mare) * (0.85 + 0.3 * p1FbmRot(q * 3.0 + uSeed, 3));
   vec3 albedo = vec3(base) * vec3(1.03, 1.0, 0.95) + vec3(0.12) * min(fresh, 1.0);
+  // 彗星の核（ADR 0037）：幾何アルベド 0.04〜0.06（67P は 0.065、Ciarniello et al. 2015）で、わずかに赤い [APPROXIMATION]
+  if (uNucleus > 0.5) albedo = vec3(base * 0.4) * vec3(1.08, 1.0, 0.9) + vec3(0.03) * min(fresh, 1.0);
   float mu0b = max(dot(nb, uSunDir), 0.0);
   float mu0 = dot(n, uSunDir);
   float muv = max(dot(nb, V), 0.0);

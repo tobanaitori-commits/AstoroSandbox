@@ -39,8 +39,13 @@ export function closeKindOf(spec: BodySpec): CloseKind | null {
   if (spec.class === 'white_dwarf') return 'white_dwarf';
   if (spec.class === 'brown_dwarf') return 'brown_dwarf';
   if (spec.class === 'planet') return spec.mass >= GAS_GIANT_MIN_MASS ? 'gas_giant' : 'rocky';
+  // 彗星の核（ADR 0037）：岩石の近接描画の大気なしの地表で、暗く（アルベド約 0.04）描く。形は球 [ILLUSTRATIVE]
+  if (spec.class === 'comet') return 'rocky';
   return null;
 }
+
+/** 彗星の核の名目の自転周期 [h]（67P/チュリュモフ・ゲラシメンコは 12.4 時間、Mottola et al. 2014）[APPROXIMATION] */
+export const COMET_NUCLEUS_ROTATION_H = 12;
 
 export interface CloseCandidate {
   id: number;
@@ -83,8 +88,8 @@ export interface CloseViewParams {
   /** 自転軸（慣性系、単位ベクトル）。惑星は (0, cos ε, −sin ε)（黄道 J2000 の座標系で、地球の ε で天の北極、ADR 0028）、ほかは +y */
   spinAxis: [number, number, number];
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
-  /** earth：地球の実際の地表の画像（NASA Blue Marble）を貼るか（isEarthLike） */
-  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number; earth: boolean };
+  /** earth：地球の実際の地表の画像（NASA Blue Marble）を貼るか（isEarthLike）。nucleus：彗星の核（暗い地表、ADR 0037） */
+  rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number; earth: boolean; nucleus: boolean };
 }
 
 /** 岩石惑星を照らす光：放射照度（地球 = 1）と、いちばん明るく照らす恒星の有効温度 [K] */
@@ -118,19 +123,24 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     const e = (spec.obliquityDeg * Math.PI) / 180;
     out.spinAxis = [0, Math.cos(e), -Math.sin(e)];
   }
-  if (view === 'rocky' && spec.class === 'planet') {
+  if (view === 'rocky' && (spec.class === 'planet' || spec.class === 'comet')) {
     const s = light?.insolation ?? 0;
     const starTeffK = light?.starTeffK ?? 5772;
-    const periodS = Math.max(spec.rotationHours, 1e-6) * 3600;
+    const nucleus = spec.class === 'comet';
+    const periodS = Math.max(nucleus ? COMET_NUCLEUS_ROTATION_H : spec.rotationHours, 1e-6) * 3600;
+    const phase0 = nucleus ? 0 : (spec.spinPhaseDeg * Math.PI) / 180;
     out.rocky = {
       climate: planetClimate(d.mass / EARTH_MASS, d.radius / KM, s),
-      spin: ((2 * Math.PI * worldSeconds) / periodS + (spec.spinPhaseDeg * Math.PI) / 180) % (2 * Math.PI),
+      spin: ((2 * Math.PI * worldSeconds) / periodS + phase0) % (2 * Math.PI),
       starTeffK,
       dilution: s > 0 ? (s * SOLAR_CONSTANT) / (SIGMA * starTeffK ** 4) : 0,
       sunAngularRadius: light?.starAngularRadius ?? SUN_ANGULAR_RADIUS_1AU,
       earth: false,
+      nucleus,
     };
-    out.rocky.earth = isEarthLike(d, out.rocky.climate);
+    // 核は脱出速度が数 m/s で大気を持てない（planetClimate も airless になる）。念のため区分を固定する
+    if (nucleus) out.rocky.climate = { ...out.rocky.climate, regime: 'airless' };
+    out.rocky.earth = !nucleus && isEarthLike(d, out.rocky.climate);
     return out;
   }
   if (spec.class === 'planet') {
@@ -206,7 +216,7 @@ export function siteFromDirection(obliquityDeg: number, spin: number, dir: reado
 export const ROCKY_EYE_M = 50;
 export const ROCKY_STAND_LAT_DEG = 35;
 
-/** 立てる天体の種類：太陽に似た恒星の光球（ADR 0025）か岩石惑星の地表（ADR 0027 V4）。ほかは null */
+/** 立てる天体の種類：太陽に似た恒星の光球（ADR 0025）か岩石惑星・彗星の核の地表（ADR 0027 V4・0037）。ほかは null */
 export function standKindOf(spec: BodySpec): 'sun' | 'rocky' | null {
   if (isSunLike(spec)) return 'sun';
   return closeKindOf(spec) === 'rocky' ? 'rocky' : null;

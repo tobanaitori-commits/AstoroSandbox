@@ -41,6 +41,8 @@ export interface RockyBody {
   landscape?: number;
   /** 地球の実際の地表の画像を貼るか（closeRouting.isEarthLike） */
   earth?: boolean;
+  /** 彗星の核（ADR 0037）：大気なしの地表をアルベド約 0.04 に暗く */
+  nucleus?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
   occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
   /** 空の近い天体（ADR 0036）：中心・半径（惑星の座標系、半径の単位）、画像の座標への回転、見え方 */
@@ -78,6 +80,7 @@ export class RockyScene {
     uStandSite: { value: new THREE.Vector3(...standSiteBody(CLOUD_SITE_LAT_DEG)) },
     uRadiusKm: { value: 6371 },
     uLandscape: { value: 0 },
+    uNucleus: { value: 0 },
     uOcc: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uOccN: { value: 0 },
     uSkyB: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4()) },
@@ -195,6 +198,7 @@ export class RockyScene {
     this.body.uRadiusKm.value = b.radiusKm ?? 6371;
     this.body.uLandscape.value = b.landscape ?? 0;
     this.body.uEarth.value = b.earth ? 1 : 0;
+    this.body.uNucleus.value = b.nucleus ? 1 : 0;
     if (b.earth || (b.skyBodies ?? []).some((c) => c.mode === 'earth')) void loadEarthImages();
     this.body.uTss.value = b.substellarK;
     this.body.uStarT.value = b.starTeffK;

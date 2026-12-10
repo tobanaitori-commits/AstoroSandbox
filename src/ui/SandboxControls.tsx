@@ -473,6 +473,8 @@ function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]
 function standKind(row: SandboxBodyRow): 'sun' | 'rocky' | null {
   if (row.spec.class === 'star' && row.spec.initialMass === 1 && row.phase === 'ms') return 'sun';
   if (row.spec.class === 'planet' && row.spec.mass < GAS_GIANT_MIN_MASS) return 'rocky';
+  // 彗星の核（ADR 0037）
+  if (row.spec.class === 'comet') return 'rocky';
   return null;
 }
 
@@ -563,15 +565,21 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
                 format={(v) => t('sandbox.viewpoint.meters', { v })}
                 onChange={(v) => send('siteAlt', v)}
               />
-              <div className="mt-2 text-[11px] text-slate-400">{t('sandbox.landscape.title')}</div>
-              <div className="mt-0.5 flex flex-wrap gap-1">
-                {LANDSCAPES.map((l) => (
-                  <ToggleButton key={l} active={(s.siteLandscape ?? 'plain') === l} onClick={() => send('landscape', l)}>
-                    {t(`sandbox.landscape.${l}`)}
-                  </ToggleButton>
-                ))}
-              </div>
-              <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.groundNote')}</p>
+              {here.spec.class === 'comet' ? (
+                <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.nucleusNote')}</p>
+              ) : (
+                <>
+                  <div className="mt-2 text-[11px] text-slate-400">{t('sandbox.landscape.title')}</div>
+                  <div className="mt-0.5 flex flex-wrap gap-1">
+                    {LANDSCAPES.map((l) => (
+                      <ToggleButton key={l} active={(s.siteLandscape ?? 'plain') === l} onClick={() => send('landscape', l)}>
+                        {t(`sandbox.landscape.${l}`)}
+                      </ToggleButton>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.groundNote')}</p>
+                </>
+              )}
             </>
           ) : (
             <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.standNote')}</p>

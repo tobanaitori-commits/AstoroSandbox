@@ -38,6 +38,21 @@ export interface CometRenderInput {
 export const MAX_COMETS = 4;
 /** sandboxScene の全天背景の係数 uSkyGain と同じ */
 const SKY_GAIN = 0.4;
+/**
+ * コマの中（ADR 0037）の明るさの換算。空の表示（星・天の川）は夜の尺度（22 mag/″² ≈ 0.02）で、昼の地面（albedo·E·SUN_E）とは
+ * 別の露出。核の近くのコマは数 mag/″² と昼の空ほど明るいので、昼の尺度に直す：キューブマップの 1 ≈ DAY_CUBE_MU mag/″²
+ * （満月の面輝度 3.4 mag/″² ↔ 月の地表 0.39、uSkyGain 0.6 で割る）[APPROXIMATION]
+ */
+export const DAY_CUBE_MU = 2.95;
+/** 淡いコマ（夜の尺度で見える分）の上限：夜光の約 10 倍で頭打ちにする [ILLUSTRATIVE] */
+const INSIDE_NIGHT_CAP = 0.2;
+/** 夜の尺度の表示の値 → 昼の尺度（面輝度 s [0 等級/″²] の夜の値 displayFromSurfaceFlux(s)·SKY_GAIN を s·10^(0.4·DAY_CUBE_MU) に） */
+/** コマの中から見た柱の明るさ（外の 1/ρ の式の ρ = R の値で 1）：(R / r0) θ / (π sin θ)、θ は外向きからの角度（シェーダーと同じ） */
+export function insideComaCore(comaR: number, r0: number, theta: number): number {
+  const s = Math.sin(theta);
+  return (comaR / r0) * (s < 1e-12 ? 1 / Math.PI : theta / (Math.PI * s));
+}
+export const DAY_PER_NIGHT = 10 ** (0.4 * DAY_CUBE_MU) / (displayFromSurfaceFlux(1) * SKY_GAIN);
 /** イオン尾の筋の外へ流れる速さ [km/s]（観測される尾の構造の動き、数十〜数百 km/s）[APPROXIMATION] */
 const ION_FLOW_KMS = 150;
 /** イオン尾の幅の広がり：σ(s) = √(σ₀² + (k s)²)（cometTail と同じ） */
@@ -236,13 +251,24 @@ void main() {
 
   // ── コマ（光線と核の距離 ρ から。ガスは円い 1/ρ、塵は恒星の側を放物線で切る）──
   float tc = dot(uHead, rdW);
-  if (tc > 0.0) {
-    vec3 q = rdW * tc - uHead;
+  float r0 = length(uHead);
+  // コマの中（核の近く、ADR 0037）：外から見る 1/ρ は「線全体」の柱密度。カメラが核から r0 の所にいると、
+  // n = K / r² の柱密度は外向きから θ の向きで K θ / (r0 sin θ)（外向き θ = 0 で K / r0）。外の式 π K / ρ と同じ規格化で
+  // core = (R / r0) θ / (π sin θ)。遠くでは θ → π − ρ / r0 で R / ρ に戻る [APPROXIMATION：コマの端の exp(−x²) は外向きでは 1]
+  bool inside = r0 < 0.05 * uComaR;
+  if (tc > 0.0 || inside) {
+    vec3 q = rdW * max(tc, 0.0) - uHead;
     float x = length(q) / uComaR;
     if (x < 3.0) {
       // 中心は 1 画素の平均（1/ρ の画素の中の平均 ≈ 2/ρ_px）。擬似核として HDR で明るい
-      float pxFrac = uPixelAngle * tc / uComaR;
+      float pxFrac = uPixelAngle * max(tc, 0.0) / uComaR;
       float core = 1.0 / max(x, 0.5 * pxFrac);
+      if (inside) {
+        float th = acos(clamp(-dot(rdW, uHead) / max(r0, 1e-30), -1.0, 1.0));
+        // 核の向き（θ → π）の発散は 1 画素で切る。外向き（θ → 0）は θ / sin θ → 1
+        float sn = th > 1.5708 ? max(sin(th), uPixelAngle) : max(sin(th), 1e-6);
+        core = (uComaR / max(r0, 1e-30)) * max(th, 1e-6) / (3.14159265 * sn);
+      }
       float fall = exp(-x * x);
       vec3 sp = uSunDirW - rdW * dot(uSunDirW, rdW);
       float l = length(sp);
@@ -252,7 +278,13 @@ void main() {
       float para = smoothstep(0.25 * a, -0.15 * a, u - (a - v * v / (4.0 * a)));
       // 包絡面の内側の淡い殻（噴出の時間の縞）[ILLUSTRATIVE]
       float shells = 1.0 + 0.12 * sin(18.0 * x / max(a, 0.2) - 1.3) * smoothstep(0.0, 0.5, x);
-      col += (uGasColor * uAmpGas + uDustColor * (uAmpDust * mix(0.25, 1.6, para) * shells)) * core * fall;
+      vec3 coma = (uGasColor * uAmpGas + uDustColor * (uAmpDust * mix(0.25, 1.6, para) * shells)) * core * fall;
+      if (inside) {
+        // 昼の尺度の実際の明るさ + 夜の尺度で頭打ちにした淡い光（DAY_CUBE_MU・INSIDE_NIGHT_CAP）
+        float lc = dot(coma, vec3(0.2126, 0.7152, 0.0722));
+        coma = coma * (${DAY_PER_NIGHT.toExponential(6)} + 1.0 / (1.0 + lc / ${INSIDE_NIGHT_CAP.toFixed(4)}));
+      }
+      col += coma;
     }
   }
   if (col.r + col.g + col.b <= 0.0) discard;
