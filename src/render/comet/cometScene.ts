@@ -18,10 +18,14 @@ import {
   KM_PER_UNIT,
   entryScenePosition,
   peakDownrangeKm,
+  DUST_MAP_H,
+  DUST_MAP_W,
+  buildDustDensityMap,
   seededAttributes,
   sl9ApproachDistanceRj,
   type SyndyneGrid,
 } from './cometLayout';
+import type { QualityPreset } from '../../core/types';
 import {
   SL9_COUNT,
   airglowFragment,
@@ -29,22 +33,19 @@ import {
   billboardVertex,
   debrisVertex,
   domeVertex,
-  dustParticleVertex,
-  dustRibbonFragment,
-  dustRibbonVertex,
+  dustVolumeFragment,
   earthFragment,
   fragmentVertex,
   glowFragment,
   horizonFragment,
-  ionParticleVertex,
-  ionRibbonFragment,
-  ionRibbonVertex,
+  ionVolumeFragment,
   jupiterFragment,
   limbFragment,
   lineFragment,
   lineVertex,
   meshVertex,
   particleGlowFragment,
+  tailBoxVertex,
   trailFragment,
   trailVertex,
   winterGroundFragment,
@@ -69,10 +70,25 @@ export interface CometSceneState {
   trajectory: EntryTrajectory;
   /** 閃光の強さの倍率（prefers-reduced-motion で弱める） */
   flashGain: number;
+  /** イオン尾の光行差の角 [deg]（反太陽方向から公転の後ろ側へ） */
+  ionAberrationDeg: number;
+  /** 尾のレイマーチの品質（撮影は 'offline'） */
+  rayQuality: QualityPreset | 'offline';
 }
 
-const DUST_PARTICLES = 4000;
-const ION_PARTICLES = 1200;
+/** 尾のレイマーチの標本数（ADR 0027 V4） */
+const TAIL_STEPS: Record<QualityPreset | 'offline', { dust: number; ion: number }> = {
+  low: { dust: 20, ion: 16 },
+  medium: { dust: 28, ion: 24 },
+  high: { dust: 48, ion: 40 },
+  ultra: { dust: 72, ion: 64 },
+  offline: { dust: 112, ion: 96 },
+};
+/** 塵の前方散乱の非対称因子 g（彗星の塵、Marcus 2007 の前方の山に近い値）[APPROXIMATION] */
+const DUST_HG_G = 0.65;
+/** 塵の尾の厚さ [尾の長さ]：h = H0 + H1·(τ/τ_max)（放出速度の広がり）[APPROXIMATION] */
+const DUST_THICK: [number, number] = [0.008, 0.05];
+
 const FRAGMENT_DUST = 60;
 const TRAIL_POINTS = 320;
 const DEBRIS_COUNT = 2500;
@@ -134,9 +150,23 @@ export class CometScene {
   };
   private readonly coma = this.glowUniforms(0x9fe8d0, 6, [0.8, 0.9, 0.5, 0.6]);
   private readonly halo = this.glowUniforms(0xfff0d0, 0, [0.5, 0.4, 0.2, 0.8]);
-  private readonly ionU = { uLength: { value: 1 }, uWidth: { value: 0.1 }, uIntensity: { value: 1 } };
-  private readonly dustU = { uIntensity: { value: 1 } };
-  private readonly dustPointU = { uSize: { value: 0.02 }, uIntensity: { value: 1 } };
+  private readonly ionU = {
+    uAxis: { value: v3(1, 0, 0) },
+    uLength: { value: 1 },
+    uWidth: { value: 0.1 },
+    uIntensity: { value: 1 },
+    uSteps: { value: 24 },
+  };
+  private readonly dustU = {
+    uIntensity: { value: 1 },
+    uDustMap: { value: null as THREE.DataTexture | null },
+    uMapRange: { value: new THREE.Vector4(0, 1, -0.5, 0.1) },
+    uThick: { value: new THREE.Vector2(...DUST_THICK) },
+    uG: { value: DUST_HG_G },
+    uSteps: { value: 28 },
+  };
+  private dustBox!: THREE.Mesh;
+  private ionBox!: THREE.Mesh;
 
   private readonly earthSpin = { value: 0 };
   private readonly jupiterSpin = { value: 0 };
@@ -220,46 +250,21 @@ export class CometScene {
     // ── 彗星 ──
     this.mesh(quad(), this.additive(billboardVertex, glowFragment, this.coma), this.comet, 4);
     this.mesh(quad(), this.additive(billboardVertex, glowFragment, this.halo), this.comet, 4);
-    this.mesh(
-      new THREE.PlaneGeometry(1, 1, 2, 96),
-      this.additive(ionRibbonVertex, ionRibbonFragment, { uHead: this.cometU.uHead, uAnti: this.cometU.uAnti, ...this.ionU }, { side: THREE.DoubleSide }),
+    // 尾はボリュームのレイマーチ（ADR 0027 V2・V4）。箱の裏面から描くので、カメラが箱の中にいても描ける
+    this.ionBox = this.mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      this.additive(tailBoxVertex, ionVolumeFragment, { uHead: this.cometU.uHead, ...this.ionU }, { side: THREE.BackSide }),
       this.comet,
       3,
     );
-    this.mesh(
-      new THREE.PlaneGeometry(1, 1, 24, 64),
-      this.additive(dustRibbonVertex, dustRibbonFragment, { ...this.cometU, ...this.dustU }, { side: THREE.DoubleSide }),
+    this.dustBox = this.mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      this.additive(tailBoxVertex, dustVolumeFragment, { ...this.cometU, ...this.dustU }, { side: THREE.BackSide }),
       this.comet,
       2,
     );
-    this.particles(
-      DUST_PARTICLES,
-      { aSeed: new THREE.InstancedBufferAttribute(seededAttributes(DUST_PARTICLES, 101), 4) },
-      this.additive(dustParticleVertex, particleGlowFragment, {
-        ...this.cometU,
-        ...this.dustPointU,
-        uColor: { value: new THREE.Color(1.0, 0.84, 0.55) },
-        uGains: { value: new THREE.Vector4(0.5, 0.3, 0.02, 0.9) },
-      }),
-      this.comet,
-      3,
-    );
-    this.particles(
-      ION_PARTICLES,
-      { aSeed: new THREE.InstancedBufferAttribute(seededAttributes(ION_PARTICLES, 202), 4) },
-      this.additive(ionParticleVertex, particleGlowFragment, {
-        uHead: this.cometU.uHead,
-        uAnti: this.cometU.uAnti,
-        uLength: this.ionU.uLength,
-        uWidth: this.ionU.uWidth,
-        uSize: this.dustPointU.uSize,
-        uIntensity: this.ionU.uIntensity,
-        uColor: { value: new THREE.Color(0.45, 0.72, 1.0) },
-        uGains: { value: new THREE.Vector4(0.2, 1.1, 0.04, 0.15) },
-      }),
-      this.comet,
-      3,
-    );
+    this.ionBox.matrixAutoUpdate = false;
+    this.dustBox.matrixAutoUpdate = false;
 
     // ── 木星と SL9 ──
     const planet = this.mesh(
@@ -374,7 +379,11 @@ export class CometScene {
     if (s.syndyne !== this.syndyne) {
       this.syndyne = s.syndyne;
       u.uSyn.value.forEach((v, i) => v.set(s.syndyne.points[2 * i], s.syndyne.points[2 * i + 1]));
+      this.rebuildDustMap(s.syndyne);
     }
+    const steps = TAIL_STEPS[s.rayQuality];
+    this.dustU.uSteps.value = steps.dust;
+    this.ionU.uSteps.value = steps.ion;
     const anti = (onGround ? SURFACE_SUN : EARTH_SUN).clone().negate();
     // 画面内で見やすい向きに軌道面を置く（進行方向は反太陽方向に直交）
     const hint = onGround ? v3(-1, 0, 0) : v3(0, -1, 0);
@@ -395,15 +404,72 @@ export class CometScene {
     this.ionU.uLength.value = length * 1.15;
     this.ionU.uWidth.value = 0.09 * unit;
     this.ionU.uIntensity.value = 0.75 * gain;
-    this.dustU.uIntensity.value = 0.5 * gain;
-    this.dustPointU.uSize.value = 0.012 * unit;
-    this.dustPointU.uIntensity.value = 0.35 * gain;
+    // 位相関数は散乱角 90° で 1。横から見たときの明るさを今までの帯に合わせる
+    this.dustU.uIntensity.value = 1.6 * gain;
+    // イオン尾の軸：反太陽方向から公転の後ろ側（−uForward）へ光行差の角だけ傾ける
+    const ab = THREE.MathUtils.degToRad(s.ionAberrationDeg);
+    this.ionU.uAxis.value.copy(anti).multiplyScalar(Math.cos(ab)).addScaledVector(u.uForward.value, -Math.sin(ab)).normalize();
+    this.placeTailBoxes();
     this.coma.uCenter.value.copy(u.uHead.value);
     this.coma.uSize.value = 0.28 * unit * Math.sqrt(gain);
     this.coma.uIntensity.value = 1.6 * gain;
     this.halo.uCenter.value.copy(u.uHead.value);
     this.halo.uSize.value = 0.7 * unit * Math.sqrt(gain);
     this.halo.uIntensity.value = 0.35 * gain;
+  }
+
+  private rebuildDustMap(grid: SyndyneGrid): void {
+    const map = buildDustDensityMap(grid, 1987);
+    // 半精度（WebGL2 で線形補間できる。32 ビット浮動小数の線形補間は拡張しだい）
+    const rgba = new Uint16Array(DUST_MAP_W * DUST_MAP_H * 4);
+    const one = THREE.DataUtils.toHalfFloat(1);
+    for (let i = 0; i < DUST_MAP_W * DUST_MAP_H; i++) {
+      rgba[4 * i] = THREE.DataUtils.toHalfFloat(map.data[2 * i]);
+      rgba[4 * i + 1] = THREE.DataUtils.toHalfFloat(map.data[2 * i + 1]);
+      rgba[4 * i + 3] = one;
+    }
+    const prev = this.dustU.uDustMap.value;
+    const tex = new THREE.DataTexture(rgba, DUST_MAP_W, DUST_MAP_H, THREE.RGBAFormat, THREE.HalfFloatType);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    this.dustU.uDustMap.value = tex;
+    this.dustU.uMapRange.value.set(map.xMin, map.xMax, map.yMin, map.yMax);
+    prev?.dispose();
+  }
+
+  /** 尾を囲む箱を置く（シェーダーの箱と同じ範囲） */
+  private placeTailBoxes(): void {
+    const u = this.cometU;
+    const L = u.uDustLength.value;
+    const r = this.dustU.uMapRange.value;
+    const zMax = 3 * (DUST_THICK[0] + DUST_THICK[1]);
+    const anti = u.uAnti.value;
+    const fwd = u.uForward.value;
+    const n = new THREE.Vector3().crossVectors(anti, fwd);
+    const c = u.uHead.value
+      .clone()
+      .addScaledVector(anti, 0.5 * (r.x + r.y) * L)
+      .addScaledVector(fwd, 0.5 * (r.z + r.w) * L);
+    this.dustBox.matrix.makeBasis(
+      anti.clone().multiplyScalar((r.y - r.x) * L),
+      fwd.clone().multiplyScalar((r.w - r.z) * L),
+      n.multiplyScalar(2 * zMax * L),
+    );
+    this.dustBox.matrix.setPosition(c);
+    this.dustBox.matrixWorldNeedsUpdate = true;
+
+    const axis = this.ionU.uAxis.value;
+    const len = this.ionU.uLength.value;
+    const wMax = 2.2 * this.ionU.uWidth.value * (0.25 + 1.4);
+    const e1 = new THREE.Vector3().crossVectors(axis, Math.abs(axis.y) < 0.9 ? v3(0, 1, 0) : v3(1, 0, 0)).normalize();
+    const e2 = new THREE.Vector3().crossVectors(axis, e1);
+    const ci = u.uHead.value.clone().addScaledVector(axis, 0.475 * len);
+    this.ionBox.matrix.makeBasis(axis.clone().multiplyScalar(1.05 * len), e1.multiplyScalar(2 * wMax), e2.multiplyScalar(2 * wMax));
+    this.ionBox.matrix.setPosition(ci);
+    this.ionBox.matrixWorldNeedsUpdate = true;
   }
 
   private orbitPoint(p: { x: number; y: number }): THREE.Vector3 {
@@ -532,6 +598,7 @@ export class CometScene {
     for (const m of this.instanced) m.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
+    this.dustU.uDustMap.value?.dispose();
   }
 
   private glowUniforms(color: number, core: number, gains: [number, number, number, number]) {

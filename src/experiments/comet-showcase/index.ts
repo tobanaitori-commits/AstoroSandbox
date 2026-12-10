@@ -10,6 +10,7 @@ import {
   type ExperimentModule,
   type OfflineRenderOptions,
   type PresetConfig,
+  type QualityPreset,
   type TelemetryFrame,
   type TelemetryValue,
 } from '../../core/types';
@@ -19,6 +20,8 @@ import {
   SL9,
   SL9_ROCHE_RJ,
   cometActivity,
+  cometStateAtDistance,
+  ionTailDirectionAberrated,
   sampleEntry,
   simulateEntry,
   sl9BreakupTimeSec,
@@ -402,7 +405,7 @@ class CometShowcaseExperiment implements ExperimentModule {
     post.vignette = 0.22;
   }
 
-  private applySceneState(scene: CometScene, heightPx: number): void {
+  private applySceneState(scene: CometScene, heightPx: number, rayQuality: QualityPreset | 'offline'): void {
     scene.shared.uBand.value = BAND_INDEX[this.band];
     scene.bandTheta.value = BAND_THETA[this.band];
     scene.pixelAngle.value = this.pixelAngle(heightPx);
@@ -417,7 +420,18 @@ class CometShowcaseExperiment implements ExperimentModule {
       rocheGuide: this.rocheGuide,
       trajectory: this.trajectory,
       flashGain: this.flashGain,
+      ionAberrationDeg: this.ionAberrationDeg(),
+      rayQuality,
     });
+  }
+
+  /** イオン尾の光行差の角 [deg]（反太陽方向と、太陽風 − 彗星の速度の向きの角） */
+  private ionAberrationDeg(): number {
+    const st = cometStateAtDistance(this.sunDistanceAu);
+    const d = ionTailDirectionAberrated(st);
+    const r = Math.hypot(st.position[0], st.position[1], st.position[2]);
+    const c = (d[0] * st.position[0] + d[1] * st.position[1] + d[2] * st.position[2]) / r;
+    return (Math.acos(Math.min(1, Math.max(-1, c))) * 180) / Math.PI;
   }
 
   private bakeSky(renderer: THREE.WebGLRenderer): void {
@@ -435,7 +449,7 @@ class CometShowcaseExperiment implements ExperimentModule {
     const j = post.beginFrame();
     this.configurePost(post);
     this.updateCamera(ctx, w / h);
-    this.applySceneState(raster, h);
+    this.applySceneState(raster, h, ctx.quality);
     const target = post.sceneTarget;
     target.scissorTest = false;
     // TAA のサブピクセルジッタを投影行列に入れる（NDC → ピクセル）
@@ -518,7 +532,7 @@ class CometShowcaseExperiment implements ExperimentModule {
     post.setSize(W, H);
     this.configurePost(post);
     this.updateCamera(ctx, W / Math.max(H, 1));
-    this.applySceneState(raster, H);
+    this.applySceneState(raster, H, 'offline');
     const target = post.sceneTarget;
     const strips = stripTiles(H, OFFLINE_STRIP_ROWS);
 
@@ -585,6 +599,7 @@ class CometShowcaseExperiment implements ExperimentModule {
         cometBeta: this.betaDust,
         cometActivity: cometActivity(this.sunDistanceAu),
         cometDustLagDeg: this.syndyne.lagDeg,
+        cometIonAberrationDeg: this.ionAberrationDeg(),
         cometTimeScale,
       };
     }

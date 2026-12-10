@@ -11,12 +11,12 @@
  * 可視光以外の帯域は無彩色の強度を出力し、色は HdrPostPipeline の偽色ランプが付ける。
  *
  * 出典・区分（物理の式は src/physics/cometImpact.ts）：
- *   - 彗星の尾の形：CPU で計算したシンダイン格子を補間 [APPROXIMATION]。明るさ・太さ・粒は演出 [ILLUSTRATIVE]
+ *   - 彗星の尾の形：CPU で計算したシンダイン格子から塵の柱密度の表を作り、ボリュームでレイマーチ [APPROXIMATION]。
+ *     塵の明るさはヘニー・グリーンスタインの前方散乱、イオン尾は光行差の軸。筋・ストリエの時刻・揺らぎは演出 [ILLUSTRATIVE]
  *   - 地球の大陸・雲・夜景・大気の厚み、木星の模様、地上の風景、爆発の発光：演出 [ILLUSTRATIVE]
  *   - 帯域ごとの明るさの割合：傾向を表す演出 [ILLUSTRATIVE]
  */
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
-import { SYNDYNE_BETAS, SYNDYNE_TAUS } from './cometLayout';
 
 export const SL9_COUNT = 21;
 
@@ -110,80 +110,6 @@ void main() {
 
 // ───────────────────────────── 彗星の尾 ─────────────────────────────
 
-const SYNDYNE = /* glsl */ `
-uniform vec2 uSyn[${SYNDYNE_BETAS * SYNDYNE_TAUS}];
-uniform vec3 uHead;
-uniform vec3 uAnti;      // 反太陽方向
-uniform vec3 uForward;   // 公転の進行方向（uAnti に直交）
-uniform float uDustLength;
-vec2 syndyne(float bf, float tf) {
-  float b = clamp(bf, 0.0, 1.0) * ${(SYNDYNE_BETAS - 1).toFixed(1)};
-  float t = clamp(tf, 0.0, 1.0) * ${(SYNDYNE_TAUS - 1).toFixed(1)};
-  int b0 = int(min(floor(b), ${(SYNDYNE_BETAS - 2).toFixed(1)}));
-  int t0 = int(min(floor(t), ${(SYNDYNE_TAUS - 2).toFixed(1)}));
-  float fb = b - float(b0);
-  float ft = t - float(t0);
-  int i = b0 * ${SYNDYNE_TAUS} + t0;
-  int j = i + ${SYNDYNE_TAUS};
-  vec2 p = mix(mix(uSyn[i], uSyn[i + 1], ft), mix(uSyn[j], uSyn[j + 1], ft), fb);
-  // 扇の外側は端の β の差を延長する
-  int last = ${(SYNDYNE_BETAS - 1) * SYNDYNE_TAUS};
-  vec2 spread = mix(uSyn[last + t0], uSyn[last + t0 + 1], ft) - mix(uSyn[t0], uSyn[t0 + 1], ft);
-  return p + spread * (bf - clamp(bf, 0.0, 1.0));
-}
-vec3 dustPoint(float bf, float tf) {
-  vec2 p = syndyne(bf, tf);
-  return uHead + (uAnti * p.x + uForward * p.y) * uDustLength;
-}
-`;
-
-export const dustRibbonVertex = /* glsl */ `
-${SYNDYNE}
-out vec2 vTail;  // (β の位置, 放出からの時間)
-void main() {
-  vTail = vec2((position.x + 0.5) * 1.5 - 0.25, position.y + 0.5);
-  gl_Position = projectionMatrix * viewMatrix * vec4(dustPoint(vTail.x, vTail.y), 1.0);
-}
-`;
-
-export const dustRibbonFragment = /* glsl */ `
-${HEADER}
-uniform float uIntensity;
-in vec2 vTail;
-void main() {
-  float x = (vTail.x - 0.5) / 0.75;
-  float across = max(1.0 - x * x, 0.0);
-  float along = exp(-2.2 * vTail.y) * smoothstep(0.0, 0.03, vTail.y) * (1.0 - smoothstep(0.75, 1.0, vTail.y));
-  // シンクロン状の筋（演出）
-  float streak = 0.65 + 0.7 * p1Fbm(vec3(vTail.x * 1.7 + 0.2 * vTail.y, vTail.y * 0.55 - 0.004 * uTime, 0.31), 4);
-  vec3 col = mix(vec3(1.0, 0.93, 0.78), vec3(1.0, 0.78, 0.48), vTail.y);
-  fragColor = cometOutput(col * uIntensity * across * across * along * streak, vec4(0.5, 0.3, 0.02, 0.9), 1.0);
-}
-`;
-
-export const dustParticleVertex = /* glsl */ `
-${SYNDYNE}
-uniform float uTime;
-uniform float uSize;
-in vec4 aSeed;
-out vec2 vUv;
-out float vGlow;
-void main() {
-  float tf = fract(pow(aSeed.x, 1.6) + 0.006 * uTime);
-  vec3 p = dustPoint(aSeed.y, tf);
-  // 放出速度による厚み（演出）
-  float a = 6.2831853 * aSeed.z;
-  float c = 2.0 * aSeed.w - 1.0;
-  float s = sqrt(max(1.0 - c * c, 0.0));
-  p += vec3(s * cos(a), c, s * sin(a)) * uDustLength * 0.06 * tf;
-  vUv = position.xy * 2.0;
-  vGlow = exp(-2.6 * tf) * smoothstep(0.0, 0.04, tf) * (1.0 - smoothstep(0.85, 1.0, tf)) * (0.3 + aSeed.w);
-  vec4 mv = viewMatrix * vec4(p, 1.0);
-  mv.xy += vUv * uSize * (0.5 + aSeed.z);
-  gl_Position = projectionMatrix * mv;
-}
-`;
-
 export const particleGlowFragment = /* glsl */ `
 ${PLAIN_HEADER}
 uniform vec3 uColor;
@@ -198,59 +124,142 @@ void main() {
 }
 `;
 
-export const ionRibbonVertex = /* glsl */ `
-uniform vec3 uHead;
-uniform vec3 uAnti;
-uniform float uLength;
-uniform float uWidth;
-out vec2 vTail;  // (横方向 −1〜1, 先端へ 0〜1)
+/**
+ * 尾のボリューム（ADR 0027 V2・V4）。尾を囲む箱（BoxGeometry(1,1,1) を modelMatrix で配置、BackSide）の裏面から、
+ * カメラ → 箱の光線をレイマーチして、光学的に薄い発光・散乱を足す（加算合成）。板ポリゴン・粒は使わない（SPEC §9.4）。
+ */
+export const tailBoxVertex = /* glsl */ `
+out vec3 vWorld;
 void main() {
-  vTail = vec2(position.x * 2.0, position.y + 0.5);
-  vec3 center = uHead + uAnti * vTail.y * uLength;
-  vec3 side = cross(uAnti, cameraPosition - center);
-  side /= max(length(side), 1e-5);
-  vec3 p = center + side * vTail.x * uWidth * (0.25 + 1.4 * vTail.y);
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
 }
 `;
 
-export const ionRibbonFragment = /* glsl */ `
+const TAIL_COMMON = /* glsl */ `
+uniform vec3 uHead;
+uniform int uSteps;
+in vec3 vWorld;
+// 局所座標の箱 [lo, hi] と光線 ro + t rd（局所の単位）の交差。t は局所の長さ
+vec2 boxHit(vec3 ro, vec3 rd, vec3 lo, vec3 hi) {
+  vec3 inv = 1.0 / mix(vec3(1e-8), rd, step(vec3(1e-8), abs(rd)));
+  vec3 t0 = (lo - ro) * inv;
+  vec3 t1 = (hi - ro) * inv;
+  vec3 tn = min(t0, t1);
+  vec3 tf = max(t0, t1);
+  return vec2(max(max(tn.x, tn.y), max(tn.z, 0.0)), min(min(tf.x, tf.y), tf.z));
+}
+// 標準正規分布の累積分布関数 Φ(x)（Abramowitz & Stegun 26.2.17、誤差 < 7.5e-8）
+float gaussCdf(float x) {
+  float t = 1.0 / (1.0 + 0.2316419 * abs(x));
+  float d = 0.3989423 * exp(-0.5 * x * x);
+  float p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return x > 0.0 ? 1.0 - p : p;
+}
+`;
+
+/**
+ * 塵の尾：軌道面の柱密度の表（シンダイン格子から CPU で作る、buildDustDensityMap）× 面に垂直なガウス分布
+ * （厚さは放出からの時間とともに増える：放出速度の広がり）。明るさ ∝ 柱密度 × ヘニー・グリーンスタインの位相関数
+ * （前方散乱。散乱角 90° を 1 に規格化）[APPROXIMATION]。太陽光の色をわずかに赤くした散乱光。
+ */
+export const dustVolumeFragment = /* glsl */ `
 ${HEADER}
+${TAIL_COMMON}
+uniform vec3 uAnti;
+uniform vec3 uForward;
+uniform float uDustLength;
+uniform sampler2D uDustMap;
+uniform vec4 uMapRange; // (xMin, xMax, yMin, yMax)
+uniform vec2 uThick;    // 厚さ h = (x + y·τ) [尾の長さ]
+uniform float uG;
 uniform float uIntensity;
-in vec2 vTail;
 void main() {
-  float across = max(1.0 - vTail.x * vTail.x, 0.0);
-  float rays = p1Fbm(vec3(vTail.x * 1.9, vTail.y * 0.35 - 0.025 * uTime, 0.73), 4);
-  float knots = p1Noise(vec3(0.2, vTail.y * 1.8 - 0.09 * uTime, 0.5));
-  float along = smoothstep(0.0, 0.02, vTail.y) * pow(max(1.0 - vTail.y, 0.0), 1.4);
-  float v = across * across * across * along * (0.25 + 2.4 * max(rays - 0.35, 0.0) + 0.5 * knots);
-  v += exp(-vTail.x * vTail.x * 60.0) * along * 0.35;
-  fragColor = cometOutput(vec3(0.36, 0.62, 1.0) * uIntensity * v, vec4(0.2, 1.1, 0.04, 0.15), 1.0);
+  vec3 n = cross(uAnti, uForward);
+  mat3 toL = transpose(mat3(uAnti, uForward, n));
+  vec3 ro = toL * (cameraPosition - uHead) / uDustLength;
+  vec3 rdW = normalize(vWorld - cameraPosition);
+  vec3 rd = toL * rdW;
+  float zMax = 3.0 * (uThick.x + uThick.y);
+  vec2 hit = boxHit(ro, rd, vec3(uMapRange.x, uMapRange.z, -zMax), vec3(uMapRange.y, uMapRange.w, zMax));
+  if (hit.y <= hit.x) discard;
+  float dt = (hit.y - hit.x) / float(uSteps);
+  float j = p1Ign(gl_FragCoord.xy + 5.588238 * mod(uTime * 30.0, 64.0));
+  float col = 0.0;
+  float tauW = 0.0;
+  for (int i = 0; i < 128; i++) {
+    if (i >= uSteps) break;
+    // 1 区間 [t0, t0 + dt]：面内の柱密度は区間の中ほど（ジッタ）で、面に垂直なガウス分布は区間で厳密に積分する
+    // （塵の層は標本の間隔より薄いことがあるので、点の標本では抜け落ちる）
+    float t0 = hit.x + float(i) * dt;
+    vec3 qm = ro + rd * (t0 + j * dt);
+    vec2 uv = vec2((qm.x - uMapRange.x) / (uMapRange.y - uMapRange.x), (qm.y - uMapRange.z) / (uMapRange.w - uMapRange.z));
+    vec2 m = texture(uDustMap, uv).rg;
+    if (m.x <= 0.0) continue;
+    float h = uThick.x + uThick.y * m.y;
+    float z0 = ro.z + rd.z * t0;
+    float dz = rd.z * dt;
+    float seg = abs(dz) > 1e-3 * h
+      ? (gaussCdf((z0 + dz) / h) - gaussCdf(z0 / h)) * dt / dz
+      : 0.3989423 * exp(-0.5 * (z0 * z0) / (h * h)) / h * dt;
+    col += m.x * seg;
+    tauW += m.x * seg * m.y;
+  }
+  float tauMean = col > 0.0 ? tauW / col : 0.0;
+  // 散乱角：太陽光は +uAnti へ進み、カメラへ向かうのは −rd
+  float mu = dot(uAnti, -rdW);
+  float gg = uG * uG;
+  // 散乱角 90° を 1 にした位相関数（前方 ≈ 40 倍、後方 ≈ 0.4 倍：g = 0.65）
+  float phase = pow((1.0 + gg) / (1.0 + gg - 2.0 * uG * mu), 1.5);
+  // 古い（遠い）塵ほど大きな粒が多く、わずかに黄色い
+  vec3 tint = mix(vec3(1.0, 0.94, 0.82), vec3(1.0, 0.82, 0.58), tauMean);
+  fragColor = cometOutput(tint * uIntensity * col * phase, vec4(0.5, 0.3, 0.02, 0.9), 1.0);
 }
 `;
 
-/** イオン尾の中を流れる筋（直線の反太陽方向） */
-export const ionParticleVertex = /* glsl */ `
-uniform vec3 uHead;
-uniform vec3 uAnti;
+/**
+ * イオン尾：光行差を入れた軸（ionTailDirectionAberrated）のまわりの、細い筋（ストリーマー）の束。
+ * CO⁺ の蛍光（青、等方的な発光）[ESTABLISHED の色]。筋の形・太陽風の揺らぎ（アルヴェーン波のような横の波）は演出 [ILLUSTRATIVE]。
+ */
+export const ionVolumeFragment = /* glsl */ `
+${HEADER}
+${TAIL_COMMON}
+uniform vec3 uAxis;
 uniform float uLength;
 uniform float uWidth;
-uniform float uTime;
-uniform float uSize;
-in vec4 aSeed;
-out vec2 vUv;
-out float vGlow;
+uniform float uIntensity;
+float ionWidth(float u) { return uWidth * (0.25 + 1.4 * max(u, 0.0)); }
 void main() {
-  float u = fract(aSeed.x + 0.045 * uTime * (0.7 + 0.6 * aSeed.w));
-  vec3 e1 = normalize(cross(uAnti, vec3(0.31, 0.87, 0.38)));
-  vec3 e2 = cross(uAnti, e1);
-  float a = 6.2831853 * aSeed.y;
-  vec3 p = uHead + uAnti * u * uLength + (e1 * cos(a) + e2 * sin(a)) * aSeed.z * uWidth * (0.15 + u);
-  vUv = position.xy * 2.0;
-  vGlow = smoothstep(0.0, 0.05, u) * (1.0 - u);
-  vec4 mv = viewMatrix * vec4(p, 1.0);
-  mv.xy += vUv * uSize;
-  gl_Position = projectionMatrix * mv;
+  vec3 e1 = normalize(cross(uAxis, abs(uAxis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 e2 = cross(uAxis, e1);
+  mat3 toL = transpose(mat3(uAxis, e1, e2));
+  vec3 ro = toL * (cameraPosition - uHead);
+  vec3 rd = toL * normalize(vWorld - cameraPosition);
+  float wMax = 2.2 * ionWidth(1.0);
+  vec2 hit = boxHit(ro, rd, vec3(-0.05 * uLength, -wMax, -wMax), vec3(uLength, wMax, wMax));
+  if (hit.y <= hit.x) discard;
+  float dt = (hit.y - hit.x) / float(uSteps);
+  float j = p1Ign(gl_FragCoord.xy + 5.588238 * mod(uTime * 30.0, 64.0));
+  float v = 0.0;
+  for (int i = 0; i < 128; i++) {
+    if (i >= uSteps) break;
+    vec3 q = ro + rd * (hit.x + (float(i) + j) * dt);
+    float u = q.x / uLength;
+    if (u < -0.03 || u > 1.0) continue;
+    float w = ionWidth(u);
+    // 太陽風の揺らぎで筋の束が横に波打つ（外へ流れる）[ILLUSTRATIVE]
+    float ph = 7.0 * u - 0.12 * uTime;
+    vec2 lat = q.yz - uWidth * 0.5 * u * vec2(sin(ph), 0.6 * sin(1.7 * ph + 1.3));
+    float r = length(lat) / w;
+    if (r > 2.2) continue;
+    float along = smoothstep(-0.03, 0.02, u) * pow(max(1.0 - u, 0.0), 1.4);
+    float fil = p1Fbm(vec3(lat / w * 1.6 + 0.37, u * 0.9 - 0.02 * uTime), 3);
+    float rays = pow(max(fil - 0.42, 0.0) * 3.0, 1.6);
+    v += along * (0.22 * exp(-r * r * 2.5) + 1.8 * rays * exp(-r * r * 0.8)) / w;
+  }
+  v *= dt * uWidth;
+  fragColor = cometOutput(vec3(0.33, 0.6, 1.0) * uIntensity * v, vec4(0.2, 1.1, 0.04, 0.15), 1.0);
 }
 `;
 

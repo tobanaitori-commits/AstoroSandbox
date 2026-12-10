@@ -117,6 +117,40 @@ export function ionTailDirection(rSun: Readonly<Vec3>): Vec3 {
   return n > 0 ? [rSun[0] / n, rSun[1] / n, rSun[2] / n] : [1, 0, 0];
 }
 
+/** 太陽風の速さの代表値 [km/s]（低速の太陽風）[ESTABLISHED] */
+export const SOLAR_WIND_KMS = 400;
+
+/** イオン尾の光行差の角 [deg]：彗星の速度の太陽風に垂直な成分 v⊥ と太陽風の速さ v_sw から atan(v⊥ / v_sw) */
+export function ionTailAberrationDeg(vPerpKms: number, vSwKms = SOLAR_WIND_KMS): number {
+  return (Math.atan(vPerpKms / vSwKms) * 180) / Math.PI;
+}
+
+/**
+ * 光行差を入れたイオン尾の向き：彗星から見た太陽風の速度 v_sw r̂ − v を規格化（Hoffmeister 1943・Brandt の説明）[ESTABLISHED]。
+ * 尾は反太陽方向から公転の後ろ側へ数度傾く。state は AU・日の単位。
+ */
+export function ionTailDirectionAberrated(state: OrbitState, vSwKms = SOLAR_WIND_KMS): Vec3 {
+  const [x, y, z] = state.position;
+  const r = Math.hypot(x, y, z);
+  const k = AU_KM / 86400;
+  const w: Vec3 = [
+    (vSwKms * x) / r - state.velocity[0] * k,
+    (vSwKms * y) / r - state.velocity[1] * k,
+    (vSwKms * z) / r - state.velocity[2] * k,
+  ];
+  const n = Math.hypot(w[0], w[1], w[2]);
+  return [w[0] / n, w[1] / n, w[2] / n];
+}
+
+/**
+ * ヘニー・グリーンスタインの位相関数（全立体角で 1 に規格化）。cosθ は入射の向きと散乱した向きの角（前方 = 1）。
+ * 彗星の塵は強い前方散乱（g ≈ 0.6〜0.7、Marcus 2007 の合成位相関数の前方の山）[APPROXIMATION]。
+ */
+export function henyeyGreenstein(cosTheta: number, g: number): number {
+  const d = 1 + g * g - 2 * g * cosTheta;
+  return (1 - g * g) / (4 * Math.PI * d * Math.sqrt(d));
+}
+
 /** RK4（軌道面内の 2 次元、中心力 −μ r/|r|³）。s = [x, y, vx, vy] */
 function propagate(s: number[], mu: number, dt: number, steps: number): number[] {
   const h = dt / steps;
