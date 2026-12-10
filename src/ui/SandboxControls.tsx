@@ -543,6 +543,12 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
               ))}
             </select>
           </label>
+          {standKind(here) === 'sun' && (
+            <>
+              <ValueSlider label={t('sandbox.viewpoint.lat')} range={{ min: R.latDeg[0], max: R.latDeg[1], default: DEFAULT_STAND_SITE.latDeg }} value={s.siteLat} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLat', v)} />
+              <ValueSlider label={t('sandbox.viewpoint.lon')} range={{ min: R.lonDeg[0], max: R.lonDeg[1], default: DEFAULT_STAND_SITE.lonDeg }} value={s.siteLon} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLon', v)} />
+            </>
+          )}
           {standKind(here) === 'rocky' ? (
             <>
               <ValueSlider label={t('sandbox.viewpoint.lat')} range={{ min: R.latDeg[0], max: R.latDeg[1], default: DEFAULT_STAND_SITE.latDeg }} value={s.siteLat} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLat', v)} />

@@ -5,6 +5,7 @@
  * 他の天体と空は ExactView の全天キューブマップ（カメラの位置から、描く天体を除いて描いたもの）を背景にする。
  * 太陽（ADR 0025）は sun-showcase の SunScene。光球に立つ見え方は足元が原点（太陽の中心は (0, −1, 0)、sunLayout.ts）。
  */
+import type { SkyBodyMode } from './skyBodies';
 import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { CompactScene } from '../compact/compactScene';
@@ -14,6 +15,17 @@ import { EYE_HEIGHT } from '../sun/sunLayout';
 import { generatePhotonWalk } from '../../physics/photonRandomWalk';
 import { WALK_BASE_SEED, WALK_MAX_STEPS, WALK_STEP_R, type SunQuality } from '../../experiments/sun-showcase/params';
 import type { CloseViewParams } from './closeRouting';
+
+/** 地表から見上げる空の近い天体（ADR 0036）：中心の位置・半径（立っている天体の半径の単位、慣性系の向き）、自転軸・自転角、見え方 */
+export interface CloseSkyBody {
+  id: number;
+  pos: [number, number, number];
+  radius: number;
+  spinAxis: readonly [number, number, number] | readonly number[];
+  spin: number;
+  mode: SkyBodyMode;
+  albedo: [number, number, number];
+}
 
 /** 太陽の近接描画の値（ADR 0025）。mode は SunScene の見え方 */
 export interface SunCloseOptions {
@@ -94,6 +106,8 @@ export class CloseView {
       rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null; cloudAmount?: number; site?: readonly [number, number, number]; radiusKm?: number; landscape?: number };
       /** 日食の遮蔽天体（ADR 0029）：中心（天体から、赤道半径の単位。回す前の向き）と半径 */
       occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
+      /** 空の近い天体（ADR 0036） */
+      skyBodies?: readonly CloseSkyBody[];
     },
   ): void {
     const p = o.params;
@@ -149,6 +163,13 @@ export class CloseView {
         occluders: (o.occluders ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
           return { pos: [v.x, v.y, v.z] as const, radius: c.radius };
+        }),
+        skyBodies: (o.skyBodies ?? []).map((c) => {
+          const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
+          // 立っている天体の座標系の向き → その天体の画像の座標（傾きを戻し、自転を戻す：rockyShaders の rotY(n, −spin) と同じ）
+          const qB = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, new THREE.Vector3(c.spinAxis[0], c.spinAxis[1], c.spinAxis[2])).invert();
+          const m4 = new THREE.Matrix4().makeRotationY(-c.spin).multiply(new THREE.Matrix4().makeRotationFromQuaternion(qB)).multiply(new THREE.Matrix4().makeRotationFromQuaternion(this.tilt));
+          return { pos: [v.x, v.y, v.z] as const, radius: c.radius, m: new THREE.Matrix3().setFromMatrix4(m4), mode: c.mode, albedo: c.albedo };
         }),
       });
       r.shared.uFrame.value = o.frame ?? 0;

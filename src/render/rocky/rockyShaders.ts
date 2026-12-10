@@ -17,6 +17,7 @@
  *   - 光源の色：恒星の有効温度の黒体の色（太陽 5772 K で白）[APPROXIMATION]
  *   - 地形・海陸・雲の模様：fBm の演出 [ILLUSTRATIVE]。惑星ごとに uSeed でずらす
  */
+import { SKY_BODY_MAX } from '../sandbox/skyBodies';
 import { GLSL_EARTH } from './earthTexture';
 import { GLSL_CLOUD_AMOUNT } from './cloudAmount';
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
@@ -712,6 +713,76 @@ vec2 sf_unitSphere(vec3 ro, vec3 rd) {
 
 ${GLSL_SURFACE_ECLIPSE}
 
+// ── 空の近い天体（ADR 0036）：月から見た地球などを画素ごとに ──────────────
+uniform vec4 uSkyB[${SKY_BODY_MAX}];
+uniform mat3 uSkyBM[${SKY_BODY_MAX}];
+// rgb = アルベド、w = 見え方（0 ランベルト・1 月と同じ Lommel–Seeliger・2 地球の画像）
+uniform vec4 uSkyBAlb[${SKY_BODY_MAX}];
+uniform int uSkyBN;
+float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
+  L = vec3(0.0);
+  float cover = 0.0;
+  for (int i = 0; i < ${SKY_BODY_MAX}; i++) {
+    if (i >= uSkyBN) break;
+    vec3 dm = uSkyB[i].xyz - ro;
+    float lm = length(dm);
+    vec3 c = dm / lm;
+    float beta = asin(min(1.0, uSkyB[i].w / lm));
+    float ang = atan(length(cross(rd, c)), dot(rd, c));
+    // 画素より小さい円盤は面積の比で薄める（光の量を保つ）
+    float w = max(beta, pa);
+    float k = clamp(0.5 + (w - ang) / pa, 0.0, 1.0) * min(1.0, (beta / w) * (beta / w));
+    if (k <= 0.0) continue;
+    float q = clamp(ang / w, 0.0, 1.0);
+    vec3 perp = rd - c * dot(rd, c);
+    perp = length(perp) > 1e-9 ? normalize(perp) : vec3(0.0);
+    vec3 nm = normalize(-c * sqrt(1.0 - q * q) + perp * q);
+    float mu0 = dot(nm, uSunDir);
+    float mu = max(dot(nm, -rd), 1e-3);
+    vec3 a = uSkyBAlb[i].rgb;
+    float mode = uSkyBAlb[i].w;
+    vec3 Li;
+    if (mode > 1.5) {
+      // 地球：Blue Marble（その天体の傾き・自転で回した座標）、雲の模様と大気の縁の青は演出 [ILLUSTRATIVE]
+      vec3 tq = normalize(uSkyBM[i] * nm);
+      if (uEarthOn > 0.5) {
+        float lod = clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0);
+        vec4 es = earthSampleLod(tq, lod);
+        a = mix(es.rgb * 0.85, vec3(0.008, 0.02, 0.042), es.a);
+      }
+      vec3 wq = tq + 0.35 * (vec3(p1FbmRot(tq * 1.1 + 7.3, 3), p1FbmRot(tq * 1.1 + 2.9, 3), p1FbmRot(tq * 1.1 + 5.1, 3)) - 0.5);
+      float cl = smoothstep(0.54, 0.72, p1FbmRot(vec3(wq.x, wq.y * 1.8, wq.z) * 1.2 + vec3(3.1, 1.7, 0.4), 5));
+      a = mix(a, vec3(0.7), cl);
+      Li = a * max(mu0, 0.0) * SUN_E * starColor();
+      float limb = pow(1.0 - mu, 3.0);
+      Li += vec3(0.1, 0.22, 0.55) * 0.12 * smoothstep(-0.15, 0.3, mu0) * (0.3 + 2.0 * limb) * SUN_E * starColor();
+    } else if (mode > 0.5) {
+      float m0 = max(mu0, 0.0);
+      Li = a * SUN_E * starColor() * 2.0 * m0 / (m0 + mu);
+    } else {
+      Li = a * max(mu0, 0.0) * SUN_E * starColor();
+    }
+    L = mix(L, Li, k);
+    cover = max(cover, k);
+  }
+  return cover;
+}
+// 空の近い天体が向き n の面を照らす照度（恒星に垂直な照度に対する比）：ランベルト球の (2/3) a Φ(α) sin²β [ESTABLISHED]
+vec3 sf_skyBodyLight(vec3 ro, vec3 n) {
+  vec3 E = vec3(0.0);
+  for (int i = 0; i < ${SKY_BODY_MAX}; i++) {
+    if (i >= uSkyBN) break;
+    vec3 dm = uSkyB[i].xyz - ro;
+    float lm = length(dm);
+    vec3 c = dm / lm;
+    float sb = min(1.0, uSkyB[i].w / lm);
+    float al = acos(clamp(dot(uSunDir, -c), -1.0, 1.0));
+    float phi = (sin(al) + (3.14159265 - al) * cos(al)) / 3.14159265;
+    E += (2.0 / 3.0) * uSkyBAlb[i].rgb * max(phi, 0.0) * sb * sb * max(dot(n, c), 0.0);
+  }
+  return E;
+}
+
 // ── 地上の風景（ADR 0034）──────────────────────────────
 float ls_hash(float x) { return fract(sin(x * 127.1 + 311.7) * 43758.5453); }
 float ls_hash2(vec2 x) { return fract(sin(dot(x, vec2(127.1, 311.7))) * 43758.5453); }
@@ -925,6 +996,12 @@ void main() {
       col *= mix(1.0, 3.2, smoothstep(sl - 0.15, sl + 0.25, mtZ + 0.4 * (p1FbmRot(vec3(hz * 40.0, el * 300.0), 3) - 0.5)));
     }` : ''}
     col *= shadeF;
+    // 空の近い天体の光（地球照・月明かり、ADR 0036）。夜の明るさの尺度（月のない夜の照度 = 太陽の約 2×10⁻⁸ が夜の地面の基準）へ、
+    // 目の順応の圧縮 (E / E_night)^0.4 で移す（満月の夜は月のない夜の約 7 倍、月から見た満ちた地球の光は約 24 倍に見える）[ILLUSTRATIVE]
+    {
+      vec3 Eb = sf_skyBodyLight(ro, n);
+      col += NIGHT_GROUND_ALBEDO * AIRGLOW_ZENITH * uSkyGain * 2.0 * pow(Eb / 2e-8, vec3(0.4)) * normalize(starColor() + 1e-6) * 1.732;
+    }
     ${atmo ? `// 町の夜の地面・壁は街灯で照らされる [ILLUSTRATIVE]
     if (land == 3) col += (feat == 2 ? 0.03 : 0.12) * LP_ZENITH * uSkyGain * 3.0 * LP_COLOR * nightF;` : ''}
     ${atmo ? `// 夜の地面：夜光と星明かりの照度（夜光の天頂の明るさ × π の半分くらい）で薄く照らす
@@ -998,7 +1075,12 @@ void main() {
     skyL += (ng - 1.0) * skyL / (1.0 + skyL / 0.05);
     // 光害の空では、背景との明るさの比（コントラスト）が小さい淡い光（天の川・暗い星）が見えなくなる。明るい星の点は残る [APPROXIMATION]
     if (land == 3) skyL *= smoothstep(0.1, 1.0, ls_lum(skyL) / max(ls_lum(lp), 1e-9));
+    // 空の近い天体の円盤（ADR 0036）：後ろの星空を隠す
+    vec3 bodyL;
+    float kb = sf_skyBodies(ro, rd, skyFp, bodyL);
+    skyL *= 1.0 - kb;
     col += skyL * tv * adapt * (1.0 - occ);
+    if (uBand != 4) col += bodyL * tv * (1.0 - occ) * eyeGain;
     ${atmo ? `{
       // 大気光：高さ H の層を見上げる道のりの比 1/√(1 − (R/(R+H))² cos² el)
       float Rk = uRadiusKm;
