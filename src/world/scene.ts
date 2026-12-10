@@ -38,6 +38,8 @@ export interface SceneDisplay {
   toneMapping?: ToneMappingMode;
   /** 厳密に描く天体の格子（BH：PG の座標格子、中性子星：表面の経緯線） */
   grid?: boolean;
+  /** 白色矮星の近接描画に地球の大きさのワイヤー球を重ねる（ADR 0024 §2.4） */
+  earthCompare?: boolean;
 }
 
 /**
@@ -90,10 +92,23 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
       s = { ...base, class: 'neutron_star', mass: num(r.mass), radiusKm: num(r.radiusKm), spinHz: num(r.spinHz), magneticTiltDeg: num(r.magneticTiltDeg) };
       break;
     case 'white_dwarf':
-      s = { ...base, class: 'white_dwarf', mass: num(r.mass) };
+      // radiusKm・teffK は 6C で足した（ADR 0024 §2.1。なければ質量と半径の関係・15,000 K）
+      s = { ...base, class: 'white_dwarf', mass: num(r.mass), radiusKm: num(r.radiusKm), teffK: num(r.teffK) };
+      break;
+    case 'brown_dwarf':
+      s = { ...base, class: 'brown_dwarf', mass: num(r.mass), radius: num(r.radius), teffK: num(r.teffK) };
       break;
     case 'planet':
-      s = { ...base, class: 'planet', mass: num(r.mass), radius: num(r.radius) };
+      // flattening・rotationHours・ring は 6C で足した（なければ球・24 時間・環なし）
+      s = {
+        ...base,
+        class: 'planet',
+        mass: num(r.mass),
+        radius: num(r.radius),
+        flattening: num(r.flattening),
+        rotationHours: num(r.rotationHours),
+        ring: flagOf(r.ring),
+      };
       break;
     case 'probe':
       s = { ...base, class: 'probe' };
@@ -131,10 +146,11 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid } = raw.display;
+    const { band, toneMapping, grid, earthCompare } = raw.display;
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
     if (typeof grid === 'boolean') d.grid = grid;
+    if (typeof earthCompare === 'boolean') d.earthCompare = earthCompare;
     if (Object.keys(d).length > 0) doc.display = d;
   }
   const observer = parseObserver(raw.observer, seen);

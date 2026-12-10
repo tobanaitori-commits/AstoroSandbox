@@ -34,7 +34,8 @@ export type CompactSceneView = 'white_dwarf' | 'brown_dwarf' | 'gas_giant';
 /** ガス惑星の再生速度：表示 1 秒 = 1200 秒（自転約 32 秒）[ILLUSTRATIVE] */
 export const GAS_GIANT_TIME_SCALE = 1200;
 
-const SUN_DIR = new THREE.Vector3(0.8, 0.3, 0.5).normalize();
+/** ガス惑星を照らす向き（固定の演出 [ILLUSTRATIVE]） */
+export const SUN_DIR = new THREE.Vector3(0.8, 0.3, 0.5).normalize();
 
 /** 緯線・経線のワイヤー球。aAccent = 1 は赤道 */
 function buildWireSphere(radius: number, segments = 96): THREE.BufferGeometry {
@@ -86,6 +87,22 @@ export class CompactScene {
   };
   private readonly earth: THREE.LineSegments;
   private readonly particles: THREE.InstancedMesh;
+  private readonly planet: THREE.Mesh;
+  private readonly ring: THREE.Mesh;
+  /** 天体ごとに変えられる値（既定は compact-objects のカタログ。sandbox の近接描画が setBody で変える、ADR 0024） */
+  private readonly body = {
+    wdTemp: { value: WHITE_DWARF.tempK as number },
+    bdTemp: { value: BROWN_DWARF.tempK as number },
+    oblate: { value: 1 - GAS_GIANT.flattening },
+    spinRate: { value: (2 * Math.PI * GAS_GIANT_TIME_SCALE) / GAS_GIANT.rotationPeriodS },
+    omega1: { value: 0 },
+    sunDir: { value: SUN_DIR.clone() },
+  };
+  private readonly earthBaseScale = EARTH_RADIUS_KM / WHITE_DWARF.radiusKm;
+  private ringOn = true;
+  private particlesOn = true;
+  /** 全天背景の uniform（sandbox は自分のキューブマップに差し替える） */
+  readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform; uSkyGain: THREE.IUniform };
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
 
@@ -126,16 +143,15 @@ export class CompactScene {
     };
 
     // 全天背景
+    this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
     mesh(
       new THREE.SphereGeometry(50, 48, 32),
       material(
         skyVertex,
         skyFragment,
         {
-          uSkyCube: { value: skyCube },
-          uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 },
+          ...this.sky,
           uPixelAngle: this.pixelAngle,
-          uSkyGain: { value: 0.6 },
         },
         { side: THREE.BackSide, depthTest: false, depthWrite: false },
       ),
@@ -144,33 +160,34 @@ export class CompactScene {
     );
 
     const sphere = () => new THREE.SphereGeometry(1, 192, 128);
-    mesh(sphere(), material(bodyVertex, whiteDwarfFragment, { uTempK: { value: WHITE_DWARF.tempK } }), this.groups.white_dwarf);
+    mesh(sphere(), material(bodyVertex, whiteDwarfFragment, { uTempK: this.body.wdTemp }), this.groups.white_dwarf);
 
-    const earthGeometry = buildWireSphere(EARTH_RADIUS_KM / WHITE_DWARF.radiusKm);
+    // 地球の大きさのワイヤー球（半径は earthBaseScale。setBody で拡大縮小する）
+    const earthGeometry = buildWireSphere(this.earthBaseScale);
     this.geometries.push(earthGeometry);
     this.earth = new THREE.LineSegments(earthGeometry, material(wireVertex, wireFragment));
     this.earth.frustumCulled = false;
     this.groups.white_dwarf.add(this.earth);
 
-    mesh(sphere(), material(bodyVertex, brownDwarfFragment, { uTempK: { value: BROWN_DWARF.tempK } }), this.groups.brown_dwarf);
+    mesh(sphere(), material(bodyVertex, brownDwarfFragment, { uTempK: this.body.bdTemp }), this.groups.brown_dwarf);
 
-    const oblate = { value: 1 - GAS_GIANT.flattening };
-    const sunDir = { value: SUN_DIR.clone() };
-    const planet = mesh(
+    const oblate = this.body.oblate;
+    const sunDir = this.body.sunDir;
+    this.planet = mesh(
       sphere(),
       material(bodyVertex, gasGiantFragment, {
         uOblate: oblate,
         uSunDir: sunDir,
-        uSpinRate: { value: (2 * Math.PI * GAS_GIANT_TIME_SCALE) / GAS_GIANT.rotationPeriodS },
+        uSpinRate: this.body.spinRate,
       }),
       this.groups.gas_giant,
     );
-    planet.scale.y = oblate.value;
+    this.planet.scale.y = oblate.value;
 
-    const ring = new THREE.RingGeometry(RING_INNER_RP - 0.01, RING_OUTER_RP + 0.01, 256, 4);
-    ring.rotateX(-Math.PI / 2);
-    mesh(
-      ring,
+    const ringGeometry = new THREE.RingGeometry(RING_INNER_RP - 0.01, RING_OUTER_RP + 0.01, 256, 4);
+    ringGeometry.rotateX(-Math.PI / 2);
+    this.ring = mesh(
+      ringGeometry,
       material(
         bodyVertex,
         ringFragment,
@@ -184,10 +201,10 @@ export class CompactScene {
     const grain = new THREE.IcosahedronGeometry(1, 0);
     grain.setAttribute('aOrbit', new THREE.InstancedBufferAttribute(buildRingParticles(RING_PARTICLE_COUNT).orbit, 4));
     this.geometries.push(grain);
-    const omega1 = keplerAngularVelocity(GAS_GIANT.equatorialRadiusKm, gasGiantProperties().gm) * GAS_GIANT_TIME_SCALE;
+    this.body.omega1.value = keplerAngularVelocity(GAS_GIANT.equatorialRadiusKm, gasGiantProperties().gm) * GAS_GIANT_TIME_SCALE;
     this.particles = new THREE.InstancedMesh(
       grain,
-      material(particleVertex, particleFragment, { uOmega1: { value: omega1 }, uOblate: oblate, uSunDir: sunDir }),
+      material(particleVertex, particleFragment, { uOmega1: this.body.omega1, uOblate: oblate, uSunDir: sunDir }),
       RING_PARTICLE_COUNT,
     );
     this.particles.frustumCulled = false;
@@ -203,7 +220,26 @@ export class CompactScene {
 
   setOptions(o: { earthCompare: boolean; ringParticles: boolean }): void {
     this.earth.visible = o.earthCompare;
-    this.particles.visible = o.ringParticles;
+    this.particlesOn = o.ringParticles;
+    this.particles.visible = this.ringOn && this.particlesOn;
+  }
+
+  /**
+   * 天体の値を変える（sandbox の近接描画、ADR 0024）。tempK は白色矮星・褐色矮星の温度、earthScale は地球の半径 / 天体の半径、
+   * oblate は極半径 / 赤道半径、spinRate・ringOmega1 は表示時間あたりの角速度、sunDir は光源の向き（天体の座標系、単位ベクトル）。
+   */
+  setBody(p: { tempK: number; earthScale: number; oblate: number; spinRate: number; ringOmega1: number; ring: boolean; sunDir: readonly [number, number, number] }): void {
+    this.body.wdTemp.value = p.tempK;
+    this.body.bdTemp.value = p.tempK;
+    this.earth.scale.setScalar(p.earthScale / this.earthBaseScale);
+    this.body.oblate.value = p.oblate;
+    this.planet.scale.y = p.oblate;
+    this.body.spinRate.value = p.spinRate;
+    this.body.omega1.value = p.ringOmega1;
+    this.body.sunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
+    this.ringOn = p.ring;
+    this.ring.visible = p.ring;
+    this.particles.visible = this.ringOn && this.particlesOn;
   }
 
   dispose(): void {

@@ -1,0 +1,39 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "planet",
+      "mass": 0.0002859321528,
+      "radius": 0.086629294236,
+      "flattening": 0.098,
+      "rotationHours": 10.6555555556,
+      "ring": 1,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 1,
+    "distance": 0.589079200805,
+    "yawDeg": 30,
+    "elevationDeg": 18,
+    "fovDeg": 40
+  },
+  "time": {
+    "log10Rate": 3.07918124605
+  }
+}

@@ -86,6 +86,7 @@ export const CLASS_ICON: Record<BodyClass, string> = {
   star: '✷',
   neutron_star: '✦',
   white_dwarf: '◆',
+  brown_dwarf: '◐',
   planet: '◍',
   probe: '◎',
 };

@@ -66,6 +66,9 @@ import {
 } from '../../world/observer';
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
+import { CloseView } from '../../render/sandbox/closeView';
+import { chooseCloseBody, closeKindOf, closeViewParams } from '../../render/sandbox/closeRouting';
+import { SUN_DIR } from '../../render/compact/compactScene';
 import { C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
@@ -115,6 +118,8 @@ const TRAIL_POINTS = 1024;
 const TRAIL_SAMPLE_FRACTION = 1 / 240;
 /** 重力のある組がないときの自動の速さ [t₀/実秒]（1 日/秒） */
 const IDLE_AUTO_RATE = 86400 / T0_SECONDS;
+/** 近接描画の露出（compact-objects の BAND_EXPOSURE と同じ値、ADR 0024 §2.4） */
+const CLOSE_BAND_EXPOSURE: Record<ObservationBand, number> = { visible: 0.9, 'h-alpha': 1.0, uv: 1.0, xray: 1.0, ir: 0.95 };
 const REWIND_NOTICE_SECONDS = 2.5;
 /** 画面で天体を選べる最小の半径 [px] */
 const PICK_MIN_PX = 9;
@@ -208,6 +213,13 @@ class SandboxExperiment implements ExperimentModule {
   private raster: SandboxScene | null = null;
   /** 厳密に描く BH（ADR 0021）。null ならラスタだけ */
   private exact: ExactView | null = null;
+  /** 近接描画（白色矮星・褐色矮星・ガス惑星、ADR 0024）。closeId は描く天体 */
+  private close: CloseView | null = null;
+  private closeId: number | null = null;
+  /** 白色矮星の近接描画に地球の大きさを重ねる（display.earthCompare） */
+  private earthCompare = false;
+  /** 近接描画の表面の演出の時計 [s]（compact-objects と同じく step の dt を足す。撮影でも決定的） */
+  private closeClock = 0;
   private exactId: number | null = null;
   private exactKind: CameraObserverKind | null = null;
   /** シーンの観測者（ADR 0022）。null なら自由なカメラ */
@@ -252,6 +264,7 @@ class SandboxExperiment implements ExperimentModule {
     this.post = new HdrPostPipeline(ctx.renderer);
     this.raster = new SandboxScene(this.noise, this.bbLut, this.skyCube.texture, this.skyCube.encodeLdr, this.post.encodeLdr);
     this.exact = new ExactView(this.noise, this.bbLut, this.post.encodeLdr, NEAR, FAR);
+    this.close = new CloseView(this.noise, this.bbLut, this.post.encodeLdr);
   }
 
   setup(ctx: EngineContext, preset?: PresetConfig): void {
@@ -286,6 +299,7 @@ class SandboxExperiment implements ExperimentModule {
     this.band = doc.display?.band ?? 'visible';
     this.toneMapping = doc.display?.toneMapping ?? 'cinematic';
     this.grid = doc.display?.grid ?? false;
+    this.earthCompare = doc.display?.earthCompare ?? false;
     // シーンが速さを決めていれば手動、なければ自動（ADR 0021 §6）
     this.time = doc.time
       ? applyTimeAction({ ...this.time, paused: false }, { kind: 'rate', log10Rate: doc.time.log10Rate })
@@ -623,6 +637,10 @@ class SandboxExperiment implements ExperimentModule {
         if (typeof v === 'boolean') this.grid = v;
         this.post?.resetHistory();
         return;
+      case 'earthCompare':
+        if (typeof v === 'boolean') this.earthCompare = v;
+        this.post?.resetHistory();
+        return;
       case 'plane':
         if (typeof v === 'string' && (PLACE_PLANES as readonly string[]).includes(v)) this.plane = v as PlacePlane;
         return;
@@ -717,6 +735,7 @@ class SandboxExperiment implements ExperimentModule {
 
   step(ctx: EngineContext, dt: number): void {
     this.elapsed = ctx.elapsedSeconds;
+    this.closeClock += dt;
     const T = this.dynamicalTime();
     // 観測者がいれば、その運動に合わせた自動の速さ（落下：0.55 r^{3/2} r_s/c 毎秒、周回：1 周 20 秒、ADR 0022 §2.3）
     const ob = this.observerBody();
@@ -879,6 +898,12 @@ class SandboxExperiment implements ExperimentModule {
       post.render(ctx.renderer, this.motion);
       return;
     }
+    if (this.close && this.closeId !== null) {
+      this.renderExactSky(ctx.renderer, raster, skyCubeSize(ctx.quality, false));
+      this.renderClose(ctx, post.sceneTarget, w, h, j);
+      post.render(ctx.renderer, this.motion);
+      return;
+    }
     this.updateRaster(raster, false);
     const target = post.sceneTarget;
     target.scissorTest = false;
@@ -949,12 +974,80 @@ class SandboxExperiment implements ExperimentModule {
     if (this.exact && this.obsPose && this.observer) this.exactId = this.observer.body;
     else this.exactId = this.exact ? chooseExactBody(this.exactCandidates(), this.camPos, prev) : null;
     if (this.exactId === null) this.exactKind = null;
-    if (prev !== this.exactId) this.post?.resetHistory();
+    // 近接描画（ADR 0024 §2.2）：厳密に描く BH・中性子星がなければ、近い白色矮星・褐色矮星・ガス惑星
+    const prevClose = this.closeId;
+    this.closeId = this.close && this.exactId === null ? chooseCloseBody(this.closeCandidates(), this.camPos, prevClose) : null;
+    if (prev !== this.exactId || prevClose !== this.closeId) this.post?.resetHistory();
   }
 
-  /** 厳密に描く BH 以外を、カメラの位置からの全天キューブマップへ（◆・格子は描かない） */
+  /** 近接描画できる天体（位置・赤道半径 R☉） */
+  private closeCandidates(): { id: number; pos: Float64Vec3; radius: number }[] {
+    return this.world.bodies
+      .filter((b) => closeKindOf(b.spec) !== null)
+      .map((b) => ({ id: b.spec.id, pos: [...this.world.position(b.spec.id)] as Float64Vec3, radius: b.derived.radius }));
+  }
+
+  private closeKind(): string | null {
+    const b = this.closeId !== null ? this.world.body(this.closeId) : undefined;
+    return b ? closeKindOf(b.spec) : null;
+  }
+
+  /** 近接描画のガス惑星を照らす向き：いちばん明るい恒星（R² T⁴ が最大）、なければ compact-objects の固定の向き [ILLUSTRATIVE] */
+  private closeLightDir(id: number): [number, number, number] {
+    const p = this.world.position(id);
+    let best: { L: number; d: [number, number, number] } | null = null;
+    for (const b of this.world.bodies) {
+      if (b.spec.class !== 'star' || b.derived.teffK === null) continue;
+      const L = b.derived.radius ** 2 * b.derived.teffK ** 4;
+      const q = this.world.position(b.spec.id);
+      const d: [number, number, number] = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+      if (Math.hypot(...d) > 0 && (!best || L > best.L)) best = { L, d };
+    }
+    if (!best) return [SUN_DIR.x, SUN_DIR.y, SUN_DIR.z];
+    const n = Math.hypot(...best.d);
+    return [best.d[0] / n, best.d[1] / n, best.d[2] / n];
+  }
+
+  /**
+   * 近接描画（ADR 0024）：天体の赤道半径を単位にしたカメラで CompactScene を描く。背景は renderExactSky のキューブマップ。
+   * strip を与えると撮影の横帯（その行だけ）。
+   */
+  private renderClose(
+    ctx: EngineContext,
+    target: THREE.WebGLRenderTarget,
+    w: number,
+    h: number,
+    jitter: { x: number; y: number } | null,
+    strip: { y: number; height: number } | null = null,
+  ): void {
+    const id = this.closeId!;
+    const b = this.world.body(id)!;
+    const bp = this.world.position(id);
+    const R = b.derived.radius;
+    const params = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS);
+    this.close!.render(ctx.renderer, target, {
+      params,
+      camRel: [(this.camPos[0] - bp[0]) / R, (this.camPos[1] - bp[1]) / R, (this.camPos[2] - bp[2]) / R],
+      quaternion: this.camera.quaternion,
+      fovDeg: this.camera.fov,
+      aspect: w / Math.max(h, 1),
+      heightPx: h,
+      time: params.displayTime ?? this.closeClock,
+      band: BAND_INDEX[this.band],
+      bandTheta: BAND_THETA[this.band],
+      sky: this.exact!.skyCubeTexture,
+      skyLdr: this.post!.encodeLdr,
+      sunDir: this.closeLightDir(id),
+      earthCompare: this.earthCompare,
+      jitter,
+      strip,
+    });
+  }
+
+  /** 厳密に描く BH・近接描画の天体以外を、カメラの位置からの全天キューブマップへ（◆・格子は描かない） */
   private renderExactSky(renderer: THREE.WebGLRenderer, raster: SandboxScene, size: number): void {
-    const bodies = this.renderBodies().filter((b) => b.id !== this.exactId);
+    const skip = this.exactId ?? this.closeId;
+    const bodies = this.renderBodies().filter((b) => b.id !== skip);
     raster.update({
       bodies,
       camPos: this.camPos,
@@ -1063,7 +1156,8 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   private configurePost(post: HdrPostPipeline): void {
-    post.exposure = 1;
+    // 近接描画は compact-objects の波長ごとの露出（ADR 0024 §2.4）
+    post.exposure = this.closeId !== null ? CLOSE_BAND_EXPOSURE[this.band] : 1;
     post.band = BAND_INDEX[this.band];
     post.toneMapping = this.toneMapping;
     post.bloomStrength = 0.45;
@@ -1208,6 +1302,24 @@ class SandboxExperiment implements ExperimentModule {
       post.finishOfflineFrame(renderer, o.outTarget, o.frameIndex);
       return;
     }
+    if (this.close && this.closeId !== null) {
+      // 近接描画（ADR 0024）：キューブマップは 1 フレームに 1 回、横帯ごとに
+      this.renderExactSky(renderer, raster, skyCubeSize('ultra', true));
+      post.beginOfflineFrame();
+      for (let s = 0; s < o.samplesPerFrame; s++) {
+        o.throwIfCancelled();
+        const [jx, jy] = offlineSampleJitter(s);
+        for (const strip of strips) {
+          this.renderClose(ctx, target, W, H, { x: (2 * jx) / W, y: (2 * jy) / H }, strip);
+          renderer.setRenderTarget(null);
+          await o.yieldToBrowser();
+          o.throwIfCancelled();
+        }
+        post.accumulateSample(renderer, s);
+      }
+      post.finishOfflineFrame(renderer, o.outTarget, o.frameIndex);
+      return;
+    }
     this.updateRaster(raster, true);
 
     post.beginOfflineFrame();
@@ -1343,8 +1455,9 @@ class SandboxExperiment implements ExperimentModule {
     if (this.time.mode === 'manual') doc.time = { log10Rate: this.time.log10Rate };
     if (this.observer) doc.observer = { ...this.observer };
     if (this.clocks) doc.clocks = this.clocks.map((c) => ({ ...c }));
-    if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid) {
+    if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid || this.earthCompare) {
       doc.display = { band: this.band, toneMapping: this.toneMapping, grid: this.grid };
+      if (this.earthCompare) doc.display.earthCompare = true;
     }
     return doc;
   }
@@ -1359,7 +1472,7 @@ class SandboxExperiment implements ExperimentModule {
     const badges: BadgeEntry[] = [{ elementKey: 'badges.sbGravity', badge: 'ESTABLISHED' }];
     if (has('probe') || bodies.length > 0) badges.push({ elementKey: 'badges.sbClockRate', badge: 'ESTABLISHED' });
     if (has('star')) badges.push({ elementKey: 'badges.sbStarModel', badge: 'ESTABLISHED' });
-    if (has('white_dwarf')) badges.push({ elementKey: 'badges.sbWdRadius', badge: 'APPROXIMATION' });
+    if (bodies.some((b) => b.spec.class === 'white_dwarf' && b.spec.radiusKm === 0)) badges.push({ elementKey: 'badges.sbWdRadius', badge: 'APPROXIMATION' });
     if (has('black_hole')) badges.push({ elementKey: 'badges.sbLensing', badge: 'APPROXIMATION' });
     const exactBody = this.exactId !== null ? this.world.body(this.exactId) : undefined;
     if (exactBody) {
@@ -1372,6 +1485,10 @@ class SandboxExperiment implements ExperimentModule {
       badges.push({ elementKey: 'badges.sbExactSky', badge: 'APPROXIMATION' });
       if (this.observer) badges.push({ elementKey: 'badges.sbObserverOneBody', badge: 'APPROXIMATION' });
       if (this.clockSet) badges.push({ elementKey: 'badges.sbClocksOneBody', badge: 'APPROXIMATION' });
+    }
+    if (this.closeId !== null) {
+      badges.push({ elementKey: 'badges.sbCloseView', badge: 'ESTABLISHED' });
+      badges.push({ elementKey: 'badges.sbCloseSurface', badge: 'ILLUSTRATIVE' });
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
@@ -1409,6 +1526,9 @@ class SandboxExperiment implements ExperimentModule {
       band: this.band,
       toneMapping: this.toneMapping,
       grid: this.grid,
+      earthCompare: this.earthCompare,
+      closeId: this.closeId ?? -1,
+      closeKind: this.closeKind() ?? '',
       ...this.clocksState(),
     };
     const focus = this.focusId;
@@ -1441,7 +1561,7 @@ class SandboxExperiment implements ExperimentModule {
         sbSimTimeDays: (w.time * T0_SECONDS) / 86400,
         sbCompactness: this.compactness,
         sbCOverV: Number.isFinite(this.compactness) && this.compactness > 0 ? 1 / Math.sqrt(this.compactness) : 0,
-        sbCameraObserver: `@sandbox.cameraObservers.${this.exactKind ?? 'distant'}`,
+        sbCameraObserver: `@sandbox.cameraObservers.${this.exactKind ?? (this.closeId !== null ? 'close' : 'distant')}`,
         ...this.exactValues(),
         ...this.observerValues(),
       },
@@ -1517,6 +1637,7 @@ class SandboxExperiment implements ExperimentModule {
   dispose(): void {
     this.raster?.dispose();
     this.exact?.dispose();
+    this.close?.dispose();
     this.exact = null;
     this.post?.dispose();
     this.skyCube?.dispose();

@@ -58,3 +58,14 @@
 - 載せ替えの進み：kerr-bh 3/3、compact 1/4、bh-showcase 4/4、sun 0/3
 - 次にやること：6C-4（白色矮星・褐色矮星・環のあるガス惑星・恒星の表面と内部）、画面の分割の見出しと境目の線
 - 未解決の問題：実機での確認（TODO §6C）
+
+## 2026-12-10 午前（6C-4 前半：近接描画、ADR 0024）
+
+- やったこと：
+  - `f1b1d94` BH のまわりの時計・プリセット `bh-time-clocks`（bh-showcase 4/4 完了）
+  - 天体の属性 v3（白色矮星の半径・温度、褐色矮星の種類、惑星の扁平・自転・環）、シーンの符号 v3（v1・v2 も読める）
+  - 近接描画（`src/render/sandbox/closeRouting.ts`・`closeView.ts`）：白色矮星・褐色矮星・ガス惑星に 30 半径まで近づくと compact-objects のシェーダーで描く。`CompactScene.setBody` で値を差し替え（compact-objects の振る舞いは同じ）
+  - プリセット `white-dwarf`・`brown-dwarf`・`gas-giant-ring`、同等性テスト。テスト 772 件
+  - ヘッドレス Chrome で 3 種とも元の compact-objects とほぼ同じ絵を確認（褐色矮星は最初、表示の時計をページの経過時間にしていて模様がにじんだ → compact-objects と同じ step の dt の和に）
+- 載せ替えの進み：kerr-bh 3/3、compact 4/4、bh-showcase 4/4、sun 0/3
+- 次にやること：6C-4 後半：sun-showcase 3 種（全体・光球の Hα・内部の光子の酔歩）

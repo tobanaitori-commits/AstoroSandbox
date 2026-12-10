@@ -172,7 +172,8 @@
   - [x] nbody `mercury-1pn-precession` → sandbox `bh-precession`（光速は変えず、いて座 A* の質量の BH と 1 M☉ の恒星で同じ無次元の条件 G(M+m)/(ac²) = 1/81・e = 0.5 を作った）。同等性テスト `tests/presetEquivalence.test.ts`：1 周あたりの近点移動が nbody-lab の実測と 1% 以内で一致
   - [x] 載せ替え：`bh-showcase` 4 種（`planet-surface`・`infall-comparison`・`hover-vs-fall`・`time-clocks` → `bh-planet-surface`・`bh-infall`・`bh-hover-vs-fall`・`bh-time-clocks`）
   - [x] 載せ替え：`kerr-bh` 3 種（`high-spin-shadow`・`relativistic-jet`・`extreme-time-dilation`）
-  - [ ] 載せ替え：`compact-objects` 4 種（`pulsar-lensing`・`white-dwarf`・`brown-dwarf`・`gas-giant-ring`）。`pulsar-lensing` は済み
+  - [x] 載せ替え：`compact-objects` 4 種（`pulsar-lensing`・`white-dwarf`・`brown-dwarf`・`gas-giant-ring`）。白色矮星・褐色矮星・ガス惑星は近接描画（[ADR 0024](./adr/0024-sandbox-close-view.md)：天体の属性 v3・褐色矮星の種類・compact-objects のシェーダーへの振り分け）。ヘッドレスで元の実験とほぼ同じ絵を確認
+    - [ ] 実機確認：近接描画の fps、30／40 半径での切り替わり、天体の内側にカメラが入ったときの見え方
   - [ ] 載せ替え：`sun-showcase` 3 種（`solar-overview`・`photosphere-halpha`・`solar-interior-walk`）
 - [ ] Milestone 6D：天体同士の相互作用と「未計算」表示。目標シーン：大きな彗星が地球のすぐ近くを通ったら学術的にどう見えるか。空いっぱいに広がる尾（遠近法で反太陽点へ収束）を物理から再現し、色は観測どおり、分裂・落下は軌道計算しだい（無理に落とさない）。観測する場所は地上の任意の地点・時刻から上空の高度（10 km〜静止軌道・月）・彗星のそばまで選べる（6C の汎用観測者）。SPEC §11 6D
 - [ ] Milestone 6E：理論系の自由配置（ADR 0012 (b)・ワームホールの自由配置）

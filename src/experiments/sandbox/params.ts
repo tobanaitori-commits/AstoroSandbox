@@ -3,6 +3,9 @@ import bhHoverVsFall from '../../data/scenes/bh-hover-vs-fall.json';
 import bhInfall from '../../data/scenes/bh-infall.json';
 import bhPlanetSurface from '../../data/scenes/bh-planet-surface.json';
 import bhTimeClocks from '../../data/scenes/bh-time-clocks.json';
+import whiteDwarf from '../../data/scenes/white-dwarf.json';
+import brownDwarf from '../../data/scenes/brown-dwarf.json';
+import gasGiantRing from '../../data/scenes/gas-giant-ring.json';
 import bhPrecession from '../../data/scenes/bh-precession.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
@@ -48,6 +51,8 @@ import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../..
  *     - bh-hover-vs-fall：bh-showcase の hover-vs-fall（10⁸ M☉、2.2 r_s、画面の左にホバリング・右に落下、視野角 70°、ADR 0022 §2.4）。
  *     - bh-time-clocks：bh-showcase の time-clocks（いて座 A* 4 × 10⁶ M☉、円盤なし・格子あり、静止 2 r_s・静止から落下 6 r_s・雨滴 6 r_s の時計を
  *       仰角 25°・方位 0.6 rad ± 11° に並べ、方位 0.6 rad・仰角 25°・40 r_s の遠方の静止観測者から視野角 22° で見る、ADR 0023）。
+ *     - white-dwarf・brown-dwarf・gas-giant-ring：compact-objects の同名のプリセット（天体のカタログの値、カメラは赤道半径の単位の距離・
+ *       方位・仰角・視野角 40°、近接描画、ADR 0024）。gas-giant-ring の速さは compact-objects と同じ 1 秒で 1,200 秒。
  *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
  */
 
@@ -63,6 +68,9 @@ export const SANDBOX_PRESET_IDS = [
   'kerr-relativistic-jet',
   'kerr-extreme-time-dilation',
   'pulsar-lensing',
+  'white-dwarf',
+  'brown-dwarf',
+  'gas-giant-ring',
   'bh-infall',
   'bh-hover-vs-fall',
   'bh-planet-surface',
@@ -84,6 +92,9 @@ const RAW: Record<SandboxPresetId, unknown> = {
   'kerr-relativistic-jet': kerrRelativisticJet,
   'kerr-extreme-time-dilation': kerrExtremeTimeDilation,
   'pulsar-lensing': pulsarLensing,
+  'white-dwarf': whiteDwarf,
+  'brown-dwarf': brownDwarf,
+  'gas-giant-ring': gasGiantRing,
   'bh-infall': bhInfall,
   'bh-hover-vs-fall': bhHoverVsFall,
   'bh-planet-surface': bhPlanetSurface,

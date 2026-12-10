@@ -398,3 +398,73 @@ describe('bh-showcase time-clocks を sandbox で（ADR 0023）', () => {
     }
   });
 });
+
+import { BROWN_DWARF, EARTH_RADIUS_KM, GAS_GIANT, WHITE_DWARF, gasGiantProperties, keplerAngularVelocity } from '../src/physics/compactCatalog';
+import { GAS_GIANT_TIME_SCALE } from '../src/render/compact/compactScene';
+import { CLOSE_ENTER_RADII, chooseCloseBody, closeViewParams } from '../src/render/sandbox/closeRouting';
+import { deriveBody } from '../src/world/bodies';
+import { KM } from '../src/world/units';
+
+describe('compact-objects の白色矮星・褐色矮星・ガス惑星を sandbox で（ADR 0024）', () => {
+  const cases = [
+    { id: 'white-dwarf', view: 'white_dwarf' },
+    { id: 'brown-dwarf', view: 'brown_dwarf' },
+    { id: 'gas-giant-ring', view: 'gas_giant' },
+  ] as const;
+  for (const { id, view } of cases) {
+    it(`${id}：カメラ（赤道半径の単位の距離・方位・仰角・視野角 40°）・波長・トーンマップ・近接描画の振り分け`, () => {
+      const c = compactPresetById(id)!.params;
+      const doc = sandboxPresetScene(id as SandboxPresetId);
+      const b = doc.bodies[0];
+      const d = deriveBody(b.spec);
+      const cam = sceneCamera(doc.view);
+      expect(cam.distance / d.radius).toBeCloseTo(c.cameraDistance as number, 9);
+      expect(cam.yawDeg).toBe(c.yawDeg);
+      expect(cam.elevationDeg).toBe(c.elevationDeg);
+      expect(cam.fovDeg).toBe(40);
+      expect(doc.display?.band ?? 'visible').toBe(c.band);
+      expect(doc.display?.toneMapping ?? 'cinematic').toBe(c.toneMapping);
+      expect(doc.display?.earthCompare ?? false).toBe(c.earthCompare);
+      const rig = new OrbitCameraRig();
+      rig.yaw = (cam.yawDeg * Math.PI) / 180;
+      rig.pitch = (cam.elevationDeg * Math.PI) / 180;
+      rig.distance = cam.distance;
+      rig.target = [0, 0, 0];
+      expect(cam.distance / d.radius).toBeLessThan(CLOSE_ENTER_RADII);
+      expect(chooseCloseBody([{ id: b.spec.id, pos: b.position, radius: d.radius }], rig.position(), null)).toBe(b.spec.id);
+      expect(closeViewParams(b.spec, d, 0).view).toBe(view);
+    });
+  }
+
+  it('white-dwarf：シリウス B の質量・半径・温度、地球の大きさの比', () => {
+    const doc = sandboxPresetScene('white-dwarf');
+    const spec = doc.bodies[0].spec;
+    const d = deriveBody(spec);
+    expect(d.mass).toBe(WHITE_DWARF.massSolar);
+    expect(d.radius / KM).toBeCloseTo(WHITE_DWARF.radiusKm, 6);
+    const p = closeViewParams(spec, d, 0);
+    expect(p.tempK).toBe(WHITE_DWARF.tempK);
+    expect(p.earthScale).toBeCloseTo(EARTH_RADIUS_KM / WHITE_DWARF.radiusKm, 9);
+  });
+
+  it('brown-dwarf：47 木星質量・0.95 木星半径・1,300 K', () => {
+    const doc = sandboxPresetScene('brown-dwarf');
+    const d = deriveBody(doc.bodies[0].spec);
+    expect(d.mass / 9.547919e-4).toBeCloseTo(BROWN_DWARF.massJupiter, 6);
+    expect(d.radius / KM / 71492).toBeCloseTo(BROWN_DWARF.radiusJupiter, 6);
+    expect(closeViewParams(doc.bodies[0].spec, d, 0).tempK).toBe(BROWN_DWARF.tempK);
+  });
+
+  it('gas-giant-ring：扁平・自転・環の粒子の角速度が同じ、速さは 1 秒で 1,200 秒', () => {
+    const doc = sandboxPresetScene('gas-giant-ring');
+    const spec = doc.bodies[0].spec;
+    const d = deriveBody(spec);
+    const p = closeViewParams(spec, d, 0);
+    expect(p.ring).toBe(true);
+    expect(p.oblate).toBeCloseTo(1 - GAS_GIANT.flattening, 12);
+    expect(p.spinRate / ((2 * Math.PI * GAS_GIANT_TIME_SCALE) / GAS_GIANT.rotationPeriodS)).toBeCloseTo(1, 9);
+    const omega1 = keplerAngularVelocity(GAS_GIANT.equatorialRadiusKm, gasGiantProperties().gm) * GAS_GIANT_TIME_SCALE;
+    expect(p.ringOmega1 / omega1).toBeCloseTo(1, 6);
+    expect(10 ** doc.time!.log10Rate).toBeCloseTo(GAS_GIANT_TIME_SCALE, 6);
+  });
+});

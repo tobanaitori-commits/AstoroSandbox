@@ -13,13 +13,13 @@ const doc: SceneDoc = {
   bodies: [
     { spec: { class: 'star', id: 1, name: '太陽', initialMass: 1, ageYr: 4.6e9 }, position: [0, 0, 0], velocity: [0, 0, 1e-7] },
     {
-      spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003489e-6, radius: 0.00915768 },
+      spec: { class: 'planet', id: 2, name: 'Earth', mass: 3.003489e-6, radius: 0.00915768, flattening: 0, rotationHours: 24, ring: 0 },
       position: [215.032, 0, 0],
       velocity: [0, 0, -0.0693],
     },
     { spec: { class: 'black_hole', id: 4, name: '', mass: 21.2, spin: 0.95, disk: 0, diskTiltDeg: 0, jet: 0 }, position: [-1e4, 3.5, 2], velocity: [0.01, 0, 0] },
     { spec: { class: 'neutron_star', id: 5, name: '', mass: 1.44, radiusKm: 12, spinHz: 0, magneticTiltDeg: 80 }, position: [1, 2, 3], velocity: [4, 5, 6] },
-    { spec: { class: 'white_dwarf', id: 7, name: '', mass: 0.6 }, position: [7, 8, 9], velocity: [0, 0, 0] },
+    { spec: { class: 'white_dwarf', id: 7, name: '', mass: 0.6, radiusKm: 0, teffK: 15000 }, position: [7, 8, 9], velocity: [0, 0, 0] },
     { spec: { class: 'probe', id: 9, name: '時計 A' }, position: [64.5, 0, 0], velocity: [0, 0, 0.1245] },
   ],
   gravity: { onePN: false },
@@ -68,7 +68,7 @@ describe('シーンの符号', () => {
     const many: SceneDoc = {
       ...doc,
       bodies: Array.from({ length: 32 }, (_, i) => ({
-        spec: { class: 'planet' as const, id: i + 1, name: 'x'.repeat(40), mass: 3.003489e-6, radius: 0.00915768291 },
+        spec: { class: 'planet' as const, id: i + 1, name: 'x'.repeat(40), mass: 3.003489e-6, radius: 0.00915768291, flattening: 0.003352810665, rotationHours: 23.93447, ring: 1 },
         position: [211.440484 + i, -0.000635059167, 64.5096467] as [number, number, number],
         velocity: [0.124505251, 2.08270175e-7, -0.069342746] as [number, number, number],
       })),
@@ -251,5 +251,34 @@ describe('ADR 0023：シーンの時計', () => {
     expect(parseScene(serializeScene(doc)).clocks).toEqual(doc.clocks);
     expect(decodeSceneCode(encodeSceneCode(doc))!.clocks).toEqual(doc.clocks);
     expect(withClocks([{ kind: 'static', body: 5, radiusRs: 2 }]).clocks).toBeUndefined();
+  });
+});
+
+describe('ADR 0024：白色矮星の半径・温度、褐色矮星、惑星の扁平・自転・環（符号 v3）', () => {
+  const one = (b: Record<string, unknown>) =>
+    parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, position: [0, 0, 0], velocity: [0, 0, 0], ...b }],
+      gravity: { onePN: true },
+    }).bodies[0]?.spec;
+  it('読み、範囲に収め、符号で往復しても変わらない', () => {
+    const wd = one({ class: 'white_dwarf', mass: 1.02, radiusKm: 5840, teffK: 25200 })!;
+    expect(wd).toMatchObject({ radiusKm: 5840, teffK: 25200 });
+    const bd = one({ class: 'brown_dwarf', mass: 0.0449, radius: 0.0976, teffK: 1300 })!;
+    expect(bd).toMatchObject({ class: 'brown_dwarf', mass: 0.0449, radius: 0.0976, teffK: 1300 });
+    const pl = one({ class: 'planet', mass: 2.86e-4, radius: 0.0866, flattening: 0.098, rotationHours: 10.66, ring: true })!;
+    expect(pl).toMatchObject({ flattening: 0.098, rotationHours: 10.66, ring: 1 });
+    for (const spec of [wd, bd, pl]) {
+      const doc = parseScene({ format: 'astrosandbox-scene', version: 1, bodies: [{ ...spec, position: [0, 0, 0], velocity: [0, 0, 0] }], gravity: { onePN: true } });
+      expect(decodeSceneCode(encodeSceneCode(doc))!.bodies[0].spec).toEqual(spec);
+    }
+    // 範囲：褐色矮星は 13〜80 木星質量、白色矮星の半径 0 は質量から
+    expect(one({ class: 'brown_dwarf', mass: 1, radius: 0.1, teffK: 1300 })!).toMatchObject({ mass: 80 * 9.547919e-4 });
+    expect(one({ class: 'white_dwarf', mass: 0.6, radiusKm: 100 })!).toMatchObject({ radiusKm: 3000, teffK: 15000 });
+  });
+  it('書いていなければ既定（v2 までのシーン）：質量から決める半径・15,000 K、球・24 時間・環なし', () => {
+    expect(one({ class: 'white_dwarf', mass: 0.6 })!).toMatchObject({ radiusKm: 0, teffK: 15000 });
+    expect(one({ class: 'planet', mass: 3e-6, radius: 0.009 })!).toMatchObject({ flattening: 0, rotationHours: 24, ring: 0 });
   });
 });

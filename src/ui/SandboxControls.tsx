@@ -6,7 +6,7 @@ import type { TranslateFn } from '../i18n';
 import { BODY_RANGES, STAR_INITIAL_MASSES, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
 import { decodeSceneCode, sceneToText } from '../world/sceneCode';
 import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '../world/observer';
-import { EARTH_MASS, EARTH_RADIUS, schwarzschildRadius } from '../world/units';
+import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from '../world/units';
 import { ValueSlider } from './CometControls';
 import { formatNumber } from './format';
 import { Panel, SubHeading, ToggleButton } from './primitives';
@@ -141,17 +141,81 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
           <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.pulsarNote')}</p>
         </>
       );
-    case 'white_dwarf':
+    case 'white_dwarf': {
+      // 半径：0 なら質量と半径の関係から（ADR 0024 §2.1）。スライダーを動かすと測定値などを直接入れられる
+      const rKm = BODY_RANGES.white_dwarf.radiusKm;
       return (
-        <ValueSlider
-          label={t('sandbox.params.mass')}
-          range={BODY_RANGES.white_dwarf.mass}
-          value={s.mass}
-          step={0.01}
-          digits={2}
-          format={(v) => t('sandbox.units.msun', { v })}
-          onChange={(v) => set({ mass: v })}
-        />
+        <>
+          <ValueSlider
+            label={t('sandbox.params.mass')}
+            range={BODY_RANGES.white_dwarf.mass}
+            value={s.mass}
+            step={0.01}
+            digits={2}
+            format={(v) => t('sandbox.units.msun', { v })}
+            onChange={(v) => set({ mass: v })}
+          />
+          <div className="mt-1 flex flex-wrap gap-1">
+            <ToggleButton active={s.radiusKm === 0} onClick={() => set({ radiusKm: s.radiusKm === 0 ? Math.round(row.radius / KM) : 0 })}>
+              {t('sandbox.params.wdRadiusFromMass')}
+            </ToggleButton>
+          </div>
+          {s.radiusKm !== 0 && (
+            <ValueSlider
+              label={t('sandbox.params.radius')}
+              range={{ min: rKm.min, max: rKm.max, default: 5000 }}
+              value={s.radiusKm}
+              step={10}
+              digits={0}
+              format={(v) => t('sandbox.units.km', { v })}
+              onChange={(v) => set({ radiusKm: v })}
+            />
+          )}
+          <ValueSlider
+            label={t('sandbox.params.teff')}
+            range={BODY_RANGES.white_dwarf.teffK}
+            value={s.teffK}
+            step={10}
+            digits={0}
+            log
+            format={(v) => t('sandbox.units.kelvin', { v })}
+            onChange={(v) => set({ teffK: v })}
+          />
+        </>
+      );
+    }
+    case 'brown_dwarf':
+      return (
+        <>
+          <ValueSlider
+            label={t('sandbox.params.mass')}
+            range={scaled(BODY_RANGES.brown_dwarf.mass, JUPITER_MASS)}
+            value={s.mass / JUPITER_MASS}
+            step={0.1}
+            digits={1}
+            format={(v) => t('sandbox.units.mjup', { v })}
+            onChange={(v) => set({ mass: v * JUPITER_MASS })}
+          />
+          <ValueSlider
+            label={t('sandbox.params.radius')}
+            range={scaled(BODY_RANGES.brown_dwarf.radius, JUPITER_RADIUS)}
+            value={s.radius / JUPITER_RADIUS}
+            step={0.01}
+            digits={2}
+            format={(v) => t('sandbox.units.rjup', { v })}
+            onChange={(v) => set({ radius: v * JUPITER_RADIUS })}
+          />
+          <ValueSlider
+            label={t('sandbox.params.teff')}
+            range={BODY_RANGES.brown_dwarf.teffK}
+            value={s.teffK}
+            step={10}
+            digits={0}
+            format={(v) => t('sandbox.units.kelvin', { v })}
+            onChange={(v) => set({ teffK: v })}
+          />
+          <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.brownDwarfNote')}</p>
+        </>
       );
     case 'planet':
       return (
@@ -176,6 +240,32 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
             format={(v) => t('sandbox.units.rearth', { v })}
             onChange={(v) => set({ radius: v * EARTH_RADIUS })}
           />
+          {/* 扁平・自転・環（ADR 0024 §2.1）：ガス惑星（10 地球質量以上）に近づくと描く */}
+          <ValueSlider
+            label={t('sandbox.params.flattening')}
+            range={BODY_RANGES.planet.flattening}
+            value={s.flattening}
+            step={0.001}
+            digits={3}
+            format={(v) => v}
+            onChange={(v) => set({ flattening: v })}
+          />
+          <ValueSlider
+            label={t('sandbox.params.rotationHours')}
+            range={BODY_RANGES.planet.rotationHours}
+            value={s.rotationHours}
+            step={0.01}
+            digits={2}
+            log
+            format={(v) => t('sandbox.units.hours', { v })}
+            onChange={(v) => set({ rotationHours: v })}
+          />
+          <div className="mt-1 flex flex-wrap gap-1">
+            <ToggleButton active={s.ring === 1} onClick={() => set({ ring: s.ring === 1 ? 0 : 1 })}>
+              {`${t('sandbox.params.ring')}: ${t(s.ring === 1 ? 'hud.on' : 'hud.off')}`}
+            </ToggleButton>
+          </div>
+          <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.planetNote')}</p>
         </>
       );
     case 'probe':
@@ -456,6 +546,9 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         {onOff(t('sandbox.gridExact'), s.grid === true)}
       </ToggleButton>
       {note('sandbox.gridExactNote')}
+      <ToggleButton active={s.earthCompare === true} onClick={() => send('earthCompare', s.earthCompare !== true)}>
+        {onOff(t('sandbox.earthCompare'), s.earthCompare === true)}
+      </ToggleButton>
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (

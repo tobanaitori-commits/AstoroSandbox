@@ -1,8 +1,10 @@
 /**
  * シーンのパーマリンク用の符号（ADR 0017 §2.5）。three.js 非依存。
  *
- * 短い形の JSON：{"v":2,"p":onePN(0|1),"f":focus,"d":distance,"y":yawDeg,"e":elevationDeg,"o":fovDeg,"t":log10Rate,"ob":[mode,body,radiusRs,yawDeg,elevationDeg,split(0|1),phaseDeg,surface(0|1)],"ds":{band,toneMapping,grid},"ck":[[kind,body,radiusRs,yawDeg,elevationDeg],…],"b":[[id,"略号",name,…パラメータ,x,y,z,vx,vy,vz],…]}
- * v2（6C、ADR 0021 §5）で BH に disk・diskTiltDeg・jet、中性子星に spinHz・magneticTiltDeg を足した。v1 の符号も読める（足した値は既定）。
+ * 短い形の JSON：{"v":3,"p":onePN(0|1),"f":focus,"d":distance,"y":yawDeg,"e":elevationDeg,"o":fovDeg,"t":log10Rate,"ob":[mode,body,radiusRs,yawDeg,elevationDeg,split(0|1),phaseDeg,surface(0|1)],"ds":{band,toneMapping,grid},"ck":[[kind,body,radiusRs,yawDeg,elevationDeg],…],"b":[[id,"略号",name,…パラメータ,x,y,z,vx,vy,vz],…]}
+ * v2（6C、ADR 0021 §5）で BH に disk・diskTiltDeg・jet、中性子星に spinHz・magneticTiltDeg を足した。
+ * v3（6C、ADR 0024 §2.1）で白色矮星に radiusKm・teffK、褐色矮星（bd）、惑星に flattening・rotationHours・ring を足した。
+ * 古い版の符号も読める（足した値は既定）。
  * を UTF-8 にして base64url（=なし）にする。数は有効数字 10 桁。単位系は scene.ts と同じ太陽単位（位置 R☉、速度 R☉/t₀、質量 M☉）。
  * 読み取りは parseScene を通す（範囲に収め、知らない種類・壊れた要素は捨てる）。壊れた符号は null。例外は投げない。
  */
@@ -17,29 +19,36 @@ const ABBR: Record<BodyClass, string> = {
   star: 'st',
   neutron_star: 'ns',
   white_dwarf: 'wd',
+  brown_dwarf: 'bd',
   planet: 'pl',
   probe: 'pr',
 };
 const CLASS_OF: Record<string, BodyClass> = Object.fromEntries(Object.entries(ABBR).map(([k, v]) => [v, k as BodyClass]));
 
-/** 種類ごとのパラメータの並び（v1） */
+/** 種類ごとのパラメータの並び（v1。褐色矮星はない） */
 const PARAMS_V1: Record<BodyClass, readonly string[]> = {
   black_hole: ['mass', 'spin'],
   star: ['initialMass', 'ageYr'],
   neutron_star: ['mass', 'radiusKm'],
   white_dwarf: ['mass'],
+  brown_dwarf: [],
   planet: ['mass', 'radius'],
   probe: [],
 };
 
 /** 種類ごとのパラメータの並び（v2） */
-const PARAMS: Record<BodyClass, readonly string[]> = {
+const PARAMS_V2: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V1,
   black_hole: ['mass', 'spin', 'disk', 'diskTiltDeg', 'jet'],
-  star: ['initialMass', 'ageYr'],
   neutron_star: ['mass', 'radiusKm', 'spinHz', 'magneticTiltDeg'],
-  white_dwarf: ['mass'],
-  planet: ['mass', 'radius'],
-  probe: [],
+};
+
+/** 種類ごとのパラメータの並び（v3、ADR 0024 §2.1） */
+const PARAMS: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V2,
+  white_dwarf: ['mass', 'radiusKm', 'teffK'],
+  brown_dwarf: ['mass', 'radius', 'teffK'],
+  planet: ['mass', 'radius', 'flattening', 'rotationHours', 'ring'],
 };
 
 const r10 = (x: number) => Number(x.toPrecision(10));
@@ -75,7 +84,7 @@ export function encodeSceneCode(doc: SceneDoc): string {
       ...velocity.map(r10),
     ];
   });
-  const short: Record<string, unknown> = { v: 2, p: doc.gravity.onePN ? 1 : 0, b };
+  const short: Record<string, unknown> = { v: 3, p: doc.gravity.onePN ? 1 : 0, b };
   if (doc.view) {
     short.f = doc.view.focus;
     short.d = r10(doc.view.distance);
@@ -106,8 +115,8 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if ((r.v !== 1 && r.v !== 2) || !Array.isArray(r.b)) return null;
-  const params = r.v === 1 ? PARAMS_V1 : PARAMS;
+  if ((r.v !== 1 && r.v !== 2 && r.v !== 3) || !Array.isArray(r.b)) return null;
+  const params = r.v === 1 ? PARAMS_V1 : r.v === 2 ? PARAMS_V2 : PARAMS;
   const bodies: Record<string, unknown>[] = [];
   for (const e of r.b) {
     if (!Array.isArray(e) || e.length < 9) continue;

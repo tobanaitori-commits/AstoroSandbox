@@ -1125,7 +1125,9 @@
     "sbExactNs": "Neutron star near the camera: drawn exactly by PG-coordinate ray tracing (far side visible, gravitational redshift)",
     "sbExactNsSpin": "Frame dragging and oblateness from the neutron star spin are ignored (spherical exterior spacetime)",
     "sbObserverOneBody": "The observer's motion is computed exactly in the spacetime of one reference body (other bodies' gravity does not act on the observer)",
-    "sbClocksOneBody": "The clocks' motion is computed exactly in the spacetime of one reference black hole (other bodies' gravity does not act on them). The seen time assumes the distant observer lies on the clock's radial line"
+    "sbClocksOneBody": "The clocks' motion is computed exactly in the spacetime of one reference black hole (other bodies' gravity does not act on them). The seen time assumes the distant observer lies on the clock's radial line",
+    "sbCloseView": "Close-up view: white dwarfs, brown dwarfs and gas giants drawn with their actual radius, temperature, oblateness and ring proportions (as in compact-objects; light bending is negligible and not drawn)",
+    "sbCloseSurface": "Close-up surface patterns and motion (convection cells, clouds, band flows), applying Saturn's ring proportions to other planets, and the light direction when no star is present are illustrative"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1603,6 +1605,7 @@
       "star": "Star",
       "neutron_star": "Neutron star",
       "white_dwarf": "White dwarf",
+      "brown_dwarf": "Brown dwarf",
       "planet": "Planet",
       "probe": "Clock"
     },
@@ -1676,6 +1679,18 @@
       "bh-time-clocks": {
         "title": "Time inside and outside a black hole (from bh-showcase, Sgr A*, 3 clocks)",
         "desc": "Three clocks around Sgr A*: static (2 r_s), dropped from rest (6 r_s) and raindrop (6 r_s), seen from 40 r_s. The clock table and spacetime diagram compare each clock's proper time with the time a distant observer sees. Falling clocks appear to freeze, redden and fade just outside the horizon."
+      },
+      "white-dwarf": {
+        "title": "White dwarf: a Sun's worth of mass in an Earth-sized ball (from compact-objects)",
+        "desc": "Representative values for Sirius B. The wire sphere shows the size of the Earth."
+      },
+      "brown-dwarf": {
+        "title": "Brown dwarf: heat leaking through cloud gaps (infrared) (from compact-objects)",
+        "desc": "Too light to fuse hydrogen. In infrared, the hot deeper layers shine through gaps in the clouds."
+      },
+      "gas-giant-ring": {
+        "title": "Gas giant and its Keplerian rings (from compact-objects)",
+        "desc": "A Saturn-like planet. Inner ring particles orbit faster than outer ones, and the planet and rings cast shadows on each other."
       }
     },
     "params": {
@@ -1693,7 +1708,14 @@
       "diskNote": "The disk and jet appear when the camera is close and the BH is ray traced (same formulas as kerr-bh and bh-showcase; the turbulence pattern and display temperature are illustrative). Disk mass and gravity are not computed.",
       "spinHz": "Spin frequency",
       "magneticTilt": "Magnetic axis tilt (from the spin axis)",
-      "pulsarNote": "A spin above 0 draws pulsar beams (lighthouse model). The phase follows coordinate time, so at some time rates it looks frozen (slow time down manually to see it turn)."
+      "pulsarNote": "A spin above 0 draws pulsar beams (lighthouse model). The phase follows coordinate time, so at some time rates it looks frozen (slow time down manually to see it turn).",
+      "teff": "Surface temperature",
+      "wdRadiusFromMass": "Radius from mass",
+      "brownDwarfNote": "13–80 Jupiter masses. Burns deuterium but not hydrogen (it slowly cools; cooling is Phase 6F). Up close it is drawn with the same cloud model as compact-objects.",
+      "flattening": "Flattening (a − c)/a",
+      "rotationHours": "Rotation period",
+      "ring": "Rings",
+      "planetNote": "Planets of 10 Earth masses or more are drawn up close as gas giants (bands, oblateness, rings). Rings use Saturn's proportions (1.24–2.32 equatorial radii). Oblateness, rotation and rings do not enter the gravity."
     },
     "derived": {
       "mass": "Mass (now)",
@@ -1725,7 +1747,11 @@
       "kms": "{v} km/s",
       "myr": "{v} Myr",
       "hz": "{v} Hz",
-      "rs": "r_s"
+      "rs": "r_s",
+      "mjup": "{v} M_J",
+      "rjup": "{v} R_J",
+      "kelvin": "{v} K",
+      "hours": "{v} h"
     },
     "pick": {
       "edgeOn": "Looking at the placement plane edge-on (no point to place)",
@@ -1777,7 +1803,8 @@
       "uncomputed": "Not computed: inside a spinning BH horizon or a neutron star (the camera is somewhere we cannot draw)",
       "hover": "Observer holding position (scene observer)",
       "orbit": "Observer on a circular orbit (scene observer)",
-      "fall": "Observer falling freely from rest (scene observer)"
+      "fall": "Observer falling freely from rest (scene observer)",
+      "close": "Close-up view (observer ignoring gravity)"
     },
     "observer": {
       "title": "Observer",
@@ -1794,6 +1821,7 @@
       "surface": "Stand on an orbiting planet"
     },
     "gridExact": "Grid (on the exactly rendered body)",
-    "gridExactNote": "Overlays the coordinate grid near a black hole, or latitude/longitude lines on a neutron star (orange areas on a neutron star would be hidden without gravity)."
+    "gridExactNote": "Overlays the coordinate grid near a black hole, or latitude/longitude lines on a neutron star (orange areas on a neutron star would be hidden without gravity).",
+    "earthCompare": "Compare with Earth (near a white dwarf)"
   }
 }

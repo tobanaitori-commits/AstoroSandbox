@@ -306,6 +306,11 @@ export class ExactView {
    * 他の天体と背景の空を、カメラの位置（ラスタの浮動原点 = 原点）から全天キューブマップへ描く。
    * α は 0 で書く（色の書き込みマスクで α を止め、α 0 で消す）。
    */
+  /** 最後に描いた全天キューブマップ（近接描画の空にも使う、ADR 0024）。LDR で符号化しているかは encodeLdr */
+  get skyCubeTexture(): THREE.CubeTexture | null {
+    return this.cube?.texture ?? null;
+  }
+
   renderSkyCube(renderer: THREE.WebGLRenderer, scene: THREE.Scene, size: number): void {
     this.ensureCube(size);
     const gl = renderer.getContext();

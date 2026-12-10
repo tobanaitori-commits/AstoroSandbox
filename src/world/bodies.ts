@@ -5,10 +5,10 @@
  * 運動の状態（位置・速度）は World が SoA で持つ。
  */
 import { STELLAR_TRACKS, TRACK_MASSES, stellarStateAt, trackByMass, type StellarTrack } from '../physics/stellarEvolution';
-import { EARTH_MASS, EARTH_RADIUS, JUPITER_RADIUS, KM, schwarzschildRadius } from './units';
+import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from './units';
 
-export type BodyClass = 'black_hole' | 'star' | 'neutron_star' | 'white_dwarf' | 'planet' | 'probe';
-export const BODY_CLASSES: readonly BodyClass[] = ['black_hole', 'star', 'neutron_star', 'white_dwarf', 'planet', 'probe'];
+export type BodyClass = 'black_hole' | 'star' | 'neutron_star' | 'white_dwarf' | 'brown_dwarf' | 'planet' | 'probe';
+export const BODY_CLASSES: readonly BodyClass[] = ['black_hole', 'star', 'neutron_star', 'white_dwarf', 'brown_dwarf', 'planet', 'probe'];
 
 interface SpecBase {
   /** 単調に増える番号（削除・元に戻すのあとも使い回さない） */
@@ -26,8 +26,12 @@ export type BodySpec =
   | (SpecBase & { class: 'star'; initialMass: number; ageYr: number })
   /** 中性子星：spinHz は自転の周波数（0 で自転なし・ビームなし）、magneticTiltDeg は磁軸と自転軸のなす角（灯台モデル） */
   | (SpecBase & { class: 'neutron_star'; mass: number; radiusKm: number; spinHz: number; magneticTiltDeg: number })
-  | (SpecBase & { class: 'white_dwarf'; mass: number })
-  | (SpecBase & { class: 'planet'; mass: number; radius: number })
+  /** 白色矮星：radiusKm は半径（0 なら質量と半径の関係から）、teffK は表示の有効温度（ADR 0024 §2.1） */
+  | (SpecBase & { class: 'white_dwarf'; mass: number; radiusKm: number; teffK: number })
+  /** 褐色矮星（13〜80 木星質量、ADR 0024 §2.1）：半径 R☉、teffK は有効温度 */
+  | (SpecBase & { class: 'brown_dwarf'; mass: number; radius: number; teffK: number })
+  /** 惑星：radius は赤道半径、flattening は扁平率 (a − c)/a、rotationHours は自転周期、ring は 0／1（土星の環の比、ADR 0024 §2.1） */
+  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number })
   | (SpecBase & { class: 'probe' });
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -80,11 +84,24 @@ export const BODY_RANGES = {
   },
   white_dwarf: {
     mass: { min: 0.2, max: 1.38, default: 0.6 },
+    // 0 は質量と半径の関係から（それ以外はこの範囲に収める）
+    radiusKm: { min: 3000, max: 20000, default: 0 },
+    // 冷えた白色矮星（約 4,000 K）〜若い高温の白色矮星
+    teffK: { min: 4000, max: 150000, default: 15000 },
+  },
+  brown_dwarf: {
+    // 重水素燃焼（13 木星質量）〜水素燃焼（約 80 木星質量）の境目（compact-objects の substellarRegime と同じ）
+    mass: { min: 13 * JUPITER_MASS, max: 80 * JUPITER_MASS, default: 47 * JUPITER_MASS },
+    radius: { min: 0.6 * JUPITER_RADIUS, max: 1.5 * JUPITER_RADIUS, default: 0.95 * JUPITER_RADIUS },
+    // Y 型（約 250 K）〜 L 型の初め（約 3,000 K）
+    teffK: { min: 250, max: 3000, default: 1300 },
   },
   planet: {
     // 月程度〜重水素燃焼の境目（約 13 木星質量）
     mass: { min: 3.7e-8, max: 0.0124, default: EARTH_MASS },
     radius: { min: 1000 * KM, max: 2.2 * JUPITER_RADIUS, default: EARTH_RADIUS },
+    flattening: { min: 0, max: 0.2, default: 0 },
+    rotationHours: { min: 0.1, max: 10000, default: 24 },
   },
 } as const satisfies Record<string, Record<string, NumberRange>>;
 
@@ -126,10 +143,30 @@ export function clampSpec(s: BodySpec): BodySpec {
         spinHz: clamp(s.spinHz, BODY_RANGES.neutron_star.spinHz),
         magneticTiltDeg: clamp(s.magneticTiltDeg, BODY_RANGES.neutron_star.magneticTiltDeg),
       };
-    case 'white_dwarf':
-      return { ...s, mass: clamp(s.mass, BODY_RANGES.white_dwarf.mass) };
-    case 'planet':
-      return { ...s, mass: clamp(s.mass, BODY_RANGES.planet.mass), radius: clamp(s.radius, BODY_RANGES.planet.radius) };
+    case 'white_dwarf': {
+      const r = BODY_RANGES.white_dwarf;
+      return {
+        ...s,
+        mass: clamp(s.mass, r.mass),
+        radiusKm: Number.isFinite(s.radiusKm) && s.radiusKm !== 0 ? Math.min(r.radiusKm.max, Math.max(r.radiusKm.min, s.radiusKm)) : 0,
+        teffK: clamp(s.teffK, r.teffK),
+      };
+    }
+    case 'brown_dwarf': {
+      const r = BODY_RANGES.brown_dwarf;
+      return { ...s, mass: clamp(s.mass, r.mass), radius: clamp(s.radius, r.radius), teffK: clamp(s.teffK, r.teffK) };
+    }
+    case 'planet': {
+      const r = BODY_RANGES.planet;
+      return {
+        ...s,
+        mass: clamp(s.mass, r.mass),
+        radius: clamp(s.radius, r.radius),
+        flattening: clamp(s.flattening, r.flattening),
+        rotationHours: clamp(s.rotationHours, r.rotationHours),
+        ring: flag(s.ring),
+      };
+    }
     case 'probe':
       return { ...s };
   }
@@ -151,9 +188,15 @@ export function defaultSpec(cls: BodyClass): NewBodySpec {
         magneticTiltDeg: BODY_RANGES.neutron_star.magneticTiltDeg.default,
       };
     case 'white_dwarf':
-      return { class: cls, mass: BODY_RANGES.white_dwarf.mass.default };
-    case 'planet':
-      return { class: cls, mass: BODY_RANGES.planet.mass.default, radius: BODY_RANGES.planet.radius.default };
+      return { class: cls, mass: BODY_RANGES.white_dwarf.mass.default, radiusKm: 0, teffK: BODY_RANGES.white_dwarf.teffK.default };
+    case 'brown_dwarf': {
+      const r = BODY_RANGES.brown_dwarf;
+      return { class: cls, mass: r.mass.default, radius: r.radius.default, teffK: r.teffK.default };
+    }
+    case 'planet': {
+      const r = BODY_RANGES.planet;
+      return { class: cls, mass: r.mass.default, radius: r.radius.default, flattening: 0, rotationHours: r.rotationHours.default, ring: 0 };
+    }
     case 'probe':
       return { class: cls };
   }
@@ -167,8 +210,7 @@ export function whiteDwarfRadiusSolar(massSolar: number): number {
   return 0.0112 * Math.sqrt(Math.max(a, 0));
 }
 
-/** 表示用の有効温度 [K]（白色矮星・中性子星は年齢・冷却の計算をしないので固定値 [ILLUSTRATIVE]） */
-const WD_DISPLAY_TEFF = 15000;
+/** 表示用の有効温度 [K]（中性子星は年齢・冷却の計算をしないので固定値 [ILLUSTRATIVE]。白色矮星は属性 teffK） */
 const NS_DISPLAY_TEFF = 600000;
 
 export interface DerivedBody {
@@ -195,7 +237,9 @@ export function deriveBody(s: BodySpec): DerivedBody {
     case 'neutron_star':
       return { mass: s.mass, radius: s.radiusKm * KM, teffK: NS_DISPLAY_TEFF, luminosity: null, phase: null };
     case 'white_dwarf':
-      return { mass: s.mass, radius: whiteDwarfRadiusSolar(s.mass), teffK: WD_DISPLAY_TEFF, luminosity: null, phase: null };
+      return { mass: s.mass, radius: s.radiusKm > 0 ? s.radiusKm * KM : whiteDwarfRadiusSolar(s.mass), teffK: s.teffK, luminosity: null, phase: null };
+    case 'brown_dwarf':
+      return { mass: s.mass, radius: s.radius, teffK: s.teffK, luminosity: null, phase: null };
     case 'planet':
       return { mass: s.mass, radius: s.radius, teffK: null, luminosity: null, phase: null };
     case 'probe':

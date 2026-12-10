@@ -1,0 +1,38 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "white_dwarf",
+      "mass": 1.02,
+      "radiusKm": 5840,
+      "teffK": 25200,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 1,
+    "distance": 0.0352565761104,
+    "yawDeg": 20,
+    "elevationDeg": 18,
+    "fovDeg": 40
+  },
+  "display": {
+    "toneMapping": "scientific",
+    "earthCompare": true
+  }
+}

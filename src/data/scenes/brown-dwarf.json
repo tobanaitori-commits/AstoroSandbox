@@ -1,0 +1,37 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "",
+      "class": "brown_dwarf",
+      "mass": 0.0448752193,
+      "radius": 0.0976245508121,
+      "teffK": 1300,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 1,
+    "distance": 0.370973293086,
+    "yawDeg": 0,
+    "elevationDeg": 10,
+    "fovDeg": 40
+  },
+  "display": {
+    "band": "ir"
+  }
+}
