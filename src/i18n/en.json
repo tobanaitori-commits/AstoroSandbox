@@ -1932,7 +1932,11 @@
     },
     "presetCustom": "(your own arrangement)",
     "cloudAmount": "Cloud amount",
-    "cloudAmountNote": "0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. It changes only the weather around the observing site (about 1,500 km); seen from space, the rest of the planet keeps its climate clouds (latitude bands and clear deserts follow real cloud cover). Cloud shapes are illustrative."
+    "cloudAmountNote": "0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. It changes only the weather around the observing site (about 1,500 km); seen from space, the rest of the planet keeps its climate clouds (latitude bands and clear deserts follow real cloud cover). Cloud shapes are illustrative.",
+    "axisGuide": {
+      "title": "Axis guide (ecliptic frame: X and Z in the ecliptic, Y toward the north ecliptic pole)",
+      "lookFrom": "View from the {axis} side"
+    }
   },
   "credits": {
     "title": "Data and image sources",

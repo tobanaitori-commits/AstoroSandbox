@@ -722,6 +722,19 @@ class SandboxExperiment implements ExperimentModule {
         this.post?.resetHistory();
         return;
       }
+      case 'viewAxis': {
+        // 軸のガイド（ADR 0033）：その軸の + 側（または − 側）から注視点を見る。地表に立つとき・観測者に乗るときは効かない
+        if (typeof v !== 'string' || this.standBody() || this.observer) return;
+        const lim = Math.PI / 2 - 1e-3;
+        const rig = ctx.cameraRig;
+        const set: Record<string, [number, number]> = { x: [Math.PI / 2, 0], '-x': [-Math.PI / 2, 0], z: [0, 0], '-z': [Math.PI, 0], y: [rig.yaw, lim], '-y': [rig.yaw, -lim] };
+        const a = set[v];
+        if (!a) return;
+        rig.yaw = a[0];
+        rig.pitch = a[1];
+        this.post?.resetHistory();
+        return;
+      }
       case 'standOn': {
         // 光球に立つ（ADR 0025 §2.2）・岩石惑星の地表に立つ（ADR 0027 V4）：天体の ID、−1 で降りる
         const b = typeof v === 'number' ? this.world.body(v) : undefined;
@@ -1882,6 +1895,7 @@ class SandboxExperiment implements ExperimentModule {
       probeRadius: this.probeRadius,
       cloudAmount: this.cloudAmount,
       standOn: this.standBody()?.id ?? -1,
+      ...this.axisTelemetry(),
       siteLat: this.site.latDeg,
       siteLon: this.site.lonDeg,
       siteAlt: this.site.altitudeM,
@@ -1974,6 +1988,22 @@ class SandboxExperiment implements ExperimentModule {
     const p = this.world.position(this.exactId);
     const r = Math.hypot(this.camPos[0] - p[0], this.camPos[1] - p[1], this.camPos[2] - p[2]) / schwarzschildRadius(b.derived.mass);
     return { sbExactDistanceRs: r };
+  }
+
+  /** 軸のガイド：ワールドの X・Y・Z の画面での向き（右・上）と手前向きの成分（ax0..ax8 = X の右・上・手前、Y…、Z…） */
+  private axisTelemetry(): Record<string, TelemetryValue> {
+    const q = this.camera.quaternion;
+    const r = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const u = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const b = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    const out: Record<string, TelemetryValue> = { axisGuide: !this.standBody() && !this.observer };
+    const comp = (v: THREE.Vector3, i: number) => (i === 0 ? v.x : i === 1 ? v.y : v.z);
+    for (let i = 0; i < 3; i++) {
+      out[`ax${3 * i}`] = comp(r, i);
+      out[`ax${3 * i + 1}`] = comp(u, i);
+      out[`ax${3 * i + 2}`] = comp(b, i);
+    }
+    return out;
   }
 
   private timeTelemetry(): TimeTelemetry {

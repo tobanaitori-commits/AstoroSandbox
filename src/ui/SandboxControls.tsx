@@ -827,3 +827,59 @@ export function SandboxBanners({ tel, t }: { tel: EngineTelemetry; t: TranslateF
     </>
   );
 }
+
+/**
+ * 軸のガイド（ADR 0033）：ワールド座標（黄道座標、y = 黄道の北極）の X 赤・Y 緑・Z 青の向きを画面の右上に。
+ * 軸の端をクリックするとその軸の側から注視点を見る（− 側は白抜きの丸）。地表に立つとき・観測者に乗るときは出さない
+ */
+export function AxisGizmo({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+  const s = tel.experiment.state ?? {};
+  if (s.axisGuide !== true) return null;
+  const R = 26;
+  const C = 34;
+  const axes = [
+    { key: 'x', color: '#ef4444', i: 0 },
+    { key: 'y', color: '#22c55e', i: 1 },
+    { key: 'z', color: '#3b82f6', i: 2 },
+  ].flatMap((a) => {
+    const x = num(s[`ax${3 * a.i}`]);
+    const y = num(s[`ax${3 * a.i + 1}`]);
+    const d = num(s[`ax${3 * a.i + 2}`]);
+    return [
+      { ...a, sign: 1, x: C + R * x, y: C - R * y, d },
+      { ...a, sign: -1, x: C - R * x, y: C + R * y, d: -d },
+    ];
+  });
+  // 奥のものから描く
+  axes.sort((p, q) => p.d - q.d);
+  return (
+    <svg
+      width={2 * C}
+      height={2 * C}
+      className="pointer-events-auto rounded-full bg-slate-950/50"
+      role="group"
+      aria-label={t('sandbox.axisGuide.title')}
+    >
+      <title>{t('sandbox.axisGuide.title')}</title>
+      {axes
+        .filter((a) => a.sign > 0)
+        .map((a) => (
+          <line key={`l${a.key}`} x1={C} y1={C} x2={a.x} y2={a.y} stroke={a.color} strokeWidth={2} opacity={a.d >= 0 ? 1 : 0.55} />
+        ))}
+      {axes.map((a) => {
+        const name = `${a.sign < 0 ? '−' : '+'}${a.key.toUpperCase()}`;
+        return (
+          <g key={`${a.sign}${a.key}`} className="cursor-pointer" onClick={() => send('viewAxis', a.sign < 0 ? `-${a.key}` : a.key)}>
+            <title>{t('sandbox.axisGuide.lookFrom', { axis: name })}</title>
+            <circle cx={a.x} cy={a.y} r={a.sign > 0 ? 7 : 5} fill={a.sign > 0 ? a.color : '#0f172a'} stroke={a.color} strokeWidth={1.5} opacity={a.d >= 0 ? 1 : 0.6} />
+            {a.sign > 0 && (
+              <text x={a.x} y={a.y + 3} textAnchor="middle" fontSize={8} fontWeight={700} fill="#0b1120" className="pointer-events-none select-none">
+                {a.key.toUpperCase()}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
