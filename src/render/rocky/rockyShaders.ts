@@ -217,13 +217,13 @@ function surface(regime: PlanetRegime): string {
   albedo = mix(albedo, vec3(0.75, 0.80, 0.86), ice);
   float water = (1.0 - land) * (1.0 - ice);`
   }
-  vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
-  float warp = p1FbmRot(cq * 0.9 + uSeed.yzx, 4) - 0.5;
-  float cloud = p1FbmRot(vec3(cq.x, cq.y * 1.9, cq.z) * 0.55 + warp * 0.45 + uSeed, 6);
-  cloud = smoothstep(${regime === 'icy' ? '0.58, 0.74' : '0.49, 0.68'}, cloud + 0.05 * sin(9.0 * n.y));
+  float cloud = cloudCover(n);
   vec3 nb = n;
   vec3 illum = groundIllum(n, n, uSunDir) * SUN_E * starColor();
-  vec3 col = albedo * illum;
+  // 雲の影：地表から太陽へ向かう光線が雲の層（高さ CLOUD_H）を通る点の雲の量 [APPROXIMATION]
+  float mu0s = dot(n, uSunDir);
+  float shadow = mu0s > 0.0 ? cloudCover(normalize(n + uSunDir * (CLOUD_H / max(mu0s, 0.08)))) : 0.0;
+  vec3 col = albedo * illum * (1.0 - 0.75 * shadow * (1.0 - cloud));
   // 海面の鏡面反射（Cox & Munk 1954、風速 7 m/s）[APPROXIMATION]
   vec3 H = normalize(uSunDir + V);
   float nh = max(dot(n, H), 1e-4);
@@ -259,6 +259,19 @@ function surface(regime: PlanetRegime): string {
   }
 }
 
+/** 雲の量（地球型・凍結）。雲の層の高さ CLOUD_H は約 10 km（惑星の半径 6371 km に対して）[ILLUSTRATIVE の模様] */
+function cloudGlsl(regime: PlanetRegime): string {
+  return /* glsl */ `
+const float CLOUD_H = 0.0016;
+float cloudCover(vec3 n) {
+  vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
+  float warp = p1FbmRot(cq * 0.9 + uSeed.yzx, 4) - 0.5;
+  float c = p1FbmRot(vec3(cq.x, cq.y * 1.9, cq.z) * 0.55 + warp * 0.45 + uSeed, 6);
+  return smoothstep(${regime === 'icy' ? '0.58, 0.74' : '0.49, 0.68'}, c + 0.05 * sin(9.0 * n.y));
+}
+`;
+}
+
 /** 区分ごとの惑星の表面のフラグメントシェーダー */
 export function rockyFragment(regime: PlanetRegime): string {
   const atmo = REGIME_ATMOSPHERE[regime];
@@ -267,6 +280,7 @@ export function rockyFragment(regime: PlanetRegime): string {
 ${HEADER}
 ${atmo ? atmosphereGlsl(atmo) : ''}
 ${atmo ? ATMO_HELPERS : ''}
+${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
 in vec3 vObj;
 in vec3 vWorld;
 void main() {

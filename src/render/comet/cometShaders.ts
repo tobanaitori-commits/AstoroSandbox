@@ -278,6 +278,12 @@ uniform float uSpin;
 uniform int uAtmoSteps;
 // 太陽の放射照度（表示の単位。今までの昼の明るさに合わせた値）
 const float SUN_E = 1.8;
+float earthCloud(vec3 n) {
+  vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
+  float warp = p1FbmRot(cq * 0.9 + vec3(0.2, 0.4, 0.6), 4) - 0.5;
+  float c = p1FbmRot(vec3(cq.x, cq.y * 1.9, cq.z) * 0.55 + warp * 0.45, 6);
+  return smoothstep(0.49, 0.68, c + 0.05 * sin(9.0 * n.y));
+}
 in vec3 vObj;
 in vec3 vWorld;
 void main() {
@@ -300,10 +306,7 @@ void main() {
   float ice = smoothstep(0.86, 0.91, lat + 0.25 * (p1FbmRot(q * 1.3, 4) - 0.5));
   albedo = mix(albedo, vec3(0.75, 0.80, 0.86), ice);
 
-  vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
-  float warp = p1FbmRot(cq * 0.9 + vec3(0.2, 0.4, 0.6), 4) - 0.5;
-  float cloud = p1FbmRot(vec3(cq.x, cq.y * 1.9, cq.z) * 0.55 + warp * 0.45, 6);
-  cloud = smoothstep(0.49, 0.68, cloud + 0.05 * sin(9.0 * n.y));
+  float cloud = earthCloud(n);
 
   // 地表に届く太陽光：大気の透過率（夕方の赤さ・昼夜の境はここから出る）[V3]
   vec3 sunAtGround = at_sunTransmittance(n * 1.00002, uSunDir);
@@ -313,7 +316,9 @@ void main() {
   // 単散乱だけでは多重散乱の分が抜けて、地表と雲が暗く赤く出る
   vec3 sky = 0.5 * (1.0 - sunAtGround) * smoothstep(-0.1, 0.15, mu0);
   vec3 illum = sunAtGround * diffuse + sky * max(mu0 + 0.1, 0.0);
-  vec3 col = albedo * illum * SUN_E;
+  // 雲の影：地表から太陽へ向かう光線が雲の層（約 10 km）を通る点の雲の量 [APPROXIMATION]
+  float shadow = mu0 > 0.0 ? earthCloud(normalize(n + uSunDir * (0.0016 / max(mu0, 0.08)))) : 0.0;
+  vec3 col = albedo * illum * SUN_E * (1.0 - 0.75 * shadow * (1.0 - cloud));
   // 海面の鏡面反射（サン・グリント）：Cox & Munk (1954) の波の傾きの分布（風速 7 m/s：σ² = 0.003 + 0.00512 U）[APPROXIMATION]
   vec3 H = normalize(uSunDir + V);
   float nh = max(dot(n, H), 1e-4);
