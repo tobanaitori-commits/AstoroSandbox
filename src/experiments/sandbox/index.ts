@@ -59,7 +59,7 @@ import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLay
 import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
 import { AU_KM } from '../../physics/cometImpact';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
-import { VIEW_FOV_RANGE, type SceneDoc, type Vec3 } from '../../world/scene';
+import { VIEW_FOV_RANGE, type SceneDisplay, type SceneDoc, type Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import {
   advanceObserver,
@@ -356,6 +356,8 @@ class SandboxExperiment implements ExperimentModule {
     this.starInterior = doc.display?.starInterior ?? false;
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
+    // 重ね書きはシーンが書いていれば従い、なければ今の設定のまま（プリセットを切り替えても星座の名前などが消えない）
+    if (doc.display?.overlay) this.overlayOpts = { ...DEFAULT_OVERLAY, ...doc.display.overlay };
     this.walkStart = this.closeClock;
     this.standOn = doc.standOn ?? null;
     this.site = doc.site ? { ...doc.site } : { ...DEFAULT_STAND_SITE };
@@ -1989,11 +1991,15 @@ class SandboxExperiment implements ExperimentModule {
       doc.display = { band: this.band, toneMapping: this.toneMapping, grid: this.grid };
       if (this.earthCompare) doc.display.earthCompare = true;
       if (sunDisplay) Object.assign(doc.display, { spots: this.spots, corona: this.corona, starInterior: this.starInterior, probeRadius: this.probeRadius });
-      if (this.cloudAmount !== CLOUD_AMOUNT_DEFAULT) doc.display.cloudAmount = this.cloudAmount;
     }
+    // 雲の量・空の重ね書きは、ほかの表示が既定のままでも保存する（以前は雲の量だけ変えたシーンで消えていた）
+    if (this.cloudAmount !== CLOUD_AMOUNT_DEFAULT) (doc.display ??= {}).cloudAmount = this.cloudAmount;
+    const ov: NonNullable<SceneDisplay['overlay']> = {};
+    for (const k of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (this.overlayOpts[k] !== DEFAULT_OVERLAY[k]) ov[k] = this.overlayOpts[k];
+    if (Object.keys(ov).length > 0) (doc.display ??= {}).overlay = ov;
     const stand = this.standBody();
     if (stand) doc.standOn = stand.id;
-    if (this.site.latDeg !== DEFAULT_STAND_SITE.latDeg || this.site.lonDeg !== DEFAULT_STAND_SITE.lonDeg || this.site.altitudeM !== DEFAULT_STAND_SITE.altitudeM) doc.site = { ...this.site };
+    if (this.site.latDeg !== DEFAULT_STAND_SITE.latDeg || this.site.lonDeg !== DEFAULT_STAND_SITE.lonDeg || this.site.altitudeM !== DEFAULT_STAND_SITE.altitudeM || this.site.landscape) doc.site = { ...this.site };
     return doc;
   }
 

@@ -328,3 +328,21 @@ describe('ADR 0025：太陽の近接描画の表示・光球に立つ', () => {
     expect(parseScene({ ...serializeScene(doc), standOn: 9 }).standOn).toBeUndefined();
   });
 });
+
+describe('ADR 0033 追記：空の重ね書きの設定をシーンに保存', () => {
+  it('真偽値だけ読み、符号で往復しても変わらない', () => {
+    const doc = parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ id: 1, class: 'star', initialMass: 1, ageYr: 4.6e9, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+      display: { overlay: { compass: false, gridEq: true, constellationNames: true, bodyNames: 'x', bogus: true } },
+    });
+    expect(doc.display).toEqual({ overlay: { compass: false, gridEq: true, constellationNames: true } });
+    expect(decodeSceneCode(encodeSceneCode(doc))!.display).toEqual(doc.display);
+  });
+  it('真偽値がひとつもなければ書かない', () => {
+    const doc = parseScene({ format: 'astrosandbox-scene', version: 1, bodies: [], gravity: { onePN: true }, display: { overlay: { a: 1 } } });
+    expect(doc.display).toBeUndefined();
+  });
+});

@@ -52,7 +52,12 @@ export interface SceneDisplay {
   probeRadius?: number;
   /** 地球型・凍結の岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま。0 で快晴、1 で全天の雲） */
   cloudAmount?: number;
+  /** 空の重ね書き（ADR 0033 追記）：方位・地平座標の線・赤道座標の線・天体の名前・星座の名前。書いていない項目は既定 */
+  overlay?: Partial<Record<SceneOverlayKey, boolean>>;
 }
+
+export const SCENE_OVERLAY_KEYS = ['compass', 'gridAltAz', 'gridEq', 'bodyNames', 'constellationNames'] as const;
+export type SceneOverlayKey = (typeof SCENE_OVERLAY_KEYS)[number];
 
 /**
  * 開いたときのカメラ。distance は R☉。yawDeg・elevationDeg は注視する天体から見たカメラの向き
@@ -164,7 +169,7 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount } = raw.display;
+    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay } = raw.display;
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
     if (typeof grid === 'boolean') d.grid = grid;
@@ -174,6 +179,11 @@ export function parseScene(raw: unknown): SceneDoc {
     if (typeof starInterior === 'boolean') d.starInterior = starInterior;
     if (finite(probeRadius)) d.probeRadius = Math.max(0, Math.min(1, probeRadius));
     if (finite(cloudAmount)) d.cloudAmount = Math.max(0, Math.min(1, cloudAmount));
+    if (isRecord(overlay)) {
+      const o: Partial<Record<SceneOverlayKey, boolean>> = {};
+      for (const k of SCENE_OVERLAY_KEYS) if (typeof overlay[k] === 'boolean') o[k] = overlay[k] as boolean;
+      if (Object.keys(o).length > 0) d.overlay = o;
+    }
     if (Object.keys(d).length > 0) doc.display = d;
   }
   const observer = parseObserver(raw.observer, seen);
