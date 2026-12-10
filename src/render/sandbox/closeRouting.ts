@@ -188,6 +188,20 @@ export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: numbe
   return { pos: [up[0] * r, up[1] * r, up[2] * r], up, east, north };
 }
 
+/** rockyStandPose の逆：慣性系の向き dir（天体の中心から）が上向きになる地点の緯度・経度 [deg]（ダブルクリックで降りる地点、ADR 0035） */
+export function siteFromDirection(obliquityDeg: number, spin: number, dir: readonly number[]): { latDeg: number; lonDeg: number } {
+  const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+  const e = (obliquityDeg * Math.PI) / 180;
+  const ce = Math.cos(e);
+  const se = Math.sin(e);
+  // tilt の逆（x 軸のまわりに −ε）
+  const v = [dir[0] / l, (ce * dir[1] - se * dir[2]) / l, (se * dir[1] + ce * dir[2]) / l];
+  const lat = Math.asin(Math.max(-1, Math.min(1, v[1])));
+  let lon = Math.atan2(v[0], v[2]) - spin;
+  lon = Math.atan2(Math.sin(lon), Math.cos(lon));
+  return { latDeg: (lat * 180) / Math.PI, lonDeg: (lon * 180) / Math.PI };
+}
+
 /** 地表に立つ観測者の目の高さ [m]（小高い丘の上。float32 の位置の分解能 R × 1.2e-7 より十分高く）と緯度 [deg] */
 export const ROCKY_EYE_M = 50;
 export const ROCKY_STAND_LAT_DEG = 35;

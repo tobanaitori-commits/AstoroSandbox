@@ -6,6 +6,9 @@ import { BODY_CLASSES, MAX_BODIES, type BodyClass } from '../world/bodies';
 import { holdBrowserMenu, isMenuKey, sharedContextMenu, type MenuItem } from './contextMenu';
 import { bodyLabel, formatLength, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
 
+/** ダブルクリックとみなす 2 回のクリックの間隔 [ms] */
+const DOUBLE_CLICK_MS = 400;
+
 /**
  * sandbox の配置の操作（ADR 0016 §2.6、操作感は ADR 0014 と同じ）：何もない所の右クリック＝検索欄つきの「ここに置く」
  * （種類 × 円軌道／静止）、天体の右クリック＝その天体の操作。左クリックで選ぶ。Delete・Ctrl+C／V・Shift+F10。
@@ -170,13 +173,23 @@ export function useSandboxInteraction(engine: CoreEngine | null, tel: EngineTele
       menu.show(x, y, buildSandboxMenu(context(), info, positions()));
     };
 
+    // ダブルクリック（同じ天体を 400 ms 以内に 2 回）でその天体に降りる（ADR 0035）
+    let lastClick: { id: number; at: number } | null = null;
     const off = engine.onCanvasPointer((ev) => {
       if (!ref.current.enabled) return;
       const info = engine.pick(ev.clientX, ev.clientY);
       if (ev.kind === 'menu') {
         if (info) openMenu(ev.clientX, ev.clientY, info);
       } else {
-        send('select', info?.target?.kind === 'body' ? info.target.index : -1);
+        const id = info?.target?.kind === 'body' ? info.target.index : -1;
+        const now = performance.now();
+        if (id >= 0 && lastClick && lastClick.id === id && now - lastClick.at < DOUBLE_CLICK_MS) {
+          lastClick = null;
+          send('land', id);
+          return;
+        }
+        lastClick = id >= 0 ? { id, at: now } : null;
+        send('select', id);
       }
     });
 

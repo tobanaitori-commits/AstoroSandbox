@@ -656,6 +656,8 @@ export class CoreEngine {
         grabbing = false;
         if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
         this.module?.dragEnd?.();
+        // つかんだが動かさなかった：クリック（選んだ天体のダブルクリックで降りる、ADR 0035）
+        if (!moved && e.type === 'pointerup') this.emitCanvasPointer({ kind: 'click', clientX: e.clientX, clientY: e.clientY });
         return;
       }
       if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);

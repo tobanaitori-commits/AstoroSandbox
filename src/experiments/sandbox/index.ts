@@ -1,5 +1,5 @@
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
-import { DEFAULT_STAND_SITE, clampStandSite, type StandSite } from '../../world/standSite';
+import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
 import { DEFAULT_OVERLAY, SkyOverlay, type OverlayOptions } from '../../render/sandbox/skyOverlay';
 import { translate, type Language } from '../../i18n';
 import { dragRotateScale, panTarget, zoomAboutCursor } from '../../core/cameraZoom';
@@ -37,6 +37,7 @@ import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
 import { skyCatalogUniforms } from '../../render/raytracer/skyCatalogGpu';
+import { landingPose, orbitAnglesOf, raySphereHit, type OrbitPose } from '../../world/landing';
 import { galacticFromSandbox } from '../../physics/starCatalog';
 import {
   cameraObserver,
@@ -76,7 +77,7 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
+import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, siteFromDirection, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { eclipseOccluders } from '../../physics/eclipse';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
@@ -133,6 +134,8 @@ const NEAR = 1e-3;
 const FAR = 1e5;
 /** カメラの距離の範囲 [R☉]（中性子星の近く 〜 数千 au） */
 const DISTANCE_LIMITS = { min: 2e-6, max: 1e8 };
+/** 1 回目のダブルクリックで寄る距離（半径の何倍か、ADR 0035） */
+const LANDING_ZOOM_RADII = 3;
 const TRAIL_POINTS = 1024;
 /** 軌跡の点の間隔：いちばん短い力学的な時間のこの割合 */
 const TRAIL_SAMPLE_FRACTION = 1 / 240;
@@ -258,6 +261,10 @@ class SandboxExperiment implements ExperimentModule {
   private site: StandSite = { ...DEFAULT_STAND_SITE };
   private walkStart = 0;
   private standOn: number | null = null;
+  /** 天体に降りるアニメーション（ADR 0035）：降りる天体・経過時間 [s]・始めのカメラ */
+  private landing: { id: number; t: number; from: OrbitPose; to: OrbitPose | null } | null = null;
+  /** 最後に pick した光線（ダブルクリックした地表の点を求める、ADR 0035） */
+  private lastPickRay: { origin: Float64Vec3; dir: Vec3 } | null = null;
   private exactId: number | null = null;
   private exactKind: CameraObserverKind | null = null;
   /** シーンの観測者（ADR 0022）。null なら自由なカメラ */
@@ -737,6 +744,13 @@ class SandboxExperiment implements ExperimentModule {
         this.post?.resetHistory();
         return;
       }
+      case 'landscape': {
+        // 地上の風景（ADR 0034）。山頂は低い高度を 3,000 m に上げる
+        if (typeof v !== 'string' || !(LANDSCAPES as readonly string[]).includes(v)) return;
+        this.site = withLandscape(this.site, v as Landscape);
+        this.post?.resetHistory();
+        return;
+      }
       case 'viewAxis': {
         // 軸のガイド（ADR 0033）：その軸の + 側（または − 側）から注視点を見る。地表に立つとき・観測者に乗るときは効かない
         if (typeof v !== 'string' || this.standBody() || this.observer) return;
@@ -750,7 +764,47 @@ class SandboxExperiment implements ExperimentModule {
         this.post?.resetHistory();
         return;
       }
+      case 'land': {
+        // ダブルクリックで天体に降りる（ADR 0035）。立てない天体は追うだけ。立っているとき・観測者に乗っているときはすぐ切り替える
+        const id = idOf(v);
+        const b = id !== null ? this.world.body(id) : undefined;
+        if (id === null || !b) return;
+        this.selectedId = id;
+        if (standKindOf(b.spec) === null) {
+          this.handleCommand(ctx, { type: 'experiment', name: 'focus', value: id });
+          return;
+        }
+        if (this.standOn !== null || this.observer) {
+          this.handleCommand(ctx, { type: 'experiment', name: 'standOn', value: id });
+          return;
+        }
+        // 1 回目：天体を拡大（半径の 3 倍まで寄る、見る向きはそのまま）。拡大しているとき：ダブルクリックした地表の点に降りる
+        const bp = this.world.position(id);
+        const rel = [this.camPos[0] - bp[0], this.camPos[1] - bp[1], this.camPos[2] - bp[2]];
+        const dist = Math.hypot(rel[0], rel[1], rel[2]);
+        const R = b.derived.radius;
+        const ang = orbitAnglesOf(rel);
+        const from: OrbitPose = { distance: Math.max(dist, DISTANCE_LIMITS.min), yaw: ang.yaw, pitch: ang.pitch };
+        const close = this.focusId === id && dist <= LANDING_ZOOM_RADII * 2 * R;
+        this.focusId = id;
+        if (!close) {
+          this.landing = { id, t: 0, from, to: { distance: LANDING_ZOOM_RADII * R, yaw: ang.yaw, pitch: ang.pitch } };
+        } else {
+          const ray = this.lastPickRay;
+          const hit = ray ? raySphereHit(ray.origin, ray.dir, bp, R) : null;
+          if (hit && standKindOf(b.spec) === 'rocky') {
+            const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(id)).rocky?.spin ?? 0;
+            const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
+            const st = siteFromDirection(obl, spin, [hit[0] - bp[0], hit[1] - bp[1], hit[2] - bp[2]]);
+            this.site = clampStandSite({ ...this.site, latDeg: st.latDeg, lonDeg: st.lonDeg });
+          }
+          this.landing = { id, t: 0, from, to: null };
+        }
+        this.resetMotion();
+        return;
+      }
       case 'standOn': {
+        this.landing = null;
         // 光球に立つ（ADR 0025 §2.2）・岩石惑星の地表に立つ（ADR 0027 V4）：天体の ID、−1 で降りる
         const b = typeof v === 'number' ? this.world.body(v) : undefined;
         this.standOn = b && standKindOf(b.spec) !== null ? v as number : null;
@@ -771,6 +825,47 @@ class SandboxExperiment implements ExperimentModule {
       }
       default:
         return;
+    }
+  }
+
+  /** 降りる先のカメラ：立つ地点の上向きの真上、半径の 1.05 倍 */
+  private landingTarget(id: number): OrbitPose | null {
+    const b = this.world.body(id);
+    if (!b) return null;
+    const kind = standKindOf(b.spec);
+    let up: readonly number[] = [0, 1, 0];
+    if (kind === 'rocky') {
+      const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(id)).rocky?.spin ?? 0;
+      const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
+      up = rockyStandPose(obl, spin, this.site.latDeg, 1, 0, this.site.lonDeg).up;
+    }
+    const a = orbitAnglesOf(up);
+    return { distance: b.derived.radius * 1.05, yaw: a.yaw, pitch: Math.max(-1.5, Math.min(1.5, a.pitch)) };
+  }
+
+  private stepLanding(ctx: EngineContext, dt: number): void {
+    const L = this.landing!;
+    const to = L.to ?? this.landingTarget(L.id);
+    if (!to || ctx.capture) {
+      this.landing = null;
+      return;
+    }
+    this.focusId = L.id;
+    L.t += Math.min(dt, 0.1);
+    const p = landingPose(L.t, L.from, to);
+    const rig = ctx.cameraRig;
+    rig.distance = p.distance;
+    rig.yaw = p.yaw;
+    rig.pitch = p.pitch;
+    if (p.done && L.to) {
+      // 拡大だけ（1 回目のダブルクリック）
+      this.landing = null;
+    } else if (p.done) {
+      this.landing = null;
+      this.handleCommand(ctx, { type: 'experiment', name: 'standOn', value: L.id });
+      // 地平線を北へ少し見上げる
+      rig.yaw = 0;
+      rig.pitch = 0.15;
     }
   }
 
@@ -898,6 +993,8 @@ class SandboxExperiment implements ExperimentModule {
       this.compactness = this.world.maxCompactness();
     }
 
+    // 天体に降りるアニメーション（ADR 0035）：立つ地点の真上（半径の 1.05 倍）まで寄り、着いたら地表に立つ
+    if (this.landing) this.stepLanding(ctx, dt);
     // 追う天体に注視点を合わせる
     ctx.cameraRig.target = this.target();
     this.scale = ctx.cameraRig.distance;
@@ -1400,6 +1497,7 @@ class SandboxExperiment implements ExperimentModule {
         cloudAmount: this.cloudAmount,
         site: standSiteBody(this.site.latDeg, this.site.lonDeg),
         radiusKm: b.derived.radius / KM,
+        landscape: landscapeIndex(this.site.landscape),
       },
       occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
     });
@@ -1752,6 +1850,7 @@ class SandboxExperiment implements ExperimentModule {
 
   pick(ndcX: number, ndcY: number): PickInfo | null {
     const dir = this.rayDir(ndcX, ndcY);
+    this.lastPickRay = { origin: [...this.camPos] as Float64Vec3, dir: [...dir] as Vec3 };
     const pa = this.pixelAngle();
     // 天体：見えている大きさ（最小 PICK_MIN_PX）の球と光線の交わり。いちばん手前
     let best: { id: number; t: number } | null = null;
@@ -1948,6 +2047,8 @@ class SandboxExperiment implements ExperimentModule {
       ovConstellationNames: this.overlayOpts.constellationNames,
       siteLon: this.site.lonDeg,
       siteAlt: this.site.altitudeM,
+      siteLandscape: this.site.landscape ?? 'plain',
+      landing: this.landing ? this.landing.id : -1,
       closeId: this.closeId ?? -1,
       closeKind: this.closeKind() ?? '',
       ...this.rockyState(),
