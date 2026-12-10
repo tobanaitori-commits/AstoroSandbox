@@ -510,6 +510,23 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
         </ToggleButton>
       </div>
       {standable.length === 0 && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('sandbox.viewpoint.noStandable')}</p>}
+      <div className="mt-2 flex flex-wrap gap-1">
+        {(
+          [
+            ['compass', 'ovCompass', true],
+            ['gridAltAz', 'ovGridAltAz', true],
+            ['gridEq', 'ovGridEq', false],
+            ['bodyNames', 'ovBodyNames', false],
+            ['constellationNames', 'ovConstellationNames', false],
+          ] as const
+        )
+          .filter(([, , groundOnly]) => !groundOnly || !!here)
+          .map(([key, tel]) => (
+            <ToggleButton key={key} active={s[tel] === true} onClick={() => send('overlay', { [key]: s[tel] !== true ? 1 : 0 })}>
+              {t(`sandbox.overlay.${key}`)}
+            </ToggleButton>
+          ))}
+      </div>
       {here && (
         <>
           <label className="mt-2 block text-[11px] text-slate-400">

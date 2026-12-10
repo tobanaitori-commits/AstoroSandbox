@@ -48,6 +48,8 @@ export const skyCatalogUniforms = {
   uStarData: { value: emptyTexture() },
   uStarGrid: { value: STAR_CELL_GRID },
   uStarOn: { value: 0 },
+  /** 星表の点の星を描くか（全天キューブマップを焼くときは 0：使う側のシェーダーが画面の解像度で描く。焼くと 0.18° の粗い玉になった） */
+  uStarPoints: { value: 1 },
   uSkyEq: { value: new THREE.Matrix3() },
   // 深宇宙天体の画像のアトラス（ESO・ESA/Hubble、星を除いたもの。public/data/dso-atlas.*）
   uDsoTex: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture },
@@ -257,6 +259,7 @@ uniform highp sampler2D uStarCells;
 uniform highp sampler2D uStarData;
 uniform float uStarGrid;
 uniform float uStarOn;
+uniform float uStarPoints;
 uniform mat3 uSkyEq;
 uniform highp sampler2D uDsoTex;
 uniform int uDsoN;
@@ -319,12 +322,11 @@ ivec2 p1StarCellTexel(vec3 d) {
 // 実在の明るい星（V ≤ ${BRIGHT_STAR_MAG}）。引数は p1StarLayer と同じ（dir は実験の座標系）
 vec3 p1CatalogStars(vec3 dir, float sigma, float sigmaRef, float g, int band, vec4 scint) {
   float cellAngle = 1.5707963 / uStarGrid;
-  // 隣のセルへの重複の余白（${STAR_CELL_MARGIN} セル）より点が広がると見落とすので、点の形の広がりはその内（0.03 セル）に収める
-  // （明るい星は 2.5 倍に広がる）。全体の光の量（sigmaRef² に比例 = 1 画素あたり一定）は保つので、広角でも星は消えない。
-  // 画素より細い点になったときの取りこぼしは TAA のずらしが平均する。以前は広がりが余白を超えると星を消していて、
-  // 視野角を広げると明るい星がすべて消えた
-  sigma = min(sigma, 0.03 * cellAngle);
-  float resolved = 1.0;
+  // 隣のセルへの重複の余白（${STAR_CELL_MARGIN} セル）より点が広がると見落とすので、広がりは 0.1 セル（3σ = 0.3 セル）までに収め、
+  // 光の量（sigmaRef² / σ² の規格化）は保つ。以前は 0.03 セルを超えると消していて、視野角を約 50° より広げると明るい星がすべて消えた
+  sigma = min(sigma, 0.1 * cellAngle);
+  float resolved = uStarPoints;
+  if (resolved <= 0.0) return vec3(0.0);
   vec3 e = normalize(uSkyEq * dir);
   vec2 sc = texelFetch(uStarCells, p1StarCellTexel(e), 0).rg;
   int start = int(sc.x + 0.5);

@@ -1,0 +1,201 @@
+import * as THREE from 'three';
+import constellationData from '../../data/constellations.json';
+import { equatorialFromSandbox } from '../../physics/starCatalog';
+import { translate, type Language } from '../../i18n';
+
+/**
+ * 空の重ね描き（ADR 0033）：方位（東西南北）・地平座標の線（高度・方位）・赤道座標の線（赤経・赤緯）・天体と星座の名前。
+ * トーンマップ・TAA の後の画面に、WebGL の canvas の上に重ねた 2D canvas で毎フレーム描く（文字がにじまず、ドラッグ中もずれない）。
+ * 向きはワールド座標（黄道 J2000、y が黄道の北極）の単位ベクトル。カメラは原点にあるので向きをそのまま射影する。
+ * 星座の名前の位置は HYG 星表（CC BY-SA 4.0）の星座の欄から作った明るい星の中心（scripts/buildConstellations.ts）。
+ */
+
+export interface OverlayOptions {
+  compass: boolean;
+  gridAltAz: boolean;
+  gridEq: boolean;
+  bodyNames: boolean;
+  constellationNames: boolean;
+}
+
+export const DEFAULT_OVERLAY: OverlayOptions = { compass: true, gridAltAz: false, gridEq: false, bodyNames: true, constellationNames: false };
+
+export interface OverlayFrame {
+  camera: THREE.PerspectiveCamera;
+  /** 地表に立つとき：その地点の東・北・上（ワールドの向き）。宇宙から見るときは null */
+  local: { east: readonly number[]; north: readonly number[]; up: readonly number[] } | null;
+  /** 天体の名前：向き（カメラから）と名前・色 */
+  bodies: readonly { dir: readonly number[]; name: string; color: string }[];
+  options: OverlayOptions;
+}
+
+type V3 = [number, number, number];
+
+/** 赤道座標（J2000）の向き → sandbox の向き（equatorialFromSandbox の転置） */
+const EQ = equatorialFromSandbox();
+function sandboxFromEq(e: readonly number[]): V3 {
+  return [EQ[0] * e[0] + EQ[3] * e[1] + EQ[6] * e[2], EQ[1] * e[0] + EQ[4] * e[1] + EQ[7] * e[2], EQ[2] * e[0] + EQ[5] * e[1] + EQ[8] * e[2]];
+}
+const CONSTELLATIONS = (constellationData as [string, number, number, number][]).map(([abbr, x, y, z]) => ({ abbr, dir: sandboxFromEq([x, y, z]) }));
+
+const DEG = Math.PI / 180;
+
+export class SkyOverlay {
+  readonly canvas: HTMLCanvasElement;
+  private readonly g: CanvasRenderingContext2D | null;
+  private readonly tmp = new THREE.Vector3();
+
+  constructor(parent: HTMLElement | null) {
+    this.canvas = document.createElement('canvas');
+    Object.assign(this.canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
+    this.canvas.setAttribute('aria-hidden', 'true');
+    parent?.appendChild(this.canvas);
+    this.g = this.canvas.getContext('2d');
+  }
+
+  dispose(): void {
+    this.canvas.remove();
+  }
+
+  clear(): void {
+    this.g?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  draw(f: OverlayFrame): void {
+    const g = this.g;
+    if (!g) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
+    const H = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
+    if (this.canvas.width !== W || this.canvas.height !== H) {
+      this.canvas.width = W;
+      this.canvas.height = H;
+    }
+    g.clearRect(0, 0, W, H);
+    const o = f.options;
+    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames;
+    if (!any) return;
+    const cam = f.camera;
+    const inv = cam.quaternion.clone().invert();
+    const P = cam.projectionMatrix.elements;
+    const lang = (document.documentElement.lang === 'en' ? 'en' : 'ja') as Language;
+    // 向き → 画面 [px]（後ろは null）
+    const proj = (d: readonly number[]): [number, number] | null => {
+      const v = this.tmp.set(d[0], d[1], d[2]).applyQuaternion(inv);
+      if (v.z > -1e-4) return null;
+      const w = -v.z;
+      const x = (P[0] * v.x + P[8] * v.z) / w;
+      const y = (P[5] * v.y + P[9] * v.z) / w;
+      if (Math.abs(x) > 4 || Math.abs(y) > 4) return null;
+      return [((x + 1) / 2) * W, ((1 - y) / 2) * H];
+    };
+    const polyline = (pts: readonly V3[]) => {
+      let open = false;
+      g.beginPath();
+      for (const p of pts) {
+        const s = proj(p);
+        if (!s) {
+          open = false;
+          continue;
+        }
+        if (open) g.lineTo(s[0], s[1]);
+        else g.moveTo(s[0], s[1]);
+        open = true;
+      }
+      g.stroke();
+    };
+    const label = (d: readonly number[], text: string, color: string, size: number, dy = 0, align: CanvasTextAlign = 'center', dx = 0) => {
+      const s = proj(d);
+      if (!s || s[0] < -50 || s[0] > W + 50 || s[1] < -20 || s[1] > H + 20) return;
+      g.font = `${Math.round(size * dpr)}px system-ui, sans-serif`;
+      g.textAlign = align;
+      g.textBaseline = 'middle';
+      g.lineWidth = 3 * dpr;
+      g.strokeStyle = 'rgba(0,0,0,0.75)';
+      g.strokeText(text, s[0] + dx * dpr, s[1] + dy * dpr);
+      g.fillStyle = color;
+      g.fillText(text, s[0] + dx * dpr, s[1] + dy * dpr);
+    };
+    const L = f.local;
+    const localDir = (azDeg: number, altDeg: number): V3 => {
+      const a = azDeg * DEG;
+      const h = altDeg * DEG;
+      const e = Math.sin(a) * Math.cos(h);
+      const n = Math.cos(a) * Math.cos(h);
+      const u = Math.sin(h);
+      return [e * L!.east[0] + n * L!.north[0] + u * L!.up[0], e * L!.east[1] + n * L!.north[1] + u * L!.up[1], e * L!.east[2] + n * L!.north[2] + u * L!.up[2]];
+    };
+
+    // ── 赤道座標の線（赤経 1 h ごと・赤緯 15° ごと）──
+    if (o.gridEq) {
+      g.lineWidth = 1 * dpr;
+      g.strokeStyle = 'rgba(120,170,255,0.35)';
+      const eq = (raH: number, decDeg: number): V3 => {
+        const r = raH * 15 * DEG;
+        const d = decDeg * DEG;
+        return sandboxFromEq([Math.cos(d) * Math.cos(r), Math.cos(d) * Math.sin(r), Math.sin(d)]);
+      };
+      for (let dec = -75; dec <= 75; dec += 15) {
+        g.strokeStyle = dec === 0 ? 'rgba(140,190,255,0.6)' : 'rgba(120,170,255,0.3)';
+        polyline(Array.from({ length: 145 }, (_, k) => eq((k / 144) * 24, dec)));
+      }
+      g.strokeStyle = 'rgba(120,170,255,0.3)';
+      for (let ra = 0; ra < 24; ra += 1) polyline(Array.from({ length: 61 }, (_, k) => eq(ra, -88 + (k / 60) * 176)));
+      for (let ra = 0; ra < 24; ra += 2) label(eq(ra, 0), `${ra}h`, 'rgba(160,200,255,0.85)', 10, -8);
+    }
+
+    // ── 地平座標の線（高度 10° ごと・方位 15° ごと）──
+    if (L && o.gridAltAz) {
+      g.lineWidth = 1 * dpr;
+      for (let alt = 0; alt < 90; alt += 10) {
+        g.strokeStyle = alt === 0 ? 'rgba(255,220,140,0.7)' : 'rgba(255,220,140,0.28)';
+        polyline(Array.from({ length: 145 }, (_, k) => localDir((k / 144) * 360, alt)));
+      }
+      g.strokeStyle = 'rgba(255,220,140,0.28)';
+      for (let az = 0; az < 360; az += 15) polyline(Array.from({ length: 31 }, (_, k) => localDir(az, (k / 30) * 89)));
+      for (let alt = 10; alt < 90; alt += 10) label(localDir(0, alt), `${alt}°`, 'rgba(255,225,160,0.8)', 10, 0, 'left');
+    }
+
+    // ── 方位（地平線の上に）──
+    if (L && o.compass) {
+      const names = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      names.forEach((n, i) => {
+        const main = i % 2 === 0;
+        const text = translate(lang, `sandbox.overlay.dir.${n}`);
+        label(localDir(i * 45, 0), text, main ? (n === 'N' ? '#fca5a5' : '#fde68a') : 'rgba(253,230,138,0.75)', main ? 16 : 11, -14);
+        // 地平線の目盛り
+        const s = proj(localDir(i * 45, 0));
+        if (s) {
+          g.fillStyle = 'rgba(253,230,138,0.8)';
+          g.fillRect(s[0] - 1 * dpr, s[1] - 5 * dpr, 2 * dpr, 5 * dpr);
+        }
+      });
+      label(localDir(0, 90), translate(lang, 'sandbox.overlay.zenith'), 'rgba(253,230,138,0.8)', 11, -12);
+    }
+
+    // ── 星座の名前 ──
+    if (o.constellationNames) {
+      for (const c of CONSTELLATIONS) {
+        // 地平線の下は描かない
+        if (L && c.dir[0] * L.up[0] + c.dir[1] * L.up[1] + c.dir[2] * L.up[2] < -0.02) continue;
+        label(c.dir, translate(lang, `constellations.${c.abbr}`), 'rgba(186,200,230,0.8)', 11);
+      }
+    }
+
+    // ── 天体の名前 ──
+    if (o.bodyNames) {
+      for (const b of f.bodies) {
+        if (L && b.dir[0] * L.up[0] + b.dir[1] * L.up[1] + b.dir[2] * L.up[2] < -0.02) continue;
+        const s = proj(b.dir);
+        if (!s) continue;
+        g.strokeStyle = b.color;
+        g.lineWidth = 1.2 * dpr;
+        g.beginPath();
+        g.arc(s[0], s[1], 7 * dpr, 0, 2 * Math.PI);
+        g.stroke();
+        // 文字は円の右に
+        label(b.dir, b.name, b.color, 12, 0, 'left', 11);
+      }
+    }
+  }
+}

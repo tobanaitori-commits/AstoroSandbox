@@ -700,6 +700,10 @@ ${GLSL_SURFACE_ECLIPSE}
 
 void main() {
   vec3 rd = normalize(vBody);
+  // この画素の天球上の角幅 [rad]（画面の微分。分岐の外で求める）。直線投影では画面の端ほど 1 画素の角が小さい
+  // （縦 120° の端で中心の 1/4）。中心の値（uPixelAngle）を全面に使うと、広角で端の星が 4 倍の楕円ににじんだ
+  vec3 skyD = normalize(vDir);
+  float skyFp = clamp(max(length(dFdx(skyD)), length(dFdy(skyD))), uPixelAngle * 0.2, uPixelAngle);
   vec3 ro = cameraPosition;
   float r = length(ro);
   vec3 up = ro / r;
@@ -784,7 +788,11 @@ void main() {
       float sI = p1ScintIndex(X);
       scint = vec4(sqrt(log(1.0 + sI * sI)), p1ScintChroma(X), uTime, 0.0);
     }` : ''}
-    col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, scint) * uSkyGain, vec3(0.0)) * tv * adapt * (1.0 - occ) * ng;
+    vec3 skyL = max(p1Sky(skyD, skyFp, skyFp, 1.0, uBand, scint) * uSkyGain, vec3(0.0));
+    // 暗順応の増幅は暗い光（天の川・暗い星）にだけ効かせる：L + (g − 1) L / (1 + L / L_k)、L_k = 0.05。
+    // 明るい星まで 4 倍にするとブルームで大きな玉ににじんだ [ILLUSTRATIVE]
+    skyL += (ng - 1.0) * skyL / (1.0 + skyL / 0.05);
+    col += skyL * tv * adapt * (1.0 - occ);
     ${atmo ? `{
       // 大気光：高さ H の層を見上げる道のりの比 1/√(1 − (R/(R+H))² cos² el)
       float Rk = uRadiusKm;

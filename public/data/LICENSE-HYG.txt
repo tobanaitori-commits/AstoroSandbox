@@ -8,3 +8,9 @@ Changes: positions converted to unit vectors (J2000), magnitudes and B-V quantiz
 deep-sky objects filtered (galaxies/globulars V <= 10.5, planetaries V <= 12, nebulae >= 3', all Messier objects)
 and re-encoded by scripts/buildSkyCatalog.ts. These derived files are distributed under the same licenses
 (CC BY-SA 4.0 for the stars, CC BY-SA 2.5 for the deep-sky objects).
+
+src/data/constellations.json
+
+Also derived from hygdata_v41.csv (CC BY-SA 4.0): the label position of each of the 88 constellations is the
+brightness-weighted (10^(-0.2 V)) mean direction of its stars with V <= 5 (V <= 6.5 if none), J2000 equatorial,
+computed by scripts/buildConstellations.ts. Distributed under CC BY-SA 4.0.

@@ -1,5 +1,7 @@
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
 import { DEFAULT_STAND_SITE, clampStandSite, type StandSite } from '../../world/standSite';
+import { DEFAULT_OVERLAY, SkyOverlay, type OverlayOptions } from '../../render/sandbox/skyOverlay';
+import { translate, type Language } from '../../i18n';
 import { dragRotateScale, panTarget, zoomAboutCursor } from '../../core/cameraZoom';
 import * as THREE from 'three';
 import type { CameraKeyframe } from '../../core/cameraPath';
@@ -34,6 +36,7 @@ import { offlineFrameSeed, offlineSampleJitter, stripTiles } from '../../render/
 import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
+import { skyCatalogUniforms } from '../../render/raytracer/skyCatalogGpu';
 import { galacticFromSandbox } from '../../physics/starCatalog';
 import {
   cameraObserver,
@@ -246,6 +249,11 @@ class SandboxExperiment implements ExperimentModule {
   private cloudAmount = CLOUD_AMOUNT_DEFAULT;
   /** 時間を過去へ進める（ADR 0033、World.advance の dt < 0） */
   private reverse = false;
+  /** 空の重ね描き（方位・経緯線・名前、ADR 0033） */
+  private overlay: SkyOverlay | null = null;
+  private overlayOpts: OverlayOptions = { ...DEFAULT_OVERLAY };
+  /** 地表に立つ地点の東・北・上（重ね描きの方位と地平座標の線） */
+  private standLocal: { east: readonly number[]; north: readonly number[]; up: readonly number[] } | null = null;
   /** 地表に立つ地点（ADR 0033） */
   private site: StandSite = { ...DEFAULT_STAND_SITE };
   private walkStart = 0;
@@ -298,6 +306,7 @@ class SandboxExperiment implements ExperimentModule {
     this.raster = new SandboxScene(this.noise, this.bbLut, this.skyCube.texture, this.skyCube.encodeLdr, this.post.encodeLdr);
     this.exact = new ExactView(this.noise, this.bbLut, this.post.encodeLdr, NEAR, FAR);
     this.close = new CloseView(this.noise, this.bbLut, this.post.encodeLdr);
+    this.overlay = new SkyOverlay(ctx.renderer.domElement.parentElement);
   }
 
   setup(ctx: EngineContext, preset?: PresetConfig): void {
@@ -712,6 +721,12 @@ class SandboxExperiment implements ExperimentModule {
         if (typeof v === 'number' && Number.isFinite(v)) this.probeRadius = Math.max(0, Math.min(1, v));
         this.post?.resetHistory();
         return;
+      case 'overlay': {
+        // 重ね描きの切り替え：{ compass|gridAltAz|gridEq|bodyNames|constellationNames: 1 | 0 }
+        if (!rec) return;
+        for (const key of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (typeof rec[key] === 'number') this.overlayOpts[key] = rec[key] !== 0;
+        return;
+      }
       case 'siteLat':
       case 'siteLon':
       case 'siteAlt': {
@@ -913,6 +928,7 @@ class SandboxExperiment implements ExperimentModule {
         const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
         const pose = rockyStandPose(obl, spin, this.site.latDeg, stand.radius, rockyEyeHeight(b.derived, this.site.altitudeM), this.site.lonDeg);
         this.camPos = [bp[0] + pose.pos[0], bp[1] + pose.pos[1], bp[2] + pose.pos[2]];
+        this.standLocal = { east: pose.east, north: pose.north, up: pose.up };
         this.scale = stand.radius;
         const yaw = ctx.cameraRig.yaw;
         const pitch = ctx.cameraRig.pitch;
@@ -935,6 +951,7 @@ class SandboxExperiment implements ExperimentModule {
       }
     }
     this.look = look;
+    if (!look || !this.standBody()) this.standLocal = null;
     this.updateCamera(ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1), look);
     this.updateClocks(adv.dT > 0 && !blocked ? adv.dT : 0, dt);
     this.routeExact();
@@ -1128,12 +1145,14 @@ class SandboxExperiment implements ExperimentModule {
         this.clearScene(ctx.renderer, post.sceneTarget);
       }
       post.render(ctx.renderer, this.motion);
+      this.drawOverlay();
       return;
     }
     if (this.close && this.closeId !== null) {
       this.renderExactSky(ctx.renderer, raster, skyCubeSize(ctx.quality, false));
       this.renderClose(ctx, post.sceneTarget, w, h, j);
       post.render(ctx.renderer, this.motion);
+      this.drawOverlay();
       return;
     }
     this.updateRaster(raster, false);
@@ -1145,6 +1164,28 @@ class SandboxExperiment implements ExperimentModule {
     ctx.renderer.render(raster.scene, this.camera);
     this.camera.clearViewOffset();
     post.render(ctx.renderer, this.motion);
+    this.drawOverlay();
+  }
+
+  /** 空の重ね描き（ADR 0033）：天体の名前は立っている天体を除き、カメラからの向きで */
+  private drawOverlay(): void {
+    if (!this.overlay) return;
+    const standId = this.standBody()?.id ?? null;
+    const lang = (document.documentElement.lang === 'en' ? 'en' : 'ja') as Language;
+    const color: Partial<Record<string, string>> = { star: '#fde68a', planet: '#93c5fd', comet: '#a7f3d0', black_hole: '#e9d5ff', neutron_star: '#bae6fd', white_dwarf: '#e0f2fe' };
+    const bodies = this.overlayOpts.bodyNames
+      ? this.world.bodies
+          .filter((b) => b.spec.id !== standId)
+          .map((b) => {
+            const p = this.world.position(b.spec.id);
+            return {
+              dir: [p[0] - this.camPos[0], p[1] - this.camPos[1], p[2] - this.camPos[2]],
+              name: b.spec.name ? b.spec.name : `${translate(lang, `sandbox.classes.${b.spec.class}`)} ${b.spec.id}`,
+              color: color[b.spec.class] ?? '#cbd5e1',
+            };
+          })
+      : [];
+    this.overlay.draw({ camera: this.camera, local: this.standLocal, bodies, options: this.overlayOpts });
   }
 
   /**
@@ -1390,7 +1431,10 @@ class SandboxExperiment implements ExperimentModule {
       band: BAND_INDEX[this.band],
       bandTheta: BAND_THETA[this.band],
     });
+    // 星表の点の星はキューブマップに焼かない（使う側が画面の解像度で描く）
+    skyCatalogUniforms.uStarPoints.value = 0;
     this.exact!.renderSkyCube(renderer, raster.scene, size);
+    skyCatalogUniforms.uStarPoints.value = 1;
   }
 
   /**
@@ -1897,6 +1941,11 @@ class SandboxExperiment implements ExperimentModule {
       standOn: this.standBody()?.id ?? -1,
       ...this.axisTelemetry(),
       siteLat: this.site.latDeg,
+      ovCompass: this.overlayOpts.compass,
+      ovGridAltAz: this.overlayOpts.gridAltAz,
+      ovGridEq: this.overlayOpts.gridEq,
+      ovBodyNames: this.overlayOpts.bodyNames,
+      ovConstellationNames: this.overlayOpts.constellationNames,
       siteLon: this.site.lonDeg,
       siteAlt: this.site.altitudeM,
       closeId: this.closeId ?? -1,
@@ -2025,6 +2074,8 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   dispose(): void {
+    this.overlay?.dispose();
+    this.overlay = null;
     this.raster?.dispose();
     this.exact?.dispose();
     this.close?.dispose();
