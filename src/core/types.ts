@@ -269,6 +269,8 @@ export interface ExperimentModule {
   wheel?(ndcX: number, ndcY: number, deltaY: number, mods: DragModifiers): boolean;
   /** 物をつかんでいない左ドラッグで Shift を押しているとき：平行移動（px、右・下が正）。true なら処理した（視線は回さない） */
   pan?(dxPx: number, dyPx: number): boolean;
+  /** ドラッグで視線を回す量の倍率（拡大したときに小さく、ADR 0031）。なければ 1 */
+  rotateScale?(): number;
   /** 品質プリセット・解像度の変更通知 */
   onResize?(ctx: EngineContext): void;
 

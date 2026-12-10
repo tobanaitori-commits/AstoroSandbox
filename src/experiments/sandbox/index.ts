@@ -1,5 +1,5 @@
 import { CLOUD_AMOUNT_DEFAULT } from '../../render/rocky/cloudAmount';
-import { panTarget, zoomAboutCursor } from '../../core/cameraZoom';
+import { dragRotateScale, panTarget, zoomAboutCursor } from '../../core/cameraZoom';
 import * as THREE from 'three';
 import type { CameraKeyframe } from '../../core/cameraPath';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
@@ -961,6 +961,11 @@ class SandboxExperiment implements ExperimentModule {
     rig.distance = d2;
     this.post?.resetHistory();
     return true;
+  }
+
+  /** ドラッグで視線を回す量：拡大したとき（視野角が狭い）は画面の角度に合わせて小さく */
+  rotateScale(): number {
+    return dragRotateScale(this.camera.fov);
   }
 
   /** Shift＋ドラッグ：注視点を平行に動かす（天体を追っていたら追うのをやめる） */

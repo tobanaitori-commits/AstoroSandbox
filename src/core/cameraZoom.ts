@@ -56,3 +56,17 @@ export function panTarget(target: V3, distance: number, offsetDir: V3, dxPx: num
   const k = (2 * distance * Math.tan((fovYDeg * Math.PI) / 360)) / Math.max(heightPx, 1);
   return [0, 1, 2].map((i) => target[i] - r[i] * dxPx * k + u[i] * dyPx * k) as [number, number, number];
 }
+
+/** OrbitCameraRig.rotate の 1 px あたりの回転 [rad] */
+export const DRAG_RADIANS_PER_PX = 0.005;
+
+/** これより広い視野では回転の量を変えない [deg] */
+export const DRAG_FULL_SPEED_FOV_DEG = 40;
+
+/**
+ * ドラッグで視線を回す量の倍率：視野角 40° 以上は 1（今まで）、狭いと (fov / 40°)^1.5。
+ * 視野角 8° で 1 px のドラッグが画面の約 2.5 px 分、1° でほぼ空をつかむ速さ（画面 800 px のとき）
+ */
+export function dragRotateScale(fovYDeg: number): number {
+  return Math.min(1, Math.pow(Math.max(fovYDeg, 0) / DRAG_FULL_SPEED_FOV_DEG, 1.5));
+}

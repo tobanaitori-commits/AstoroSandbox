@@ -1,6 +1,6 @@
 // カーソルの位置を中心にしたズームと、Shift＋ドラッグの平行移動（src/core/cameraZoom.ts）
 import { describe, expect, it } from 'vitest';
-import { cursorRay, panTarget, zoomAboutCursor } from '../src/core/cameraZoom';
+import { DRAG_RADIANS_PER_PX, cursorRay, dragRotateScale, panTarget, zoomAboutCursor } from '../src/core/cameraZoom';
 
 const sub = (a: readonly number[], b: readonly number[]) => a.map((x, i) => x - b[i]);
 const dot = (a: readonly number[], b: readonly number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
@@ -54,5 +54,19 @@ describe('panTarget', () => {
     expect(p[1]).toBeCloseTo(0, 12);
     const q = panTarget(T, 10, off, 0, 50, 40, 800); // 下へ動かすと注視点は上へ
     expect(q[1]).toBeCloseTo(50 * k, 12);
+  });
+});
+
+describe('dragRotateScale（視野が狭いときのドラッグの回転）', () => {
+  it('視野角 40° 以上では 1（今までどおり）、狭いほど小さく、8° で 1 px が画面の 2〜3 px 分', () => {
+    expect(dragRotateScale(60)).toBe(1);
+    expect(dragRotateScale(40)).toBe(1);
+    const s8 = dragRotateScale(8);
+    const pxAngle8 = ((8 * Math.PI) / 180) / 800;
+    const screenPx = (s8 * DRAG_RADIANS_PER_PX) / pxAngle8;
+    expect(screenPx).toBeGreaterThan(2);
+    expect(screenPx).toBeLessThan(3);
+    expect(dragRotateScale(1)).toBeLessThan(s8);
+    expect(dragRotateScale(1)).toBeGreaterThan(0);
   });
 });

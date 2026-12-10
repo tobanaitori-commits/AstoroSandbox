@@ -642,7 +642,10 @@ export class CoreEngine {
       }
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
-      if (!(e.shiftKey && !this.offlineActive && this.module?.pan?.(dx, dy))) this.rig.rotate(dx, dy);
+      if (!(e.shiftKey && !this.offlineActive && this.module?.pan?.(dx, dy))) {
+        const k = this.module?.rotateScale?.() ?? 1;
+        this.rig.rotate(dx * k, dy * k);
+      }
       lastX = e.clientX;
       lastY = e.clientY;
     };
