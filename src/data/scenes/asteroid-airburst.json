@@ -1,0 +1,79 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Earth",
+      "class": "planet",
+      "mass": 0.000003003489,
+      "radius": 0.009157682909299986,
+      "flattening": 0,
+      "rotationHours": 23.9345,
+      "ring": 0,
+      "obliquityDeg": 23.44,
+      "position": [
+        -179.31226590220996,
+        0,
+        -118.68419974595515
+      ],
+      "velocity": [
+        -0.03763897541169251,
+        0,
+        0.05686628870359101
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "time": {
+    "log10Rate": 0
+  },
+  "display": {
+    "cloudAmount": 0
+  },
+  "standOn": 2,
+  "impact": {
+    "body": 2,
+    "t0S": 15,
+    "azimuthDeg": 180,
+    "distanceKm": 40,
+    "headingDeg": 283.5,
+    "diameterM": 19.5,
+    "speedKmS": 19.16,
+    "entryAngleDeg": 18.3,
+    "densityKgM3": 3300,
+    "strengthPa": 1500000
+  },
+  "view": {
+    "focus": 2,
+    "distance": 0.05,
+    "yawDeg": 160,
+    "elevationDeg": 12,
+    "fovDeg": 100
+  },
+  "site": {
+    "latDeg": 55.16,
+    "lonDeg": 18.73,
+    "altitudeM": 50,
+    "landscape": "town"
+  }
+}

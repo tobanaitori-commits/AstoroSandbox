@@ -346,3 +346,26 @@ describe('ADR 0033 追記：空の重ね書きの設定をシーンに保存', (
     expect(doc.display).toBeUndefined();
   });
 });
+
+describe('ADR 0039：小惑星の大気突入の場面', () => {
+  const impact = { body: 2, t0S: 10, azimuthDeg: -180, distanceKm: 900, headingDeg: 279, diameterM: 19.5, speedKmS: 19.16, entryAngleDeg: 18.3, densityKgM3: 3300, strengthPa: 1.5e6 };
+  const base = {
+    format: 'astrosandbox-scene',
+    version: 1,
+    bodies: [
+      { id: 1, class: 'star', initialMass: 1, ageYr: 4.6e9, position: [0, 0, 0], velocity: [0, 0, 0] },
+      { id: 2, class: 'planet', mass: 3e-6, radius: 0.00916, flattening: 0, rotationHours: 24, ring: 0, obliquityDeg: 0, spinPhaseDeg: 0, position: [215, 0, 0], velocity: [0, 0.07, 0] },
+    ],
+    gravity: { onePN: true },
+  };
+  it('読み、範囲に収め、符号で往復しても変わらない', () => {
+    const doc = parseScene({ ...base, impact });
+    expect(doc.impact).toEqual({ ...impact, azimuthDeg: 180, distanceKm: 500 });
+    expect(decodeSceneCode(encodeSceneCode(doc))!.impact).toEqual(doc.impact);
+    expect(parseScene(serializeScene(doc)).impact).toEqual(doc.impact);
+  });
+  it('天体がない・数でない項目があれば読まない', () => {
+    expect(parseScene({ ...base, impact: { ...impact, body: 9 } }).impact).toBeUndefined();
+    expect(parseScene({ ...base, impact: { ...impact, speedKmS: 'x' } }).impact).toBeUndefined();
+  });
+});

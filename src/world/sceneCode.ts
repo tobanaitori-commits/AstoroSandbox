@@ -120,6 +120,8 @@ export function encodeSceneCode(doc: SceneDoc): string {
     if (doc.site.landscape) si.push(doc.site.landscape);
     short.si = si;
   }
+  // 小惑星の大気突入（ADR 0039）：オブジェクトのまま
+  if (doc.impact) short.im = { ...doc.impact };
   if (doc.observer) {
     const o = doc.observer;
     short.ob = [o.mode, o.body, r10(o.radiusRs), r10(o.yawDeg), r10(o.elevationDeg), o.split ? 1 : 0, r10(o.phaseDeg ?? 0), o.surface ? 1 : 0];
@@ -160,6 +162,7 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   if (typeof r.t === 'number') full.time = { log10Rate: r.t };
   if (typeof r.ds === 'object' && r.ds !== null) full.display = r.ds;
   if (typeof r.so === 'number') full.standOn = r.so;
+  if (typeof r.im === 'object' && r.im !== null) full.impact = r.im;
   if (Array.isArray(r.si)) {
     const [latDeg, lonDeg, altitudeM, landscape] = r.si as unknown[];
     full.site = { latDeg, lonDeg, altitudeM, landscape };

@@ -851,6 +851,51 @@ vec3 sf_meteors(vec3 ro, vec3 rd, float pa) {
   return acc;
 }
 
+// ── 小惑星の大気突入（ADR 0039）：火球（太陽と同じ昼の尺度）と煙の痕 ──
+// uFlash：xyz = 火球の向き（観測者から）、w = 放射照度 / 太陽の放射照度。uTrailP：痕の折れ線（天体の中心から、半径の単位）、
+// uTrailW：x = 半幅（半径の単位）、y = 日に照らされた塵の明るさ、z = 熱く光る明るさ（頭の側ほど明るい）
+uniform vec4 uFlash;
+uniform vec3 uTrailP[8];
+uniform int uTrailN;
+uniform vec4 uTrailW;
+vec3 sf_fireball(vec3 rd, float pa) {
+  if (uFlash.w <= 0.0) return vec3(0.0);
+  float ang = atan(length(cross(rd, uFlash.xyz)), dot(rd, uFlash.xyz));
+  float sig = pa;
+  // 点の光の放射照度 k·E☉ を幅 1 画素のガウスに：L = k SUN_E / (2σ²)（太陽の円盤と同じ規格化）。表示の上限で切る
+  float L = min(uFlash.w * SUN_E / (2.0 * sig * sig), SUN_DISC_MAX) * exp(-0.5 * ang * ang / (sig * sig));
+  // 大気の前方散乱で火球のまわりが明るくなる（光の 1% を約 10° に）[ILLUSTRATIVE]
+  float halo = uFlash.w * SUN_E * 0.01 * exp(-ang * ang / 0.03) / 0.094;
+  return (L + halo) * vec3(1.0, 0.95, 0.85);
+}
+vec3 sf_trail(vec3 ro, vec3 rd) {
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i + 1 < 8; i++) {
+    if (i + 1 >= uTrailN) break;
+    vec3 T = uTrailP[i];
+    vec3 H = uTrailP[i + 1];
+    vec3 sg = H - T;
+    vec3 w0 = T - ro;
+    float a = dot(sg, sg);
+    float b = dot(sg, rd);
+    float d = dot(sg, w0);
+    float e = dot(rd, w0);
+    float den = a - b * b;
+    float s = den > 1e-14 ? clamp((b * e - d) / den, 0.0, 1.0) : 1.0;
+    vec3 P = T + sg * s;
+    float dist = length(P - ro);
+    vec3 v = (P - ro) / dist;
+    float ang = atan(length(cross(v, rd)), dot(v, rd));
+    float w = uTrailW.x / dist;
+    float k = exp(-0.5 * ang * ang / (w * w));
+    if (k < 1e-3) continue;
+    float along = (float(i) + s) / float(uTrailN - 1);
+    // 日に照らされた塵（白っぽい灰色）と、熱く光る所（橙、頭の側）[ILLUSTRATIVE]
+    acc = max(acc, k * (uTrailW.y * vec3(0.95, 0.92, 0.88) + uTrailW.z * along * along * vec3(1.0, 0.55, 0.25)));
+  }
+  return acc;
+}
+
 // ── 地上の風景（ADR 0034）──────────────────────────────
 float ls_hash(float x) { return fract(sin(x * 127.1 + 311.7) * 43758.5453); }
 float ls_hash2(vec2 x) { return fract(sin(dot(x, vec2(127.1, 311.7))) * 43758.5453); }
@@ -1075,6 +1120,8 @@ void main() {
     ${atmo ? `// 夜の地面：夜光と星明かりの照度（夜光の天頂の明るさ × π の半分くらい）で薄く照らす
     col += NIGHT_GROUND_ALBEDO * AIRGLOW_ZENITH * uSkyGain * 2.0 * AIRGLOW_COLOR;` : ''}
     col *= nightGainAt(up);
+    // 火球の光で照らす（昼の尺度、平均の反射率 0.15）[APPROXIMATION]
+    if (uFlash.w > 0.0) col += 0.15 * SUN_E * uFlash.w * max(dot(n, uFlash.xyz), 0.0) * vec3(1.0, 0.95, 0.85);
     vec3 q = rotY(n, -uSpin);
     col *= mix(1.0, 0.7 + 0.6 * p1FbmRot(q * k + uSeed, 4), near * 0.8) * mix(1.0, 0.75 + 0.5 * p1FbmRot(q * (k / 30.0) + uSeed.zxy, 4), mid * 0.6);
     // 丘は少し暗く（斜面の陰影の平均）
@@ -1114,6 +1161,14 @@ void main() {
     // 円盤は表示の上限で切ってあるので目の順応を掛けない（掛けるとにじみで欠けた形が消える）
     vec3 discL = disc * (1.0 - occ) * min(SUN_E / max(uSunRadius * uSunRadius, 1e-8), SUN_DISC_MAX) * starColor() * tv / eyeGain;
     col += discL;
+    // 火球と煙の痕（ADR 0039）
+    if (uFlash.w > 0.0) {
+      vec3 fbL = sf_fireball(rd, skyFp) * tv;
+      col += fbL;
+      // 火球は速く動くので TAA の履歴を使わない（流星と同じ反応マスク）
+      gReact = max(gReact, smoothstep(0.02, 0.5, dot(fbL, vec3(0.2126, 0.7152, 0.0722))));
+    }
+    if (uTrailN > 1) col += sf_trail(ro, rd) * tv;
     // コロナと彩層（月に隠されない所だけ。昼の空より暗いので、皆既のときだけ見える）
     if (uOccN > 0) col += sf_corona(rd, a) * (1.0 - occ) * tv;
     col += moonL * occ * tv;

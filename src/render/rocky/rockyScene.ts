@@ -44,6 +44,8 @@ export interface RockyBody {
   earth?: boolean;
   /** 地表から見上げる流星（ADR 0030）：頭と尾（惑星の座標系、半径の単位）、見かけの等級、速さ [km/s] */
   meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
+  /** 小惑星の大気突入（ADR 0039）：火球の向きと放射照度の比（太陽 = 1）、痕の折れ線（半径の単位）と半幅・明るさ */
+  impact?: { flashDir: readonly [number, number, number]; flash: number; trail: readonly (readonly [number, number, number])[]; halfWidth: number; dust: number; glow: number } | null;
   /** 彗星の核（ADR 0037）：大気なしの地表をアルベド約 0.04 に暗く */
   nucleus?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
@@ -93,6 +95,10 @@ export class RockyScene {
     uMetH: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uMetT: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uMetN: { value: 0 },
+    uFlash: { value: new THREE.Vector4() },
+    uTrailP: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+    uTrailN: { value: 0 },
+    uTrailW: { value: new THREE.Vector4() },
     uEarth: { value: 0 },
     ...earthUniforms,
   };
@@ -227,6 +233,17 @@ export class RockyScene {
       const m = met[i];
       this.body.uMetH.value[i].set(m.head[0], m.head[1], m.head[2], m.mag);
       this.body.uMetT.value[i].set(m.tail[0], m.tail[1], m.tail[2], m.speedKmS);
+    }
+    const im = b.impact;
+    if (im) {
+      this.body.uFlash.value.set(im.flashDir[0], im.flashDir[1], im.flashDir[2], im.flash);
+      const nt = Math.min(im.trail.length, 8);
+      this.body.uTrailN.value = nt;
+      for (let i = 0; i < nt; i++) this.body.uTrailP.value[i].set(im.trail[i][0], im.trail[i][1], im.trail[i][2]);
+      this.body.uTrailW.value.set(im.halfWidth, im.dust, im.glow, 0);
+    } else {
+      this.body.uFlash.value.set(0, 0, 0, 0);
+      this.body.uTrailN.value = 0;
     }
     const occ = b.occluders ?? [];
     const n = Math.min(occ.length, MAX_OCCLUDERS);

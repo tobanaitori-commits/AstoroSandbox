@@ -108,6 +108,8 @@ export class CloseView {
       occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
       /** 空の近い天体（ADR 0036） */
       skyBodies?: readonly CloseSkyBody[];
+      /** 小惑星の大気突入（ADR 0039）：火球の向き（観測者から）・痕の点は天体の中心から、赤道半径の単位（回す前の向き） */
+      impact?: { flashDir: readonly [number, number, number]; flash: number; trail: readonly (readonly [number, number, number])[]; halfWidth: number; dust: number; glow: number } | null;
       /** 流星（ADR 0030）：頭と尾は天体の中心から、赤道半径の単位（回す前の向き） */
       meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
     },
@@ -167,6 +169,18 @@ export class CloseView {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
           return { pos: [v.x, v.y, v.z] as const, radius: c.radius };
         }),
+        impact: o.impact
+          ? (() => {
+              const im = o.impact;
+              const f = this.tmpOcc.set(im.flashDir[0], im.flashDir[1], im.flashDir[2]).applyQuaternion(toBody);
+              const flashDir = [f.x, f.y, f.z] as const;
+              const trail = im.trail.map((p) => {
+                const v = this.tmpOcc.set(p[0], p[1], p[2]).applyQuaternion(toBody);
+                return [v.x, v.y, v.z] as const;
+              });
+              return { ...im, flashDir, trail };
+            })()
+          : null,
         meteors: (o.meteors ?? []).map((m) => {
           const h = this.tmpOcc.set(m.head[0], m.head[1], m.head[2]).applyQuaternion(toBody);
           const head = [h.x, h.y, h.z] as const;

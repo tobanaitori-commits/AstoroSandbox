@@ -36,6 +36,52 @@ export interface SceneDoc {
   standOn?: number;
   /** 地表に立つ地点（任意。書かなければ北緯 35°・経度 0・高さ 50 m、ADR 0033） */
   site?: StandSite;
+  /** 小惑星の大気突入の場面（任意、ADR 0039）：立つ天体の観測者から見る火球 */
+  impact?: SceneImpact;
+}
+
+/** ADR 0039：physics/fireball.ts の ImpactScenario と同じ項目（scene は物理に依存しないので形だけ写す） */
+export interface SceneImpact {
+  body: number;
+  t0S: number;
+  azimuthDeg: number;
+  distanceKm: number;
+  headingDeg: number;
+  diameterM: number;
+  speedKmS: number;
+  entryAngleDeg: number;
+  densityKgM3: number;
+  strengthPa: number;
+}
+/** 範囲：直径 1 m〜1 km、速さ 11〜72 km/s、突入角 5〜90°、距離 0〜500 km */
+export const IMPACT_RANGES = {
+  diameterM: [1, 1000],
+  speedKmS: [11, 72],
+  entryAngleDeg: [5, 90],
+  distanceKm: [0, 500],
+  densityKgM3: [500, 8000],
+  strengthPa: [1e4, 1e8],
+} as const;
+const IMPACT_KEYS = ['body', 't0S', 'azimuthDeg', 'distanceKm', 'headingDeg', 'diameterM', 'speedKmS', 'entryAngleDeg', 'densityKgM3', 'strengthPa'] as const;
+
+function parseImpact(raw: unknown, seen: Set<number>): SceneImpact | undefined {
+  if (!isRecord(raw)) return undefined;
+  for (const k of IMPACT_KEYS) if (!finite(raw[k])) return undefined;
+  const r = raw as Record<(typeof IMPACT_KEYS)[number], number>;
+  if (!seen.has(r.body)) return undefined;
+  const c = (v: number, [lo, hi]: readonly [number, number]) => Math.max(lo, Math.min(hi, v));
+  return {
+    body: r.body,
+    t0S: r.t0S,
+    azimuthDeg: ((r.azimuthDeg % 360) + 360) % 360,
+    distanceKm: c(r.distanceKm, IMPACT_RANGES.distanceKm),
+    headingDeg: ((r.headingDeg % 360) + 360) % 360,
+    diameterM: c(r.diameterM, IMPACT_RANGES.diameterM),
+    speedKmS: c(r.speedKmS, IMPACT_RANGES.speedKmS),
+    entryAngleDeg: c(r.entryAngleDeg, IMPACT_RANGES.entryAngleDeg),
+    densityKgM3: c(r.densityKgM3, IMPACT_RANGES.densityKgM3),
+    strengthPa: c(r.strengthPa, IMPACT_RANGES.strengthPa),
+  };
 }
 
 export interface SceneDisplay {
@@ -199,6 +245,8 @@ export function parseScene(raw: unknown): SceneDoc {
   if (finite(raw.standOn) && seen.has(raw.standOn)) doc.standOn = raw.standOn;
   const site = parseStandSite(raw.site);
   if (site) doc.site = site;
+  const impact = parseImpact(raw.impact, seen);
+  if (impact) doc.impact = impact;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
     doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
@@ -219,5 +267,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.clocks ? { clocks: doc.clocks.map((c) => ({ ...c })) } : {}),
     ...(doc.standOn !== undefined ? { standOn: doc.standOn } : {}),
     ...(doc.site ? { site: { ...doc.site } } : {}),
+    ...(doc.impact ? { impact: { ...doc.impact } } : {}),
   };
 }

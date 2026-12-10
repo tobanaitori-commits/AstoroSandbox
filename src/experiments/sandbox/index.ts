@@ -56,12 +56,13 @@ import { lenseThirringPrecessionRate } from '../../physics/kerr';
 import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
 import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLayer';
+import { Fireball, SUN_IRRADIANCE_W_M2 } from '../../physics/fireball';
 import { MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDraw, type MeteorSource } from '../../render/sandbox/meteorView';
 import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
 import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
 import { AU_KM } from '../../physics/cometImpact';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
-import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, type SceneDisplay, type SceneDoc, type Vec3 } from '../../world/scene';
+import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, type SceneDisplay, type SceneImpact, type SceneDoc, type Vec3 } from '../../world/scene';
 import { decodeSceneCode, encodeSceneCode, parseSceneText } from '../../world/sceneCode';
 import {
   advanceObserver,
@@ -258,6 +259,9 @@ class SandboxExperiment implements ExperimentModule {
   private meteorField = new MeteorField();
   private meteorBoost = 1;
   private meteorInfo = '';
+  /** 小惑星の大気突入の場面（ADR 0039）と、その軌跡の計算のとっておき */
+  private impact: SceneImpact | null = null;
+  private fireball: { key: string; fb: Fireball } | null = null;
   /** 時間を過去へ進める（ADR 0033、World.advance の dt < 0） */
   private reverse = false;
   /** 空の重ね描き（方位・経緯線・名前、ADR 0033） */
@@ -363,6 +367,7 @@ class SandboxExperiment implements ExperimentModule {
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
     this.meteorBoost = doc.display?.meteorBoost ?? 1;
+    this.impact = doc.impact ? { ...doc.impact } : null;
     // 重ね書きはシーンが書いていれば従い、なければ今の設定のまま（プリセットを切り替えても星座の名前などが消えない）
     if (doc.display?.overlay) this.overlayOpts = { ...DEFAULT_OVERLAY, ...doc.display.overlay };
     this.walkStart = this.closeClock;
@@ -1491,7 +1496,8 @@ class SandboxExperiment implements ExperimentModule {
     if (isSun && mode === 'photosphere') params.spinAxis = rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg).up;
     const band = this.closeBand();
     const meteors = params.view === 'rocky' && this.standBody()?.id === id && params.rocky?.earth ? this.closeMeteors(id) : [];
-    if (this.post && meteors.length > 0) this.post.reactiveAlpha = true;
+    const impact = params.view === 'rocky' && this.standBody()?.id === id ? this.closeImpact(id) : null;
+    if (this.post && (meteors.length > 0 || (impact && impact.flash > 0))) this.post.reactiveAlpha = true;
     this.close!.render(ctx.renderer, target, {
       sun: isSun
         ? {
@@ -1533,6 +1539,7 @@ class SandboxExperiment implements ExperimentModule {
       occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
       skyBodies: params.view === 'rocky' && this.standBody()?.id === id ? this.closeSkyBodies(id) : [],
       meteors,
+      impact,
     });
   }
 
@@ -1584,6 +1591,72 @@ class SandboxExperiment implements ExperimentModule {
     }
     this.meteorInfo = info.join(';');
     return out;
+  }
+
+  /**
+   * 小惑星の大気突入（ADR 0039）：場面の天体に立っているとき、時刻に合わせた火球の向き・放射照度の比と煙の痕。
+   * 痕は突入から TRAIL_LIFE_S 秒残り、幅は広がる。日に照らされた塵は太陽が地平線の上にあるときだけ明るい [ILLUSTRATIVE]
+   */
+  private closeImpact(id: number): { flashDir: [number, number, number]; flash: number; trail: [number, number, number][]; halfWidth: number; dust: number; glow: number } | null {
+    const im = this.impact;
+    const b = this.world.body(id);
+    const loc = this.standLocal;
+    if (!im || im.body !== id || !b || !loc) return null;
+    const Rkm = b.derived.radius / KM;
+    const key = JSON.stringify(im) + Rkm.toFixed(3);
+    if (!this.fireball || this.fireball.key !== key) this.fireball = { key, fb: new Fireball(im, Rkm) };
+    const fb = this.fireball.fb;
+    const t = this.world.time * T0_SECONDS - im.t0S;
+    const TRAIL_LIFE_S = 600;
+    if (t < 0 || t > fb.endTime + TRAIL_LIFE_S) return null;
+    const { east: e, north: n, up: u } = loc;
+    // 観測者の足元（天体の中心から [km]）と、東・北・上 [km] → 天体の中心から、半径の単位
+    const world = (p: readonly number[]): [number, number, number] => [
+      (u[0] * Rkm + e[0] * p[0] + n[0] * p[1] + u[0] * p[2]) / Rkm,
+      (u[1] * Rkm + e[1] * p[0] + n[1] * p[1] + u[1] * p[2]) / Rkm,
+      (u[2] * Rkm + e[2] * p[0] + n[2] * p[1] + u[2] * p[2]) / Rkm,
+    ];
+    let flash = 0;
+    let flashDir: [number, number, number] = [0, 0, 1];
+    const head = fb.at(Math.min(t, fb.endTime));
+    const alive = t <= fb.endTime;
+    if (head && alive) {
+      const p = head.pos;
+      const eye = this.site.altitudeM / 1000;
+      const d = Math.hypot(p[0], p[1], p[2] - eye);
+      flash = head.powerW / (4 * Math.PI * (d * 1000) ** 2) / SUN_IRRADIANCE_W_M2;
+      const dl: [number, number, number] = [p[0] / d, p[1] / d, (p[2] - eye) / d];
+      flashDir = [e[0] * dl[0] + n[0] * dl[1] + u[0] * dl[2], e[1] * dl[0] + n[1] * dl[1] + u[1] * dl[2], e[2] * dl[0] + n[2] * dl[1] + u[2] * dl[2]];
+    }
+    // 痕：高さ 90 km 付近（光り始め）から今の頭（終わった後は最後の点）まで 8 点
+    const t0 = fb.trajectory.samples.find((s) => s.altitudeKm < 90)?.t ?? 0;
+    const t1 = Math.min(t, fb.endTime);
+    const trail: [number, number, number][] = [];
+    if (t1 > t0) for (let i = 0; i < 8; i++) trail.push(world(fb.at(t0 + ((t1 - t0) * i) / 7)!.pos));
+    const age = Math.max(0, t - fb.endTime);
+    const sunUp = this.closeSunElevationUp(id);
+    return {
+      flashDir,
+      flash,
+      trail,
+      // 半幅 0.3 km から、乱流で 1 秒に約 5 m 広がる [ILLUSTRATIVE]
+      halfWidth: (0.3 + 0.005 * Math.max(0, t - t0)) / Rkm,
+      dust: 0.25 * 1.8 * sunUp * Math.exp(-age / 400),
+      glow: alive ? 2 : 2 * Math.exp(-age / 3),
+    };
+  }
+
+  /** 立つ地点の太陽の高さによる昼の割合（−6°〜+6° で 0 → 1） */
+  private closeSunElevationUp(id: number): number {
+    const light = this.closeOccluders(id).light;
+    const up = this.standLocal?.up;
+    if (light === null || !up) return 0;
+    const sp = this.world.position(light);
+    const p = this.world.position(id);
+    const d = [sp[0] - p[0], sp[1] - p[1], sp[2] - p[2]];
+    const l = Math.hypot(d[0], d[1], d[2]);
+    const s = (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) / l;
+    return Math.min(1, Math.max(0, (s + 0.1) / 0.2));
   }
 
   /** いま光っている流星（ADR 0030）：天体の中心から、赤道半径の単位 */
@@ -2072,6 +2145,7 @@ class SandboxExperiment implements ExperimentModule {
     if (Object.keys(ov).length > 0) (doc.display ??= {}).overlay = ov;
     const stand = this.standBody();
     if (stand) doc.standOn = stand.id;
+    if (this.impact) doc.impact = { ...this.impact };
     if (this.site.latDeg !== DEFAULT_STAND_SITE.latDeg || this.site.lonDeg !== DEFAULT_STAND_SITE.lonDeg || this.site.altitudeM !== DEFAULT_STAND_SITE.altitudeM || this.site.landscape) doc.site = { ...this.site };
     return doc;
   }

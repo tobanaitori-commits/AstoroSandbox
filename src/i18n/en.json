@@ -1718,6 +1718,10 @@
         "title": "Geminid meteor shower (from the ground)",
         "desc": "On the night of about 14 December (solar longitude 262.2°), stand at 35°N and watch the Geminid radiant 61° up in the east. The radiant and speed (33.5 km/s geocentric) are computed from Phaethon's orbit and Earth's orbital motion. Meteors are shown at 10× the real rate (switch to ×1 for the real rate: even at ZHR 150 you see only one or two a minute). At 1× speed each meteor lasts 0.1–1 s."
       },
+      "asteroid-airburst": {
+        "title": "Asteroid airburst (from the ground)",
+        "desc": "A Chelyabinsk-class asteroid (19.5 m, 19 km/s, 18° entry angle, the February 2013 values) flies west-north-west 40 km south of a town on a winter morning. It appears in the east-south-east after 15 s, outshines the Sun at about 30 km altitude as it breaks up, and lights up the town. The path and brightness come from the entry calculation (drag, ablation, pancake fragmentation) and the luminous efficiency of Brown et al. (2002). The smoke trail's shape and colour are illustrative. The shock wave would arrive about 2 minutes later (no sound is played)."
+      },
       "comet-hyakutake-1996": {
         "title": "Comet Hyakutake (March 1996, from the ground)",
         "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky."
