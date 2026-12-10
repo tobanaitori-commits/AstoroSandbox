@@ -8,6 +8,8 @@
  *   - [N II] 6548/6584・[O III] 4959/5007 の比 1:3：同じ上の準位からの遷移の確率の比 [ESTABLISHED]
  *   - Hα/Hβ = 2.86：再結合の Case B（10⁴ K）[ESTABLISHED]
  *   - SN 1987A のリングの [N II]・[O III]・[S II] の Hβ に対する比：窒素の多いリングの代表的な値として置いた [APPROXIMATION]
+ *   - 彗星のコマの C₂ スワンバンド（d³Π_g → a³Π_u）：バンドの頭の波長は分子分光の値 [ESTABLISHED]、Δv の系列の強さの比は
+ *     代表的な値 [APPROXIMATION]（各系列をバンドの頭の 1 本の線で代表させる）
  */
 
 export interface EmissionLine {
@@ -71,4 +73,13 @@ export const SN1987A_RING_LINES: readonly EmissionLine[] = [
   { nm: 495.9, flux: (1.0 / 3) * HB },
   { nm: 671.6, flux: 0.5 * HB },
   { nm: 673.1, flux: 0.7 * HB },
+];
+
+/** 彗星のコマの C₂ スワンバンドの系列（バンドの頭の波長、Δv = 0 を 1 とする相対的な強さ） */
+export const C2_SWAN_BANDS: readonly EmissionLine[] = [
+  { nm: 438.3, flux: 0.1 }, // Δv = +2
+  { nm: 473.7, flux: 0.45 }, // Δv = +1
+  { nm: 516.5, flux: 1.0 }, // Δv = 0
+  { nm: 563.5, flux: 0.35 }, // Δv = −1
+  { nm: 619.1, flux: 0.1 }, // Δv = −2
 ];

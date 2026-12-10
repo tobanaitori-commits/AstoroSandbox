@@ -699,7 +699,7 @@ class CometShowcaseExperiment implements ExperimentModule {
       case 'earth_comet':
       case 'surface_comet':
         add('ESTABLISHED', 'cometDynamics');
-        add('APPROXIMATION', 'cometBetaModel');
+        add('APPROXIMATION', 'cometBetaModel', 'cometComaColor');
         add('ILLUSTRATIVE', 'cometAppearance', 'cometPlacement');
         if (this.view === 'earth_comet') {
           add('APPROXIMATION', 'earthAtmosphere');

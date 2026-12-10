@@ -2,7 +2,7 @@
  * 輝線スペクトルの色（ADR 0027 V4、超新星残骸）：CIE 1931 の等色関数（Wyman, Sloan & Shirley 2013 の近似）→ XYZ → リニア sRGB。
  */
 import { describe, expect, it } from 'vitest';
-import { SN1987A_RING_LINES, bandFraction, cieXyz, lineChroma } from '../src/physics/emissionLines';
+import { C2_SWAN_BANDS, SN1987A_RING_LINES, bandFraction, cieXyz, lineChroma } from '../src/physics/emissionLines';
 
 describe('CIE 1931 の等色関数（近似）', () => {
   it('ȳ の頂点は 555 nm 付近で約 1', () => {
@@ -53,5 +53,17 @@ describe('帯域の割合', () => {
   });
   it('全部の輝線の流束の和で割る', () => {
     expect(bandFraction([{ nm: 500.7, flux: 3 }], 656.3, 1.5)).toBe(0);
+  });
+});
+
+describe('彗星のコマの C₂ スワンバンド', () => {
+  it('緑（G が R・B より大きい）', () => {
+    const c = lineChroma(C2_SWAN_BANDS);
+    expect(c[1]).toBeGreaterThan(c[0]);
+    expect(c[1]).toBeGreaterThan(c[2]);
+  });
+  it('いちばん強いのは Δv = 0 の 516.5 nm', () => {
+    const top = [...C2_SWAN_BANDS].sort((a, b) => b.flux - a.flux)[0];
+    expect(top.nm).toBeCloseTo(516.5, 1);
   });
 });

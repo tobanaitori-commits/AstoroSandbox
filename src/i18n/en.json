@@ -1038,6 +1038,7 @@
     "ggPlayback": "Playback speed (1 s on screen = 1200 s)",
     "cometDynamics": "Comet tail physics (ion tail along the solar-wind direction with orbital aberration; dust syndyne trajectories under effective gravity (1 − β)GM/r²)",
     "cometBetaModel": "Simplified β radiation-pressure model and r⁻² activity scaling. Dust-tail column density from the syndyne grid, thickness from an approximate ejection-velocity spread, brightness from Henyey–Greenstein forward scattering (g = 0.65)",
+    "cometComaColor": "Green coma gas: C₂ Swan bands (516.5 nm and others) converted to sRGB through the CIE colour-matching functions (band strength ratios are representative); the dust halo is reflected sunlight and white",
     "cometAppearance": "Coma glow, ion-tail streamers and their waving, timing of dust-tail striae",
     "cometPlacement": "Close-by placement near Earth and compressed tail lengths for legibility",
     "earthSurface": "Patterns of Earth's continents, oceans and clouds",

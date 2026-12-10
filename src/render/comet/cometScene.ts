@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ATMOSPHERE_STEPS } from '../atmosphere/atmosphereGlsl';
 import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
+import { C2_SWAN_BANDS, lineChroma } from '../../physics/emissionLines';
 import { EARTH_ATMOSPHERE } from '../../physics/atmosphereScattering';
 import type { CometViewId } from '../../experiments/comet-showcase/params';
 import {
@@ -122,6 +123,14 @@ const smooth = (a: number, b: number, x: number) => {
   return u * u * (3 - 2 * u);
 };
 
+/** C₂ スワンバンドの色（リニア sRGB）。輝度は以前の手で選んだ色 0x9fe8d0 と同じ */
+function comaColor(): THREE.Color {
+  const old = new THREE.Color(0x9fe8d0);
+  const lum = 0.2126 * old.r + 0.7152 * old.g + 0.0722 * old.b;
+  const c = lineChroma(C2_SWAN_BANDS);
+  return new THREE.Color(c[0] * lum, c[1] * lum, c[2] * lum);
+}
+
 export class CometScene {
   readonly scene = new THREE.Scene();
 
@@ -153,7 +162,8 @@ export class CometScene {
     uForward: { value: v3(0, 1, 0) },
     uDustLength: { value: 1 },
   };
-  private readonly coma = this.glowUniforms(0x9fe8d0, 6, [0.8, 0.9, 0.5, 0.6]);
+  // コマのガスの色は C₂ スワンバンドの輝線から（CIE 等色関数、ADR 0027 V4）。輝度は以前の色 0x9fe8d0 に合わせる
+  private readonly coma = this.glowUniforms(comaColor(), 6, [0.8, 0.9, 0.5, 0.6]);
   private readonly halo = this.glowUniforms(0xfff0d0, 0, [0.5, 0.4, 0.2, 0.8]);
   private readonly ionU = {
     uAxis: { value: v3(1, 0, 0) },
@@ -611,11 +621,11 @@ export class CometScene {
     this.dustU.uDustMap.value?.dispose();
   }
 
-  private glowUniforms(color: number, core: number, gains: [number, number, number, number]) {
+  private glowUniforms(color: number | THREE.Color, core: number, gains: [number, number, number, number]) {
     return {
       uCenter: { value: new THREE.Vector3() },
       uSize: { value: 0 },
-      uColor: { value: new THREE.Color(color) },
+      uColor: { value: new THREE.Color(color as THREE.ColorRepresentation) },
       uIntensity: { value: 0 },
       uCore: { value: core },
       uGains: { value: new THREE.Vector4(...gains) },
