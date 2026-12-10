@@ -476,6 +476,29 @@ function num(v: TelemetryValue | undefined): string {
   return typeof v === 'number' ? formatNumber(v) : typeof v === 'string' ? v : '—';
 }
 
+/** sandbox の画面分割（ADR 0022 §2.4）：中央の仕切り線と左右のラベル（bh-showcase と同じ文言。ツールバーが 2 段なので少し下。値は半径と固有時間） */
+function SandboxSplitOverlay({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
+  const v = tel.experiment.values;
+  const s = tel.experiment.state ?? {};
+  const inside = v.sbObserverHorizon === '@sandbox.observer.inside' || v.sbObserverHorizon === '@sandbox.observer.stopped';
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-200/60 shadow-[0_0_6px_rgba(0,0,0,0.9)]" />
+      <div className="absolute right-1/2 top-28 mr-3 max-w-[18rem] rounded border border-sky-400/50 bg-slate-950/75 px-2 py-1 text-right text-[11px] leading-snug text-slate-200">
+        <div className="font-semibold text-sky-200">{t('bhShowcase.split.leftTitle')}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.radius', { r: num(s.observerRadiusRs) })}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.tau', { tau: num(v.sbObserverHoverProperTimeS) })}</div>
+      </div>
+      <div className="absolute left-1/2 top-28 ml-3 max-w-[18rem] rounded border border-amber-400/50 bg-slate-950/75 px-2 py-1 text-[11px] leading-snug text-slate-200">
+        <div className="font-semibold text-amber-200">{t('bhShowcase.split.rightTitle')}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.radius', { r: num(v.sbObserverRadiusRs) })}</div>
+        <div className="font-mono-num">{t('bhShowcase.split.tau', { tau: num(v.sbObserverProperTimeS) })}</div>
+        {inside && <div className="text-amber-300">{t('bhShowcase.split.inside')}</div>}
+      </div>
+    </div>
+  );
+}
+
 /** 画面分割：中央の仕切り線と、画面上部の左右ラベル（ホバリング vs 自由落下の比較値） */
 function SplitOverlay({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   const v = tel.experiment.values;
@@ -575,6 +598,9 @@ export function Hud({
   const overlays = (
     <>
       {bhView === 'split' && <SplitOverlay tel={tel} t={t} />}
+      {sandboxActive && tel.experiment.state?.observerSplit === true && tel.experiment.state?.observerMode === 'fall' && (
+        <SandboxSplitOverlay tel={tel} t={t} />
+      )}
       {!isPhase0 && tel.experiment.state?.singularity === true && <SingularityBanner t={t} />}
     </>
   );

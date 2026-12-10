@@ -161,7 +161,7 @@
   - [x] 6C-2（後半・プリセット）：`kerr-high-spin-shadow`・`kerr-relativistic-jet`・`pulsar-lensing` を sandbox のプリセットに（同等性テスト付き）。シーン JSON に視点の方位角・仰角・視野角と手動の速さを足した。ADR 0021 §6
   - [x] 6C-3（前半）：シーンの観測者（止まる・周回・落下、基準の天体 1 つの時空で厳密、[`adr/0022`](./adr/0022-sandbox-observers.md)）。右のパネルの選んだ BH・中性子星から置ける。プリセット `kerr-extreme-time-dilation`・`bh-infall` を同等性テスト付きで
   - [x] 6C-3：画面の分割（`observer.split`、プリセット `bh-hover-vs-fall`、同等性テスト）
-  - [ ] 画面の分割の左右の見出し（観測者・半径・固有時間）と境目の線（bh-showcase にはある）
+  - [x] 画面の分割の左右の見出し（観測者・半径・固有時間）と境目の線（bh-showcase と同じ文言。青方偏移・必要な加速度・β はまだ出していない）
   - [x] 6C-3：公転する惑星の地表（周回の観測者の `surface`、プリセット `bh-planet-surface`、同等性テスト）
   - [x] シーンの表示 `display`（波長・トーンマップ・格子、ADR 0021 §7）。`pulsar-lensing` に格子
   - [x] 6C-3（残り）：BH のまわりの時計（[ADR 0023](./adr/0023-sandbox-clocks.md)）。bh-showcase の時計の位置・テトラッド・ビーコンを共有のモジュールへ切り出し、シーンの `clocks`（`src/world/sceneClocks.ts`）、厳密な描画のビーコン、時計の表と時空図、プリセット `bh-time-clocks`（同等性テスト）。ヘッドレスで元の time-clocks とほぼ同じ値・絵になることを確認
