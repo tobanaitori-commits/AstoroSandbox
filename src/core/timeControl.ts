@@ -53,7 +53,9 @@ export type TimeAction =
   | { kind: 'snapshot' }
   | { kind: 'restore'; id: number }
   /** 最初から再生し直す（再生だけの実験、ADR 0019） */
-  | { kind: 'replay' };
+  | { kind: 'replay' }
+  /** 時間の向き（過去へ進めるか、ADR 0033。対応する実験だけ処理する） */
+  | { kind: 'direction'; reverse: boolean };
 
 /** 時間制御の状態だけを変える操作（step・snapshot・restore は実験側で処理するので状態は変えない） */
 export function applyTimeAction(state: TimeControlState, action: TimeAction): TimeControlState {

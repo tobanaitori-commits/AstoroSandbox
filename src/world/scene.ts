@@ -7,6 +7,7 @@ import { OBSERVATION_BANDS, TONE_MAPPING_MODES, type ObservationBand, type ToneM
 import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
 import { parseObserver, type SceneObserver } from './observer';
 import { parseClocks, type SceneClock } from './sceneClocks';
+import { parseStandSite, type StandSite } from './standSite';
 
 export type Vec3 = [number, number, number];
 
@@ -33,6 +34,8 @@ export interface SceneDoc {
   clocks?: SceneClock[];
   /** 光球に立つ恒星の ID（任意。太陽に似た恒星だけ、ADR 0025 §2.2） */
   standOn?: number;
+  /** 地表に立つ地点（任意。書かなければ北緯 35°・経度 0・高さ 50 m、ADR 0033） */
+  site?: StandSite;
 }
 
 export interface SceneDisplay {
@@ -178,6 +181,8 @@ export function parseScene(raw: unknown): SceneDoc {
   const clocks = parseClocks(raw.clocks, seen);
   if (clocks) doc.clocks = clocks;
   if (finite(raw.standOn) && seen.has(raw.standOn)) doc.standOn = raw.standOn;
+  const site = parseStandSite(raw.site);
+  if (site) doc.site = site;
   if (isRecord(raw.time) && finite(raw.time.log10Rate)) {
     doc.time = { log10Rate: Math.max(RATE_LOG10_RANGE.min, Math.min(RATE_LOG10_RANGE.max, raw.time.log10Rate)) };
   }
@@ -197,5 +202,6 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.display ? { display: { ...doc.display } } : {}),
     ...(doc.clocks ? { clocks: doc.clocks.map((c) => ({ ...c })) } : {}),
     ...(doc.standOn !== undefined ? { standOn: doc.standOn } : {}),
+    ...(doc.site ? { site: { ...doc.site } } : {}),
   };
 }

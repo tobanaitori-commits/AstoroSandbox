@@ -403,8 +403,43 @@ export class World {
     dst.vz.set(src.vz);
   }
 
-  /** 時間を dt（t₀）だけ進める。接触したらその時刻で止める */
+  /**
+   * 時間を dt（t₀）だけ進める。接触したらその時刻で止める。
+   * dt < 0 は過去へ（ADR 0033）：ニュートン重力も 1PN（EIH）の加速度も速度の偶関数なので運動方程式は時間反転に対称。
+   * 速度を反転して |dt| 進め、速度を戻して時刻・固有時間を逆向きに数える（接触していれば外して戻る）
+   */
   advance(dt: number): WorldAdvance {
+    if (dt < 0 && Number.isFinite(dt)) return this.advanceBackward(-dt);
+    return this.advanceForward(dt);
+  }
+
+  private flipVelocities(): void {
+    const s = this.s;
+    for (let i = 0; i < s.count; i++) {
+      s.vx[i] = -s.vx[i];
+      s.vy[i] = -s.vy[i];
+      s.vz[i] = -s.vz[i];
+    }
+  }
+
+  private advanceBackward(d: number): WorldAdvance {
+    this.contact = null;
+    const t0 = this.s.time;
+    const tau0 = this.tau.slice();
+    this.flipVelocities();
+    this.integrator.reset();
+    const r = this.advanceForward(d);
+    this.flipVelocities();
+    this.integrator.reset();
+    const elapsed = this.s.time - t0;
+    this.s.time = t0 - elapsed;
+    for (let i = 0; i < this.tau.length; i++) this.tau[i] = tau0[i] - (this.tau[i] - tau0[i]);
+    const hit = r.contact;
+    if (hit) this.contact = { ...hit, time: this.s.time };
+    return { contact: this.contact, maxCompactness: r.maxCompactness };
+  }
+
+  private advanceForward(dt: number): WorldAdvance {
     if (this.contact || !(dt > 0) || this.s.count === 0) {
       if (!this.contact && dt > 0 && this.s.count === 0) this.s.time += dt;
       return { contact: this.contact, maxCompactness: this.maxCompactness() };

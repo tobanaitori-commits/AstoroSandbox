@@ -550,7 +550,7 @@ float clDensity(vec3 lp, float cover, bool detail) {
 // 雲を重ねる。col は雲の後ろの空、戻り値は雲を重ねた色（帯域の変換は呼ぶ側）
 vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float cloudA) {
   cloudA = 0.0;
-  float Rkm = 0.05 / uEyeH;
+  float Rkm = uRadiusKm;
   float rB = 1.0 + CL_BASE / Rkm;
   float rT = 1.0 + CL_TOP / Rkm;
   float b = dot(ro, rd);
@@ -647,6 +647,8 @@ ${GLSL_SKYFIELD}
 uniform float uPixelAngle;
 uniform float uSkyGain;
 uniform float uEyeH;
+// 惑星の半径 [km]（雲の層・大気光の高さの尺度。ADR 0033 で高度を選べるようになるまでは 0.05 / uEyeH だった）
+uniform float uRadiusKm;
 uniform float uFrame;
 ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS_GLSL : ''}
 in vec3 vDir;
@@ -778,7 +780,7 @@ void main() {
     col += max(p1Sky(normalize(vDir), uPixelAngle, uPixelAngle, 1.0, uBand, vec4(0.0)) * uSkyGain, vec3(0.0)) * tv * adapt * (1.0 - occ) * ng;
     ${atmo ? `{
       // 大気光：高さ H の層を見上げる道のりの比 1/√(1 − (R/(R+H))² cos² el)
-      float Rk = 0.05 / uEyeH;
+      float Rk = uRadiusKm;
       float kk = Rk / (Rk + AIRGLOW_H_KM);
       float ce = cos(max(el, 0.0));
       float vr = 1.0 / sqrt(max(1.0 - kk * kk * ce * ce, 1e-3));

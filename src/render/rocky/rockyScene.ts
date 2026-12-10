@@ -6,6 +6,7 @@ import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 import { earthUniforms, loadEarthImages } from './earthTexture';
+import { CLOUD_SITE_LAT_DEG, standSiteBody } from './cloudAmount';
 
 /**
  * sandbox の岩石惑星の近接描画（ADR 0027 V4）。座標系・単位系は rockyShaders.ts のとおり（惑星の半径 = 1）。
@@ -31,6 +32,10 @@ export interface RockyBody {
   eyeHeight?: number | null;
   /** 雲の量のスライダー（0〜1、既定 0.5 = 気候のまま） */
   cloudAmount?: number;
+  /** 立つ地点の体固定の向き（雲の量のスライダーが効く所、ADR 0033）。既定は北緯 35°・経度 0 */
+  site?: readonly [number, number, number];
+  /** 惑星の半径 [km]（地表に立つときの雲・大気光の高さの尺度） */
+  radiusKm?: number;
   /** 地球の実際の地表の画像を貼るか（closeRouting.isEarthLike） */
   earth?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
@@ -65,6 +70,8 @@ export class RockyScene {
     uAtSunRadius: { value: 0.00465 },
     uEyeH: { value: 1e-5 },
     uCloudAmount: { value: 0.5 },
+    uStandSite: { value: new THREE.Vector3(...standSiteBody(CLOUD_SITE_LAT_DEG)) },
+    uRadiusKm: { value: 6371 },
     uOcc: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uOccN: { value: 0 },
     uEarth: { value: 0 },
@@ -173,6 +180,9 @@ export class RockyScene {
     this.body.uSeed.value.set(((Math.sin(s) * 43758.5453) % 1) * 17, ((Math.sin(s * 1.7) * 23421.631) % 1) * 17, ((Math.sin(s * 2.3) * 12345.678) % 1) * 17);
     this.body.uAtmoSteps.value = b.atmoSteps;
     this.body.uCloudAmount.value = b.cloudAmount ?? 0.5;
+    const site = b.site ?? standSiteBody(CLOUD_SITE_LAT_DEG);
+    this.body.uStandSite.value.set(site[0], site[1], site[2]);
+    this.body.uRadiusKm.value = b.radiusKm ?? 6371;
     this.body.uEarth.value = b.earth ? 1 : 0;
     if (b.earth) void loadEarthImages();
     this.body.uTss.value = b.substellarK;

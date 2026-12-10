@@ -119,6 +119,8 @@ export interface TimeTelemetry {
   cameraClockKey: string;
   /** 巻き戻しに対応しているか */
   rewind: boolean;
+  /** 時間を過去へ進めているか（ADR 0033）。省略なら逆向きに進められない実験 */
+  reverse?: boolean;
   snapshots: { id: number; labelKey: string; simTimeS: number }[];
   /** 直前に巻き戻した（「ツール操作」表示用） */
   rewound: boolean;

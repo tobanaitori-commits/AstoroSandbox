@@ -37,10 +37,11 @@ export function localWeatherWeight(angle: number): number {
   return 1 - t * t * (3 - 2 * t);
 }
 
-/** 地表に立つ観測地（緯度 latDeg・経度 0）の体固定の向き（rockyShaders の q = rotY(n, −spin) の座標。closeRouting.rockyStandPose と同じ点） */
-export function standSiteBody(latDeg: number): [number, number, number] {
+/** 地表に立つ観測地（緯度 latDeg・経度 lonDeg、東が正）の体固定の向き（rockyShaders の q = rotY(n, −spin) の座標。closeRouting.rockyStandPose と同じ点） */
+export function standSiteBody(latDeg: number, lonDeg = 0): [number, number, number] {
   const p = (latDeg * Math.PI) / 180;
-  return [0, Math.sin(p), Math.cos(p)];
+  const l = (lonDeg * Math.PI) / 180;
+  return [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)];
 }
 
 /**
@@ -55,13 +56,14 @@ export function cloudLatitudeBias(lat: number): number {
 
 /** 地表に立つ観測地の緯度 [deg]（closeRouting.ROCKY_STAND_LAT_DEG と同じ値。テストで確かめる） */
 export const CLOUD_SITE_LAT_DEG = 35;
-const SITE = standSiteBody(CLOUD_SITE_LAT_DEG);
 const f = (x: number) => x.toFixed(8);
 
 /** GLSL：上の式と同じ。STAND_SITE は観測地の体固定の向き */
 export const GLSL_CLOUD_AMOUNT = /* glsl */ `
 uniform float uCloudAmount;
-const vec3 STAND_SITE = vec3(0.0, ${f(SITE[1])}, ${f(SITE[2])});
+// 観測地の体固定の向き（ADR 0033 で地点を選べるように一様変数に。既定は北緯 35°・経度 0）
+uniform vec3 uStandSite;
+#define STAND_SITE uStandSite
 float cloudAmountCover(float c) {
   float a = clamp(uCloudAmount, 0.0, 1.0);
   return a < 0.5 ? c * 2.0 * a : c + (1.0 - c) * (2.0 * a - 1.0);

@@ -9,6 +9,7 @@ import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '
 import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from '../world/units';
 import { ValueSlider } from './CometControls';
 import { GAS_GIANT_MIN_MASS } from '../render/sandbox/closeRouting';
+import { DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
 import { formatNumber } from './format';
 import { Panel, SubHeading, ToggleButton } from './primitives';
 import { CLASS_ICON, bodyLabel, formatLength, formatMass, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
@@ -468,6 +469,88 @@ function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]
 }
 
 /** sandbox の操作パネル（右のパネルの「実験」タブ）。状態は telemetry().state から読む */
+/** 立てる天体の種類（closeRouting.standKindOf と同じ条件。UI は行の情報から決める） */
+function standKind(row: SandboxBodyRow): 'sun' | 'rocky' | null {
+  if (row.spec.class === 'star' && row.spec.initialMass === 1 && row.phase === 'ms') return 'sun';
+  if (row.spec.class === 'planet' && row.spec.mass < GAS_GIANT_MIN_MASS) return 'rocky';
+  return null;
+}
+
+/**
+ * 視点（ADR 0033）：宇宙から見るか、天体の上に立つか。立つときは天体・緯度・経度・高度を選ぶ。
+ * 岩石惑星（衛星も同じ種類）と太陽に似た恒星に立てる
+ */
+function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const standable = rows.filter((r) => standKind(r) !== null);
+  const on = num(s.standOn);
+  const here = standable.find((r) => r.id === on);
+  const pickDefault = () => {
+    // 地球に似た名前・大きさの天体があればそれ、なければ最初の岩石惑星、なければ恒星
+    const earth = standable.find((r) => /earth|地球/i.test(r.spec.name ?? ''));
+    const rocky = standable.find((r) => standKind(r) === 'rocky');
+    return (earth ?? rocky ?? standable[0])?.id;
+  };
+  const deg = (v: string) => `${v}°`;
+  const R = STAND_SITE_RANGES;
+  return (
+    <>
+      <SubHeading>{t('sandbox.viewpoint.title')}</SubHeading>
+      <div className="flex flex-wrap gap-1">
+        <ToggleButton active={!here} onClick={() => send('standOn', -1)}>
+          {t('sandbox.viewpoint.space')}
+        </ToggleButton>
+        <ToggleButton
+          active={!!here}
+          onClick={() => {
+            const id = here?.id ?? pickDefault();
+            if (id !== undefined) send('standOn', id);
+          }}
+        >
+          {t('sandbox.viewpoint.ground')}
+        </ToggleButton>
+      </div>
+      {standable.length === 0 && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('sandbox.viewpoint.noStandable')}</p>}
+      {here && (
+        <>
+          <label className="mt-2 block text-[11px] text-slate-400">
+            {t('sandbox.viewpoint.body')}
+            <select
+              className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+              value={here.id}
+              onChange={(e) => send('standOn', Number(e.target.value))}
+            >
+              {standable.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {CLASS_ICON[r.spec.class]} {bodyLabel(r.spec, t)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {standKind(here) === 'rocky' ? (
+            <>
+              <ValueSlider label={t('sandbox.viewpoint.lat')} range={{ min: R.latDeg[0], max: R.latDeg[1], default: DEFAULT_STAND_SITE.latDeg }} value={s.siteLat} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLat', v)} />
+              <ValueSlider label={t('sandbox.viewpoint.lon')} range={{ min: R.lonDeg[0], max: R.lonDeg[1], default: DEFAULT_STAND_SITE.lonDeg }} value={s.siteLon} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLon', v)} />
+              <ValueSlider
+                label={t('sandbox.viewpoint.alt')}
+                range={{ min: R.altitudeM[0], max: R.altitudeM[1], default: DEFAULT_STAND_SITE.altitudeM }}
+                value={s.siteAlt}
+                step={1}
+                digits={0}
+                log
+                format={(v) => t('sandbox.viewpoint.meters', { v })}
+                onChange={(v) => send('siteAlt', v)}
+              />
+              <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.viewpoint.groundNote')}</p>
+            </>
+          ) : (
+            <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.standNote')}</p>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
   const rows = readSandboxBodies(s);
@@ -502,6 +585,8 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         ))}
       </select>
       {typeof s.preset === 'string' && s.preset !== '' && note(`sandbox.presets.${s.preset}.desc`)}
+
+      <ViewpointPanel rows={rows} s={s} t={t} send={send} />
 
       <SubHeading>{t('sandbox.bodies')}</SubHeading>
       {rows.length === 0 ? (

@@ -133,6 +133,18 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
         aria-label={t('time.title')}
         className="flex items-center gap-1.5 rounded-md border border-slate-700/70 bg-slate-950/85 px-2 py-1.5 shadow-lg backdrop-blur-sm"
       >
+        {time.reverse !== undefined && (
+          <button
+            type="button"
+            className={dockButtonClass(time.reverse)}
+            onClick={() => dispatch({ kind: 'direction', reverse: !time.reverse })}
+            title={t(time.reverse ? 'time.forward' : 'time.reverse')}
+            aria-label={t(time.reverse ? 'time.forward' : 'time.reverse')}
+            aria-pressed={time.reverse}
+          >
+            ◀◀
+          </button>
+        )}
         <button
           type="button"
           className={dockButtonClass(!time.paused)}

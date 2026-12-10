@@ -1,4 +1,5 @@
-import { CLOUD_AMOUNT_DEFAULT } from '../../render/rocky/cloudAmount';
+import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
+import { DEFAULT_STAND_SITE, clampStandSite, type StandSite } from '../../world/standSite';
 import { dragRotateScale, panTarget, zoomAboutCursor } from '../../core/cameraZoom';
 import * as THREE from 'three';
 import type { CameraKeyframe } from '../../core/cameraPath';
@@ -72,7 +73,7 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { ROCKY_STAND_LAT_DEG, chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
+import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { eclipseOccluders } from '../../physics/eclipse';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
@@ -85,7 +86,7 @@ import {
   WALK_STEPS_PER_SEC,
 } from '../sun-showcase/params';
 import { SUN_DIR } from '../../render/compact/compactScene';
-import { AU, C, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
+import { AU, C, KM, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
   AUTO_SECONDS_PER_DYNAMICAL_TIME,
@@ -243,6 +244,10 @@ class SandboxExperiment implements ExperimentModule {
   private probeRadius = 0.5;
   /** 岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま） */
   private cloudAmount = CLOUD_AMOUNT_DEFAULT;
+  /** 時間を過去へ進める（ADR 0033、World.advance の dt < 0） */
+  private reverse = false;
+  /** 地表に立つ地点（ADR 0033） */
+  private site: StandSite = { ...DEFAULT_STAND_SITE };
   private walkStart = 0;
   private standOn: number | null = null;
   private exactId: number | null = null;
@@ -335,6 +340,7 @@ class SandboxExperiment implements ExperimentModule {
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
     this.walkStart = this.closeClock;
     this.standOn = doc.standOn ?? null;
+    this.site = doc.site ? { ...doc.site } : { ...DEFAULT_STAND_SITE };
     // シーンが速さを決めていれば手動、なければ自動（ADR 0021 §6）
     this.time = doc.time
       ? applyTimeAction({ ...this.time, paused: false }, { kind: 'rate', log10Rate: doc.time.log10Rate })
@@ -507,6 +513,10 @@ class SandboxExperiment implements ExperimentModule {
     if (command.type === 'time') {
       const a = command.action;
       if (a.kind === 'step') this.stepRequested = true;
+      else if (a.kind === 'direction') {
+        this.reverse = a.reverse;
+        this.post?.resetHistory();
+      }
       else if (a.kind === 'snapshot') this.snapshots.push('time.snapshot.manual', this.world.time, this.snap());
       else if (a.kind === 'restore') {
         const e = this.snapshots.get(a.id);
@@ -702,6 +712,16 @@ class SandboxExperiment implements ExperimentModule {
         if (typeof v === 'number' && Number.isFinite(v)) this.probeRadius = Math.max(0, Math.min(1, v));
         this.post?.resetHistory();
         return;
+      case 'siteLat':
+      case 'siteLon':
+      case 'siteAlt': {
+        // 立つ地点（ADR 0033）
+        if (typeof v !== 'number' || !Number.isFinite(v)) return;
+        const key = command.name === 'siteLat' ? 'latDeg' : command.name === 'siteLon' ? 'lonDeg' : 'altitudeM';
+        this.site = clampStandSite({ ...this.site, [key]: v });
+        this.post?.resetHistory();
+        return;
+      }
       case 'standOn': {
         // 光球に立つ（ADR 0025 §2.2）・岩石惑星の地表に立つ（ADR 0027 V4）：天体の ID、−1 で降りる
         const b = typeof v === 'number' ? this.world.body(v) : undefined;
@@ -837,7 +857,7 @@ class SandboxExperiment implements ExperimentModule {
     this.stepRequested = false;
     this.lastAdvance = adv;
     if (adv.dT > 0 && !blocked) {
-      const r = this.world.advance(adv.dT);
+      const r = this.world.advance(this.reverse ? -adv.dT : adv.dT);
       this.compactness = r.maxCompactness;
       if (r.contact && !ctx.capture) {
         // 撮影中は時間制御も巻き戻しの一覧も変えない（世界が進まないだけ、ADR 0018 §2.1）
@@ -845,7 +865,7 @@ class SandboxExperiment implements ExperimentModule {
         this.snapshots.push('time.snapshot.contact', this.world.time, this.snap());
       }
       this.sampleTrails(adv.dT, T);
-      if (ob && this.obsRt) this.obsRt = advanceObserver(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs, (adv.dT * C) / ob.rs);
+      if (ob && this.obsRt && !this.reverse) this.obsRt = advanceObserver(this.obsRt, this.observer!, ob.kind, ob.chi, ob.starRadiusRs, (adv.dT * C) / ob.rs);
     } else {
       this.compactness = this.world.maxCompactness();
     }
@@ -878,7 +898,7 @@ class SandboxExperiment implements ExperimentModule {
         const bp = this.world.position(stand.id);
         const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(stand.id)).rocky?.spin ?? 0;
         const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
-        const pose = rockyStandPose(obl, spin, ROCKY_STAND_LAT_DEG, stand.radius, rockyEyeHeight(b.derived));
+        const pose = rockyStandPose(obl, spin, this.site.latDeg, stand.radius, rockyEyeHeight(b.derived, this.site.altitudeM), this.site.lonDeg);
         this.camPos = [bp[0] + pose.pos[0], bp[1] + pose.pos[1], bp[2] + pose.pos[2]];
         this.scale = stand.radius;
         const yaw = ctx.cameraRig.yaw;
@@ -1322,8 +1342,10 @@ class SandboxExperiment implements ExperimentModule {
       rocky: {
         seed: id,
         atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
-        eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived) : null,
+        eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived, this.site.altitudeM) : null,
         cloudAmount: this.cloudAmount,
+        site: standSiteBody(this.site.latDeg, this.site.lonDeg),
+        radiusKm: b.derived.radius / KM,
       },
       occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
     });
@@ -1762,6 +1784,7 @@ class SandboxExperiment implements ExperimentModule {
     }
     const stand = this.standBody();
     if (stand) doc.standOn = stand.id;
+    if (this.site.latDeg !== DEFAULT_STAND_SITE.latDeg || this.site.lonDeg !== DEFAULT_STAND_SITE.lonDeg || this.site.altitudeM !== DEFAULT_STAND_SITE.altitudeM) doc.site = { ...this.site };
     return doc;
   }
 
@@ -1859,6 +1882,9 @@ class SandboxExperiment implements ExperimentModule {
       probeRadius: this.probeRadius,
       cloudAmount: this.cloudAmount,
       standOn: this.standBody()?.id ?? -1,
+      siteLat: this.site.latDeg,
+      siteLon: this.site.lonDeg,
+      siteAlt: this.site.altitudeM,
       closeId: this.closeId ?? -1,
       closeKind: this.closeKind() ?? '',
       ...this.rockyState(),
@@ -1962,6 +1988,7 @@ class SandboxExperiment implements ExperimentModule {
       referenceClockRate: 1,
       cameraClockKey: 'sandbox.cameraClock',
       rewind: true,
+      reverse: this.reverse,
       snapshots: this.snapshots.list().map((e) => ({ id: e.id, labelKey: e.labelKey, simTimeS: e.simTime * T0_SECONDS })),
       rewound: this.elapsed < this.rewoundUntil,
     };

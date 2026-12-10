@@ -1616,7 +1616,9 @@
     "details": "Reference clock & rewind",
     "detailsShort": "More",
     "ratePerSecond": "{v} per second",
-    "replay": "Restart"
+    "replay": "Restart",
+    "reverse": "Run time backward (into the past)",
+    "forward": "Run time forward again"
   },
   "toolbar": {
     "label": "Toolbar",
@@ -1869,6 +1871,18 @@
     "dragBlocked": "A body cannot be moved inside another body.",
     "dragging": "Moving (time is paused until you release)",
     "view": "Sandbox",
+    "viewpoint": {
+      "title": "Viewpoint",
+      "space": "View from space",
+      "ground": "Stand on the ground",
+      "body": "Body to stand on",
+      "lat": "Latitude (north +)",
+      "lon": "Longitude (east +)",
+      "alt": "Altitude (above ground)",
+      "meters": "{v} m",
+      "noStandable": "No body to stand on (rocky planets/moons or Sun-like stars). Right-click to place one.",
+      "groundNote": "Day and night follow the body's rotation. Drag to look around (azimuth 0 = north), wheel for field of view. Altitude from 10 m (ground) to 30 km (stratospheric balloon); use “View from space” for higher. Longitude 0 is the reference meridian set by the body's spin phase parameter. The sky comes from precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative."
+    },
     "cameraObservers": {
       "distant": "Observer ignoring gravity (raster view)",
       "static": "Observer holding still (hovering)",

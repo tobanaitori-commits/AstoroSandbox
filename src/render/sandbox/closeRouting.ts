@@ -168,9 +168,10 @@ export interface StandPose {
  * 天体の座標系は自転軸 +y、自転角 spin で岩石のシェーダーと同じ向きに回る（rockyShaders の rotY(n, −uSpin) の逆）：
  * 体固定の点 q = (cos φ, sin φ, …) は n = (cos φ sin s, sin φ, cos φ cos s)。
  * 自転軸の傾き ε は +y を (0, cos ε, −sin ε) へ向ける回転（closeView の tilt と同じ、x 軸まわりに −ε）。
- * h は半径に対する目の高さ。
+ * h は半径に対する目の高さ。経度 lonDeg（東が正、ADR 0033）は体固定の点を自転軸まわりに回すので、自転角に足すのと同じ。
  */
-export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: number, radius: number, h: number): StandPose {
+export function rockyStandPose(obliquityDeg: number, spin: number, latDeg: number, radius: number, h: number, lonDeg = 0): StandPose {
+  spin += (lonDeg * Math.PI) / 180;
   const e = (obliquityDeg * Math.PI) / 180;
   const ce = Math.cos(e);
   const se = Math.sin(e);
@@ -197,7 +198,7 @@ export function standKindOf(spec: BodySpec): 'sun' | 'rocky' | null {
   return closeKindOf(spec) === 'rocky' ? 'rocky' : null;
 }
 
-/** 目の高さ（惑星の半径の単位） */
-export function rockyEyeHeight(d: DerivedBody): number {
-  return ROCKY_EYE_M / ((d.radius / KM) * 1000);
+/** 目の高さ（惑星の半径の単位）。altitudeM は地表からの高度 [m] */
+export function rockyEyeHeight(d: DerivedBody, altitudeM: number = ROCKY_EYE_M): number {
+  return altitudeM / ((d.radius / KM) * 1000);
 }
