@@ -3,7 +3,7 @@ import { SKY_BODY_MAX } from '../sandbox/skyBodies';
 import { METEOR_MAX } from '../sandbox/meteorView';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
-import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
+import { atmosphereUniforms, eclipseOnlyUniforms } from '../atmosphere/atmosphereTextures';
 import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
 import { AURORA_TOP_KM } from '../../physics/aurora';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
@@ -177,7 +177,7 @@ export class RockyScene {
     g = new THREE.Group();
     const atmo = REGIME_ATMOSPHERE[regime];
     // 大気の前計算の表（V3 第 2 段。大気ごとに 1 回）
-    const luts = atmo ? atmosphereUniforms(atmo) : {};
+    const luts = atmo ? atmosphereUniforms(atmo) : eclipseOnlyUniforms();
     this.mesh(new THREE.SphereGeometry(1, 192, 128), this.material(rockyVertex, rockyFragment(regime), { ...this.body, ...luts }), g);
     if (atmo) {
       // 大気の上端を少し外まで覆う殻（加算）。裏面を描くので、カメラが大気の中にいても描ける
@@ -200,7 +200,7 @@ export class RockyScene {
     let m = this.surfaces.get(regime);
     if (m) return m;
     const atmo = REGIME_ATMOSPHERE[regime];
-    const luts = atmo ? atmosphereUniforms(atmo) : {};
+    const luts = atmo ? atmosphereUniforms(atmo) : eclipseOnlyUniforms();
     m = this.mesh(
       new THREE.SphereGeometry(50, 64, 48),
       this.material(rockySurfaceVertex, rockySurfaceFragment(regime), { ...this.body, ...luts, ...this.sky, uPixelAngle: this.pixelAngle }, {
@@ -213,6 +213,18 @@ export class RockyScene {
     );
     this.surfaces.set(regime, m);
     return m;
+  }
+
+  /**
+   * 先にコンパイルするため（ADR 0053）：気候の区分の宇宙から見た面と地表の空の材質を作る。今描いていないものは隠したまま
+   */
+  prepare(regime: PlanetRegime): void {
+    const had = this.groups.has(regime);
+    const hadS = this.surfaces.has(regime);
+    const g = this.group(regime);
+    const s = this.surfaceDome(regime);
+    if (!had) g.visible = this.regime === regime && !this.surfaceOn;
+    if (!hadS) s.visible = this.regime === regime && this.surfaceOn;
   }
 
   setBody(b: RockyBody): void {

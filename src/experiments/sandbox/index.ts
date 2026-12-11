@@ -1,3 +1,4 @@
+import type { PlanetRegime } from '../../physics/planetClimate';
 import { streamFallbackRate, streamPositions } from '../../world/tdeStream';
 import { GwChirpAudio } from '../../audio/gwChirpAudio';
 import { BH_MERGE_SEPARATION_GM, circularStrain, petersMergeTime } from '../../physics/bhMerger';
@@ -1464,6 +1465,8 @@ class SandboxExperiment implements ExperimentModule {
     post.setSize(w, h);
     const j = post.beginFrame();
     this.configurePost(post);
+    // 岩石惑星の地表の空のシェーダーを近づく前から裏でコンパイルする（ADR 0053）
+    if (this.close && !ctx.capture && !this.close.prewarmDone) this.close.prewarm(ctx.renderer, post.sceneTarget, this.rockyRegimes());
     this.updateCamera(w / h);
     // 反応マスク（流星、ADR 0030）は renderClose が流星を描くときだけ入れる
     post.reactiveAlpha = false;
@@ -1742,6 +1745,7 @@ class SandboxExperiment implements ExperimentModule {
           }
         : undefined,
       frame: this.post?.frame ?? 0,
+      blocking: ctx.capture !== undefined,
       params,
       camRel: [(this.camPos[0] - bp[0]) / R, (this.camPos[1] - bp[1]) / R, (this.camPos[2] - bp[2]) / R],
       quaternion: this.camera.quaternion,
@@ -1988,6 +1992,17 @@ class SandboxExperiment implements ExperimentModule {
       out.push(d);
     }
     return out.sort((a, b) => a.mag - b.mag);
+  }
+
+  /** 世界にある岩石惑星の気候の区分（シェーダーを先にコンパイルする、ADR 0053） */
+  private rockyRegimes(): PlanetRegime[] {
+    const out = new Set<PlanetRegime>();
+    for (const b of this.world.bodies) {
+      if (closeKindOf(b.spec) !== 'rocky' || b.spec.class !== 'planet') continue;
+      const r = closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.climate.regime;
+      if (r) out.add(r);
+    }
+    return [...out];
   }
 
   /**
@@ -2880,6 +2895,8 @@ class SandboxExperiment implements ExperimentModule {
       lastIssue: this.lastIssue ?? '',
       dragging: this.drag !== null,
       sceneError: this.sceneError,
+      // シェーダーを裏でコンパイル中（ADR 0053）。HUD が画面の中央に知らせる
+      shaderPending: this.closeId !== null && this.close?.shaderPending === true,
       sceneCode: encodeSceneCode(this.currentScene()),
       observerMode: this.observer?.mode ?? 'free',
       observerBody: this.observer?.body ?? -1,

@@ -148,7 +148,12 @@ vec3 groundIllum(vec3 n, vec3 nb, vec3 sunDir) {
   vec3 sunAt = at_sunTransmittance(n * 1.00002, sunDir);
   return sunAt * max(dot(nb, sunDir), 0.0) + at_skyIrradiance(dot(n, sunDir)) * at_skyVis(n * 1.00002, sunDir);
 }
-// 地表の放射輝度は albedo·E·SUN_E（1/π を SUN_E に含めた単位）なので、空の放射輝度 L は π·SUN_E を掛ける
+// 地表の放射輝度は albedo·E·SUN_E（1/π を SUN_E に含めた単位）なので、空の放射輝度 L は π·SUN_E を掛ける。
+// 地表に立つときのシェーダー（AERIAL_DEFERRED）は、main が空の散乱と同じ 1 回の at_scatter でまとめて掛ける（ADR 0053：
+// Windows の FXC は呼ぶ場所ごとに積分を複製して、コンパイルが何分もかかった）
+#ifdef AERIAL_DEFERRED
+vec3 aerial(vec3 col, vec3 worldPos, vec3 V) { return col; }
+#else
 vec3 aerial(vec3 col, vec3 worldPos, vec3 V) {
   vec2 at = at_sphere(cameraPosition, -V, AT_TOP);
   float tSurf = length(worldPos - cameraPosition);
@@ -156,6 +161,7 @@ vec3 aerial(vec3 col, vec3 worldPos, vec3 V) {
   vec3 ins = at_scatter(cameraPosition, -V, max(at.x, 0.0), tSurf, uSunDir, uAtmoSteps, 1, tv);
   return col * tv + ins * SUN_E * AT_PI * starColor();
 }
+#endif
 `;
 
 function surface(regime: PlanetRegime): string {
@@ -818,6 +824,7 @@ const SURFACE_CLOUDS = /* glsl */ `
 export function rockySurfaceFragment(regime: PlanetRegime): string {
   const atmo = REGIME_ATMOSPHERE[regime];
   return /* glsl */ `
+#define AERIAL_DEFERRED
 ${fragmentPrelude(regime)}
 ${GLSL_SKYFIELD}
 uniform float uPixelAngle;
@@ -1428,12 +1435,14 @@ void main() {
   float eyeGain = uOccN > 0 ? pow(max(at_eclipse(ro, uSunDir, uSunRadius), 0.03), -0.6) : 1.0;
   gEyeGain = eyeGain;
   gSurfaceView = 1.0;
-  if (onSphere || feat != 0) {
+  bool ground = onSphere || feat != 0;
+  vec3 wp = ro;
+  vec4 gains = vec4(0.0);
+  if (ground) {
     // 地面：球との交点、地平線の丘（地平線までの距離の点で塗る）、風景の建物・山並み（その距離の点）
     float t = feat == 1 ? sqrt(max(r * r - 1.0, 0.0)) : feat >= 2 ? tF : max(g.x, 0.0);
     vec3 n = normalize(ro + rd * t);
-    vec3 wp = feat == 1 ? n : ro + rd * t;
-    vec4 gains;
+    wp = feat == 1 ? n : ro + rd * t;
     // 足元のむら（約 2 × 目の高さと 30 倍の大きさ）。画素より細かくなる遠くでは消す [ILLUSTRATIVE]
     float k = 0.5 / uEyeH;
     float foot = t * uPixelAngle / max(-dot(rd, n), 0.03);
@@ -1493,15 +1502,33 @@ void main() {
       vec3 wc = ls_hash2(ci + bld.z * 0.71) < 0.3 ? vec3(0.85, 0.9, 1.0) : vec3(1.0, 0.75, 0.45);
       col += WINDOW_L * wl * wc * nightF;
     }
+  }
+  // 視線の大気：地面の大気遠近法（地面まで、標本は地面の側に寄せる）と空の散乱（大気の上端まで、足元の側に寄せる）を
+  // 1 回の at_scatter で（ADR 0053）。地面の色は大気を通る前の値なので、雪・むら・夜の明かりも透過率の内側に入る
+  vec3 tv = vec3(1.0);
+  ${
+    atmo
+      ? `vec2 top = at_sphere(ro, rd, AT_TOP);
+  float scA = 0.0;
+  float scB = max(top.y, 0.0);
+  int scW = 2;
+  if (ground) {
+    scA = max(top.x, 0.0);
+    scB = length(wp - ro);
+    scW = 1;
+  }
+  vec3 ins = at_scatter(ro, rd, scA, scB, uSunDir, uAtmoSteps, scW, tv);`
+      : ''
+  }
+  if (ground) {
+    ${atmo ? 'col = col * tv + ins * SUN_E * AT_PI * starColor();' : ''}
     if (uBand == 4) col = vec3(infrared(max(T, 0.25 * uTss)));
     col = bandMix(col, gains) * eyeGain;
   } else {
-    vec3 tv = vec3(1.0);
     col = vec3(0.0);
     ${
       atmo
-        ? `vec2 top = at_sphere(ro, rd, AT_TOP);
-    vec3 ins = at_scatter(ro, rd, 0.0, max(top.y, 0.0), uSunDir, uAtmoSteps, 2, tv);
+        ? `
     ${regime === 'temperate' || regime === 'icy' ? `// 薄明光線・反薄明光線（ADR 0045）：雲の影の中の空気の分を引く
     if (uBand != 4) ins = max(ins - crepuscularLoss(ro, rd, east, north, max(top.y, 0.0)), vec3(0.0));` : ''}
     col = ins * SUN_E * AT_PI * starColor();

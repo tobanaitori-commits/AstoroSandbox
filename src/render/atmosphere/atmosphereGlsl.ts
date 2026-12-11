@@ -10,7 +10,8 @@
 import { IRR_LUT_W, MS_LUT_SIZE, TRANS_LUT_H, TRANS_LUT_W } from '../../physics/atmosphereLuts';
 import type { AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { QualityPreset } from '../../core/types';
-import { ECLIPSE_MAX_OCCLUDERS, SUN_LIMB_DARKENING_U } from '../../physics/eclipse';
+import { ECLIPSE_MAX_OCCLUDERS } from '../../physics/eclipse';
+import { ECL_LUT_D, ECL_LUT_K, ECL_LUT_KG, ECL_LUT_KW, ECL_LUT_U1, ECL_S0 } from '../../physics/eclipseLut';
 
 /** 視線に沿った標本の数（品質ごと。撮影は offline） */
 export const ATMOSPHERE_STEPS: Record<QualityPreset | 'offline', number> = { low: 8, medium: 12, high: 16, ultra: 24, offline: 32 };
@@ -18,15 +19,25 @@ export const ATMOSPHERE_STEPS: Record<QualityPreset | 'offline', number> = { low
 const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : x.toPrecision(8));
 const v3 = (a: readonly number[], s: number) => `vec3(${a.map((x) => f(x * s)).join(', ')})`;
 
+/**
+ * 天空照度の表のテクスチャ uAtIrr の大きさ：1 行目が天空照度（IRR_LUT_W 個）、2 行目から下が日食の見え方の表
+ * （ECL_LUT_K 行 × ECL_LUT_D 列、ADR 0053）
+ */
+export const AT_IRR_TEX_W = Math.max(IRR_LUT_W, ECL_LUT_D);
+export const AT_IRR_TEX_H = 1 + ECL_LUT_K;
+
 /** 日食の遮蔽天体の最大数（ADR 0029） */
 export const MAX_OCCLUDERS = ECLIPSE_MAX_OCCLUDERS;
 
 /**
  * 日食の遮蔽（ADR 0029）：点 p から見た恒星の円盤のうち、遮蔽天体（uOcc[i].xyz 中心・.w 半径、惑星の半径の単位）に
- * 隠されずに見えている明るさの割合。周縁減光を入れた src/physics/eclipse.ts の limbDarkenedVisibility と同じ積分（小角の平面近似）。
+ * 隠されずに見えている明るさの割合。周縁減光を入れた src/physics/eclipse.ts の limbDarkenedVisibility（小角の平面近似）を
+ * 表（src/physics/eclipseLut.ts、ADR 0053）から引く。表は天空照度の表 uAtIrr の 2 行目から下に入れてある（テクスチャの上限 16 のため）。
  * 恒星は無限遠（向き sunDir・見かけの半径 uAtSunRadius）とみなす。
  */
-export const GLSL_ECLIPSE = /* glsl */ `
+function eclipseGlsl(declareLut: boolean): string {
+  return /* glsl */ `
+${declareLut ? 'uniform highp sampler2D uAtIrr;' : ''}
 uniform vec4 uOcc[${MAX_OCCLUDERS}];
 uniform int uOccN;
 float ecl_overlap(float a, float b, float d) {
@@ -39,34 +50,19 @@ float ecl_overlap(float a, float b, float d) {
   float k = sqrt(max(0.0, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b)));
   return clamp((a2 * acos(ca) + b2 * acos(cb) - 0.5 * k) / (3.14159265 * a2), 0.0, 1.0);
 }
-// 周縁減光（u = 0.6）を入れた見えている明るさの割合。src/physics/eclipse.ts の limbDarkenedVisibility と同じ積分
-float ecl_cov(float x, float a, float b, float d) {
-  float rho = x * a;
-  if (d < 1e-7 * a || rho <= 0.0) return rho < b ? 1.0 : 0.0;
-  return acos(clamp((rho * rho + d * d - b * b) / (2.0 * rho * d), -1.0, 1.0)) / 3.14159265;
-}
+// 周縁減光（u = 0.6）を入れた見えている明るさの割合（src/physics/eclipse.ts の limbDarkenedVisibility）。
+// 表 src/physics/eclipseLut.ts を双線形補間で引く（ADR 0053。ガウス求積の式は FXC のコンパイルを何分も重くしていた）
 float ecl_visLD(float a, float b, float d) {
   if (d >= a + b) return 1.0;
   if (d <= b - a) return 0.0;
-  const float U = ${SUN_LIMB_DARKENING_U.toFixed(2)};
-  const vec4 GX = vec4(-0.86113631, -0.33998104, 0.33998104, 0.86113631);
-  const vec4 GW = vec4(0.34785485, 0.65214515, 0.65214515, 0.34785485);
-  float c1 = min(1.0, abs(b - d) / a);
-  float c2 = min(1.0, (b + d) / a);
-  vec4 cuts = vec4(0.0, min(c1, c2), max(c1, c2), 1.0);
-  float num = 0.0;
-  for (int k = 0; k < 3; k++) {
-    float m0 = sqrt(max(0.0, 1.0 - cuts[k] * cuts[k]));
-    float m1 = sqrt(max(0.0, 1.0 - cuts[k + 1] * cuts[k + 1]));
-    float h = 0.5 * (m0 - m1);
-    if (h <= 0.0) continue;
-    for (int j = 0; j < 4; j++) {
-      float mu = m1 + h * (1.0 + GX[j]);
-      float x = sqrt(max(0.0, 1.0 - mu * mu));
-      num += GW[j] * h * (1.0 - U * (1.0 - mu)) * (1.0 - ecl_cov(x, a, b, d)) * mu;
-    }
-  }
-  return clamp(num / ((1.0 - U) * 0.5 + U / 3.0), 0.0, 1.0);
+  float k = b / a;
+  float D = d / a;
+  float c = abs(1.0 - k);
+  float u = k < 1.0 && D <= c ? ${f(ECL_LUT_U1)} * D / c
+      : ${f(ECL_LUT_U1)} + ${f(1 - ECL_LUT_U1)} * acos(clamp(1.0 - 2.0 * (D - c) / (1.0 + k - c), -1.0, 1.0)) / 3.14159265;
+  float s = clamp((0.5 + atan((k - 1.0) / ${f(ECL_LUT_KW)}) / 3.14159265 - ${f(ECL_S0)}) / ${f(1 - ECL_S0)}, 0.0, 1.0);
+  vec2 v = textureLod(uAtIrr, vec2((0.5 + u * ${f(ECL_LUT_D - 1)}) / ${f(AT_IRR_TEX_W)}, (1.5 + s * ${f(ECL_LUT_K - 1)}) / ${f(AT_IRR_TEX_H)}), 0.0).rg;
+  return k < ${f(ECL_LUT_KG)} ? clamp(1.0 - v.y * k * k, 0.0, 1.0) : v.x;
 }
 float at_eclipse(vec3 p, vec3 sunDir, float sunRadius) {
   float vis = 1.0;
@@ -84,6 +80,10 @@ float at_eclipse(vec3 p, vec3 sunDir, float sunRadius) {
   return vis;
 }
 `;
+}
+
+/** 大気のない区分の日食の遮蔽（表 uAtIrr を自分で宣言する。テクスチャは atmosphereTextures の eclipseOnlyUniforms） */
+export const GLSL_ECLIPSE = eclipseGlsl(true);
 
 /** prefix 付きの関数群（at_scatter / at_sunTransmittance など）を返す。eclipse なら日食の遮蔽（GLSL_ECLIPSE）を光に掛ける */
 export function atmosphereGlsl(a: AtmosphereParams, opts: { eclipse?: boolean } = {}): string {
@@ -141,7 +141,7 @@ vec3 at_transLut(float r, float mu) {
 
 // 太陽の円盤の見かけの半径 [rad]（0 なら 1 au から見た太陽 0.00465）。呼ぶ側が uniform で渡す
 uniform float uAtSunRadius;
-${ecl ? GLSL_ECLIPSE : ''}
+${ecl ? eclipseGlsl(false) : ''}
 // 日食で見えている円盤の割合（遮蔽天体がなければ 1）
 float at_eclipseVis(vec3 p, vec3 sunDir) {
   ${ecl ? 'return uOccN > 0 ? at_eclipse(p, sunDir, uAtSunRadius > 0.0 ? uAtSunRadius : 0.00465) : 1.0;' : 'return 1.0;'}
@@ -187,7 +187,7 @@ vec3 at_ms(float r, float muS) {
 // 地表の水平面が受ける空の光（太陽の放射照度 1）
 vec3 at_skyIrradiance(float muS) {
   float x = clamp(0.5 * muS + 0.5, 0.0, 1.0);
-  return texture(uAtIrr, vec2((0.5 + x * ${f(IRR_LUT_W - 1)}) / ${f(IRR_LUT_W)}, 0.5)).rgb;
+  return texture(uAtIrr, vec2((0.5 + x * ${f(IRR_LUT_W - 1)}) / ${f(AT_IRR_TEX_W)}, 0.5 / ${f(AT_IRR_TEX_H)})).rgb;
 }
 
 float at_rayleighPhase(float mu) { return 0.0596831 * (1.0 + mu * mu); }

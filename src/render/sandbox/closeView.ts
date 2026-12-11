@@ -5,6 +5,7 @@
  * 他の天体と空は ExactView の全天キューブマップ（カメラの位置から、描く天体を除いて描いたもの）を背景にする。
  * 太陽（ADR 0025）は sun-showcase の SunScene。光球に立つ見え方は足元が原点（太陽の中心は (0, −1, 0)、sunLayout.ts）。
  */
+import type { PlanetRegime } from '../../physics/planetClimate';
 import type { SkyBodyMode } from './skyBodies';
 import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
@@ -63,6 +64,14 @@ export class CloseView {
   private readonly tmp = new THREE.Vector3();
   private readonly tmpSun = new THREE.Vector3();
   private readonly tmpOcc = new THREE.Vector3();
+  /**
+   * シェーダーを裏でコンパイルする（ADR 0053）：Windows の Chrome（D3D11）では地表の空のシェーダーのコンパイルが CPU で数十秒〜数分かかり、
+   * その間ページが固まった。KHR_parallel_shader_compile（three.js の compileAsync）で待たずに進め、できるまでは描かない（shaderPending）
+   */
+  private readonly compiled = new WeakSet<THREE.Material>();
+  private readonly compiling = new Set<THREE.Object3D>();
+  /** 直近の render で、シェーダーのコンパイルを待って描かなかったか */
+  shaderPending = false;
 
   constructor(
     private readonly noise: THREE.Data3DTexture,
@@ -110,6 +119,8 @@ export class CloseView {
       sun?: SunCloseOptions;
       /** TAA のフレーム番号（SunScene の粒状斑のゆらぎ） */
       frame?: number;
+      /** 撮影：シェーダーのコンパイルを待って必ず描く（ADR 0053）。ふだんは裏でコンパイルし、できるまで描かない */
+      blocking?: boolean;
       /** 岩石惑星のとき：模様の種（天体の ID）と大気の行進の歩数、地表に立つときの目の高さ（半径の単位） */
       rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null; cloudAmount?: number; site?: readonly [number, number, number]; radiusKm?: number; landscape?: number; auroraKp?: number | null };
       /** 日食の遮蔽天体（ADR 0029）：中心（天体から、赤道半径の単位。回す前の向き）と半径 */
@@ -257,9 +268,59 @@ export class CloseView {
       target.scissorTest = true;
     } else target.scissorTest = false;
     renderer.clear(true, true, false);
-    renderer.render(scene, cam);
+    // 撮影（o.blocking）は待って描く（決定的な映像のため）
+    this.shaderPending = !o.blocking && !this.shadersReady(renderer, scene, cam);
+    if (!this.shaderPending) renderer.render(scene, cam);
     target.scissorTest = false;
     if (o.jitter) cam.clearViewOffset();
+  }
+
+  /**
+   * 岩石惑星の地表の空・宇宙から見た面のシェーダーを、近づく前から裏でコンパイルする（ADR 0053）。
+   * 描く先（target）は本番と同じもの（出力の色空間でプログラムが分かれる）。1 回だけ
+   */
+  prewarm(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, regimes: readonly PlanetRegime[]): void {
+    if (this.prewarmed || regimes.length === 0) return;
+    this.prewarmed = true;
+    if (!this.rocky) this.rocky = new RockyScene(this.noise, this.blackbody, new THREE.CubeTexture(), this.encodeLdr, this.encodeLdr);
+    for (const g of regimes) this.rocky.prepare(g);
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    const cam = new THREE.PerspectiveCamera();
+    this.compileAll(renderer, this.rocky.scene, cam);
+    renderer.setRenderTarget(prev);
+  }
+  private prewarmed = false;
+  get prewarmDone(): boolean {
+    return this.prewarmed;
+  }
+
+  private compileAll(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, cam: THREE.Camera): void {
+    if (this.compiling.has(scene)) return;
+    this.compiling.add(scene);
+    const mats: THREE.Material[] = [];
+    scene.traverse((obj) => {
+      const m = (obj as THREE.Mesh).material;
+      if (m && !Array.isArray(m)) mats.push(m);
+    });
+    void renderer
+      .compileAsync(scene, cam)
+      .then(() => {
+        for (const m of mats) this.compiled.add(m);
+      })
+      .finally(() => this.compiling.delete(scene));
+  }
+
+  /** 見えている材質がすべてコンパイル済みか。まだなら裏のコンパイルを始める（描く先を設定した後に呼ぶ：出力の色空間でプログラムが分かれる） */
+  private shadersReady(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, cam: THREE.Camera): boolean {
+    let ok = true;
+    scene.traverseVisible((obj) => {
+      const m = (obj as THREE.Mesh).material;
+      if (m && !Array.isArray(m) && !this.compiled.has(m)) ok = false;
+    });
+    if (ok) return true;
+    this.compileAll(renderer, scene, cam);
+    return false;
   }
 
   dispose(): void {

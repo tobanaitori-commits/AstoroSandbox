@@ -9,6 +9,7 @@
     "controlsHintSurface": "Drag: look around / Wheel: field of view / H: toggle HUD",
     "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover.",
     "controlsHintClocks": "Drag: look around / Wheel: field of view / Right-click: place & actions / Click: select / Space: pause / Ctrl+Z: undo / H: HUD",
+    "shaderPreparing": "Preparing the view (compiling shaders; the first time takes a while)…",
     "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom towards the cursor / Ctrl+Wheel: field of view (magnifies the background) / Shift+Drag: pan / Right-click: place & actions / Click: select / Double-click: zoom to a body, then double-click its surface to land there / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
   },
   "hud": {

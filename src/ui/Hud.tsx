@@ -851,6 +851,13 @@ export function Hud({
         </div>
       )}
 
+      {/* シェーダーを裏でコンパイル中（ADR 0053）：画面が黒いあいだの知らせ */}
+      {tel.experiment.state?.shaderPending === true && (
+        <div role="status" className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-950/80 px-4 py-2 text-sm text-slate-200">
+          {t('app.shaderPreparing')}
+        </div>
+      )}
+
       {/* 右下（右のパネルの左）：操作の説明・エラー */}
       <div
         role={tel.contextLost ? 'alert' : undefined}
