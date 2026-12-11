@@ -1173,6 +1173,8 @@
     "sbAuroraShape": "Aurora curtain shapes (bends, patches, rays, motion) and camera-like rendering of red and blue",
     "sbCme": "CME propagation: drag-based model (Vršnak et al. 2013, γ = 0.2×10⁻⁷ km⁻¹, solar wind 400 km/s), cone width decides a hit",
     "sbStorm": "Geomagnetic storm: Dst from the Burton equation (τ 7.7 h, 3 h in the main phase, pressure correction); Kp from a fit to the dawn–dusk electric field. Sheath and cloud wind profiles are illustrative",
+    "sbFlare": "Flare evolution: GOES light curve (Gaussian rise and exponential decay, longer for larger flares), Neupert effect (impulsive phase = derivative of the rise), ribbon separation slowing with τ = 30 min, loop cooling (X-ray → UV → Hα)",
+    "sbFlareShape": "Flare shape: J-shaped, sheared and wiggling ribbons, loop strands, coronal rain and the δ-spot pair are illustrative. The site is a fictional active region placed from the CME direction",
     "sbTelescopeOptics": "Telescope optics: magnification = F/f_e, exit pupil = D/M, diffraction resolution 1.22 λ/D (λ = 550 nm)",
     "sbTelescopePsf": "Star images are a Gaussian whose FWHM is the quadrature sum of diffraction and seeing (no Airy rings). True field ≈ apparent field ÷ magnification; limiting magnitude 2.7 + 5 log D is empirical",
     "sbEntry": "Atmospheric entry: relative speed and angle when reaching the surface (the difference from the top of the atmosphere is ignored). For Earth-like atmospheres only, the burst altitude uses the same entry model as comet-showcase (exponential atmosphere, drag, ablation, pancake fragmentation). Strength: 10⁴ Pa for comets, 1.5 MPa otherwise. The impactor is absorbed by the planet (mass and momentum conserved)",
@@ -1476,6 +1478,12 @@
     "sbSwDst": "Space weather: Dst [nT]",
     "sbSwKp": "Space weather: Kp",
     "sbSwGScale": "Space weather: storm level (NOAA)",
+    "sbFlarePhase": "Flare: phase",
+    "sbFlareGoes": "Flare: current X-ray flux (GOES class)",
+    "sbFlareRibbonKm": "Flare: separation of the two ribbons [km]",
+    "sbFlareLoopKm": "Flare: height of the newest (hottest) loop [km]",
+    "sbFlareWhite": "Flare: white-light flare",
+    "sbFlareDistKm": "Flare: distance from the site to the neutral line [km]",
     "sbScopeMag": "Telescope: magnification [×]",
     "sbScopeTfovArcmin": "Telescope: true field [′]",
     "sbScopeExitPupilMm": "Telescope: exit pupil [mm]",
@@ -2028,6 +2036,21 @@
         "recovery": "Recovery phase",
         "over": "Over",
         "miss": "CME misses Earth"
+      }
+    },
+    "flare": {
+      "stand": "Stand on the photosphere near the flare",
+      "note": "The flare starts at the launch time. Stand on the photosphere and run time slowly to see the bright impulsive kernels (in white light too for strong flares), the two ribbons moving apart on both sides of the neutral line, and the arcade of loops rising between them. Newer loops sit outside and are hot (X-ray); they cool to shine in UV and then in Hα, with coronal rain falling to the footpoints. Switch the wavelength with the observation band.",
+      "phase": {
+        "before": "Not started",
+        "impulsive": "Impulsive phase (rise)",
+        "gradual": "Gradual phase",
+        "decay": "Decay",
+        "over": "Over (loops cooling and fading)"
+      },
+      "white": {
+        "on": "Visible (impulsive kernels)",
+        "off": "Not visible"
       }
     },
     "telescope": {

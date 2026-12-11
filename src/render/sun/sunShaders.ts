@@ -24,6 +24,7 @@ import {
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
 import { GLSL_SKYFIELD } from '../raytracer/skyfield';
 import { SPOT_COUNT } from './sunLayout';
+import { LOOP_COOLING } from '../../physics/solarFlare';
 
 const f = (v: number) => v.toFixed(8);
 
@@ -92,6 +93,47 @@ void main() {
 }
 `;
 
+/** フレア（ADR 0049）の uniform。向きは光球の法線 n と同じ座標系（自転しない） */
+const FLARE_UNIFORMS = /* glsl */ `
+uniform float uFlareOn;
+uniform vec3 uFlareSite;   // 中性線の中点（中心からの単位ベクトル）
+uniform vec3 uFlareAxis;   // 中性線の向き（接線）
+uniform vec4 uFlareGeom;   // x：リボンの間隔の半分 s、y：長さの半分 L、z：リボンの幅、w：リボンの向かい合うずれ [rad]
+uniform vec4 uFlareLight;  // x：リボンの明るさ、y：衝撃相（0〜1）、z：白色光の核のコントラスト × 衝撃相
+`;
+
+/**
+ * 二本のリボン：中性線の両側に s 離れた帯。外側（進む側）の縁が鋭く、内側へ尾を引く。
+ * 端は中性線の側へ曲がる J 字形、両側は中性線に沿って逆向きにずれる（シア）。核は進む縁の小さな点 [ILLUSTRATIVE の形]。
+ * 戻り値 x：リボン、y：衝撃相の核、z：通り過ぎた後（ループの足元）
+ */
+const FLARE_RIBBONS = /* glsl */ `
+vec4 flareRibbons(vec3 n) {
+  if (uFlareOn < 0.5) return vec4(0.0);
+  if (dot(n, uFlareSite) < 0.97) return vec4(0.0);
+  vec3 across = cross(uFlareSite, uFlareAxis);
+  float u = dot(n, uFlareAxis);
+  float w = dot(n, across);
+  float s = uFlareGeom.x;
+  float L = uFlareGeom.y;
+  float wid = uFlareGeom.z;
+  float side = w >= 0.0 ? 1.0 : -1.0;
+  float uu = (u - side * uFlareGeom.w) / L;
+  // 縁の揺らぎ（時間で変わらない、場所に固定）と J 字のかぎ
+  float wig = (p1Fbm(vec3(u * 70.0 / L, side * 3.1, 1.7), 3) - 0.5) * 0.35 * s + (p1Noise(vec3(u * 260.0 / L, side, 4.2)) - 0.5) * 1.2 * wid;
+  float hook = smoothstep(0.62, 1.05, side * uu);
+  float wc = s * (1.0 + 0.12 * uu * uu) * (1.0 - 0.75 * hook) + wig;
+  float d = side * w - wc;
+  float prof = d > 0.0 ? exp(-(d * d) / (wid * wid)) : exp(d / (2.6 * wid));
+  float env = 1.0 - smoothstep(0.82, 1.12, abs(uu));
+  float knots = 0.45 + 1.1 * p1Fbm(vec3(u * 160.0 / L, w * 160.0 / L, side * 2.3), 3);
+  float ribbon = prof * env * knots;
+  float kern = exp(-(d * d) / (0.36 * wid * wid)) * env * smoothstep(0.6, 0.78, p1Noise(vec3(u * 420.0 / L, side * 5.0, 9.3 + floor(uTime * 0.25))));
+  float swept = (1.0 - smoothstep(0.85 * wc, wc, side * w)) * env;
+  return vec4(ribbon, kern, swept, 0.0);
+}
+`;
+
 /** 光球（球全体と、光球視点の曲面パッチで共用） */
 export const photosphereFragment = /* glsl */ `
 ${HEADER}
@@ -105,8 +147,30 @@ uniform float uRotation;     // 模様の自転角 [rad]
 uniform vec4 uSpots[${SPOT_COUNT}];
 uniform float uSpotStrength;
 uniform float uCut;          // 1：第 1 象限を切り欠く（内部断面）
+${FLARE_UNIFORMS}
+uniform vec4 uFlareSpots[2]; // フレアの活動領域の δ 型の黒点の対（n の座標系）
 in vec3 vObj;
 in vec3 vWorld;
+
+// 黒点 1 つ分：本影・半影（繊維状）と活動領域の重み
+void sunSpot(vec3 q, vec4 spot, float warp, inout float umbra, inout float penumbra, inout float active_, inout float fibril) {
+  vec3 s = spot.xyz;
+  float rad = max(spot.w, 1e-4);
+  float d = length(q - s) / rad;
+  if (d > 6.0) return;
+  active_ = max(active_, 1.0 - smoothstep(1.0, 6.0, d));
+  float dw = d * warp;
+  if (dw < 1.15) {
+    vec3 e1 = normalize(cross(s, vec3(0.0, 0.0, 1.0) + vec3(0.001, 0.002, 0.0)));
+    vec3 e2 = cross(s, e1);
+    float phi = atan(dot(q, e2), dot(q, e1) + 1e-7);
+    fibril = p1Noise(vec3(phi / P1_TWO_PI * 5.0, dw * 0.3, rad * 37.0));
+    penumbra = max(penumbra, 1.0 - smoothstep(0.88, 1.08, dw));
+    umbra = max(umbra, 1.0 - smoothstep(0.38, 0.52, dw));
+  }
+}
+
+${FLARE_RIBBONS}
 
 float sunLimb(float mu, int band) {
   float m = 1.0 - clamp(mu, 0.0, 1.0);
@@ -133,25 +197,17 @@ void main() {
   float active_ = 0.0;
   float fibril = 0.5;
   float warp = 1.0 + 0.45 * (p1Fbm(q * 9.0 * uFeatureScale, 3) - 0.5);
-  for (int i = 0; i < ${SPOT_COUNT}; i++) {
-    vec3 s = uSpots[i].xyz;
-    float rad = max(uSpots[i].w, 1e-4);
-    float d = length(q - s) / rad;
-    if (d > 6.0) continue;
-    active_ = max(active_, 1.0 - smoothstep(1.0, 6.0, d));
-    float dw = d * warp;
-    if (dw < 1.15) {
-      vec3 e1 = normalize(cross(s, vec3(0.0, 0.0, 1.0) + vec3(0.001, 0.002, 0.0)));
-      vec3 e2 = cross(s, e1);
-      float phi = atan(dot(q, e2), dot(q, e1) + 1e-7);
-      fibril = p1Noise(vec3(phi / P1_TWO_PI * 5.0, dw * 0.3, rad * 37.0));
-      penumbra = max(penumbra, 1.0 - smoothstep(0.88, 1.08, dw));
-      umbra = max(umbra, 1.0 - smoothstep(0.38, 0.52, dw));
-    }
-  }
+  for (int i = 0; i < ${SPOT_COUNT}; i++) sunSpot(q, uSpots[i], warp, umbra, penumbra, active_, fibril);
   umbra *= uSpotStrength;
   penumbra *= uSpotStrength;
   active_ *= uSpotStrength;
+  // フレアの活動領域（ADR 0049）：黒点の表示を切っても出す（フレアの足場）。場所は自転しない n の座標系
+  if (uFlareOn > 0.5) {
+    float wf = 1.0 + 0.45 * (p1Fbm(n * 9.0 * uFeatureScale, 3) - 0.5);
+    sunSpot(n, uFlareSpots[0], wf, umbra, penumbra, active_, fibril);
+    sunSpot(n, uFlareSpots[1], wf, umbra, penumbra, active_, fibril);
+  }
+  vec4 fr = flareRibbons(n);
 
   // 粒状斑：明るい上昇流のセルと暗い下降流のレーン。1 ピクセル未満になる所は平均値へ
   vec3 cp = q * uCellScale;
@@ -170,8 +226,11 @@ void main() {
   if (uBand == 0) {
     // 周縁ほど高い（低温の）層が見えるので、色温度もわずかに下げる
     col = p1BlackbodyChroma(T * (0.9 + 0.1 * mu)) * p1PlanckRatio(uBandTheta, T, ${f(SOLAR_EFFECTIVE_TEMP_K)}) * limb;
+    // 白色光フレアの核：衝撃相だけ、青白い連続光
+    col += vec3(0.92, 0.96, 1.08) * uFlareLight.z * (fr.y + 0.3 * fr.x);
   } else if (uBand == 4) {
     col = vec3(0.85 * p1PlanckRatio(uBandTheta, T, ${f(SOLAR_EFFECTIVE_TEMP_K)}) * limb);
+    col += vec3(0.6 * uFlareLight.z * fr.y);
   } else if (uBand == 1) {
     // Hα：彩層の細い繊維、明るいプラージュ、暗いフィラメント
     vec3 sp = q * uFeatureScale;
@@ -183,6 +242,8 @@ void main() {
     float I = 0.48 + 0.75 * (thread - 0.5) + 0.1 * (lane - 0.5) * (1.0 - aa) + 1.1 * plage;
     I *= 1.0 - 0.72 * filament;
     I *= 1.0 - 0.8 * umbra - 0.35 * penumbra;
+    // 二本のリボン（Hα の中心で静かな彩層の数倍）と衝撃相の明るい核
+    I += uFlareLight.x * fr.x + 2.5 * uFlareLight.y * fr.y;
     col = vec3(max(I, 0.02) * limb);
   } else if (uBand == 2) {
     // 紫外線：超粒状斑のネットワークと、活動領域の明るいループ
@@ -191,6 +252,8 @@ void main() {
     float loops = 1.0 - abs(2.0 * p1Fbm(q * 21.0 * uFeatureScale + vec3(uTime * 0.012), 4) - 1.0);
     float I = 0.16 + 0.22 * network + 3.2 * active_ * active_ * pow(clamp(loops, 0.0, 1.0), 5.0) + 0.4 * active_;
     I *= 1.0 - 0.6 * umbra;
+    // 紫外線のリボンと、リボンが通り過ぎた後のループの足元の明るさ
+    I += 1.6 * uFlareLight.x * (fr.x + 0.3 * fr.z) + 3.0 * uFlareLight.y * fr.y;
     col = vec3(I * limb);
   } else {
     // X 線：光学的に薄い高温コロナ。活動領域が明るく、コロナホール（極など）は暗い。周縁は明るくなる
@@ -199,6 +262,8 @@ void main() {
     float haze = p1Fbm(q * 6.0 * uFeatureScale + vec3(uTime * 0.01), 4);
     float knots = smoothstep(0.48, 0.72, p1Fbm(q * 19.0 * uFeatureScale - vec3(uTime * 0.02), 4));
     float I = mix(0.05 + 0.18 * haze, 0.012, hole) + active_ * active_ * (0.5 + 4.0 * knots);
+    // 硬 X 線の足元の源（衝撃相）
+    I += 1.5 * uFlareLight.y * fr.y + 0.25 * uFlareLight.x * fr.x;
     col = vec3(I / sqrt(max(mu, 0.12)));
   }
   fragColor = sunOutput(col, 1.0);
@@ -329,8 +394,136 @@ void main() {
   if (uBand == 0) col = vec3(1.0, 0.22, 0.3) * I * 0.16;
   else if (uBand == 1) col = vec3(I * 0.85);
   else if (uBand == 2) col = vec3(I * 1.2);
-  else if (uBand == 3) col = vec3(I * I * 0.55);
+  // 軟 X 線：プロミネンスは 1 万 K の冷たいガスなので光らない（周りのコロナより暗い空洞に見える。加算合成なので 0 に近い値）
+  else if (uBand == 3) col = vec3(I * 0.015);
   else col = vec3(I * 0.06);
+  fragColor = sunOutput(col, 1.0);
+}
+`;
+
+/**
+ * ポストフレアループのアーケード（ADR 0049）：箱の中をレイマーチング。座標は x：中性線に沿う、y：鉛直、z：中性線を横切る。
+ * 半径 ρ のループはリボンがそこにあった時刻にできたもの（外ほど新しい入れ子）。年齢で X 線 → 紫外線 → Hα と冷える
+ * （solarFlare.ts の loopBandWeights と同じ式）。Hα では足元へ落ちるコロナの雨。X 線では衝撃相のループの上の源（Masuda 1994）。
+ */
+export const flareArcadeFragment = /* glsl */ `
+${HEADER}
+uniform int uBand;
+uniform float uFrame;
+uniform vec3 uSunCenter;
+uniform vec3 uOrigin;
+uniform mat3 uToLocal;
+uniform vec3 uBoxMin;
+uniform vec3 uBoxMax;
+uniform int uSteps;
+uniform vec4 uArc;       // x：s₀、y：V τ [rad]、z：τ [s]、w：始まりからの時間 [s]
+uniform vec4 uArcShape;  // x：長さの半分 L、y：ずれ（シア）、z：今のループの半径 s、w：明るさ
+uniform float uArcImp;   // 衝撃相（0〜1）
+in vec3 vObj;
+// ループの管の半径・並ぶ間隔 [R_sun]（約 800 km・2,800 km）と 1 区画の本数 [ILLUSTRATIVE]
+const float LOOP_W = 0.00115;
+const float LOOP_DX = 0.004;
+const int LOOP_N = 4;
+in vec3 vWorld;
+
+vec3 arcBands(float age) {
+  float xr = exp(-max(age, 0.0) / ${f(LOOP_COOLING.xrayTauS)});
+  float a = (age - ${f(LOOP_COOLING.uvPeakS)}) / ${f(LOOP_COOLING.uvWidthS)};
+  float b = (age - ${f(LOOP_COOLING.haPeakS)}) / ${f(LOOP_COOLING.haWidthS)};
+  float uv = exp(-a * a);
+  float ha = exp(-b * b);
+  return vec3(xr, uv, ha);
+}
+
+void main() {
+  vec3 wr = normalize(vWorld - cameraPosition);
+  vec3 ro = uToLocal * (cameraPosition - uOrigin);
+  vec3 rd = uToLocal * wr;
+  vec3 safeRd = mix(rd, vec3(1e-6), vec3(lessThan(abs(rd), vec3(1e-6))));
+  vec3 t0 = (uBoxMin - ro) / safeRd;
+  vec3 t1 = (uBoxMax - ro) / safeRd;
+  vec3 tlo = min(t0, t1);
+  vec3 thi = max(t0, t1);
+  float tn = max(max(tlo.x, tlo.y), max(tlo.z, 0.0));
+  float tf = min(thi.x, min(thi.y, thi.z));
+  vec3 oc = cameraPosition - uSunCenter;
+  float bq = dot(oc, wr);
+  float disc = bq * bq - (dot(oc, oc) - 1.0);
+  if (disc > 0.0) {
+    float th = -bq - sqrt(disc);
+    if (th > 0.0) tf = min(tf, th);
+  }
+  if (tf <= tn) discard;
+
+  float s0 = uArc.x;
+  float vt = uArc.y;
+  float tau = uArc.z;
+  float tNow = uArc.w;
+  float L = uArcShape.x;
+  float sNow = uArcShape.z;
+  // 中性線を軸とする円柱（半径 = 今のループ + 光球の曲がりの余裕）の中だけを進む
+  float Rc = sNow + 3.0 * LOOP_W + 0.5 * uBoxMax.x * uBoxMax.x;
+  float ca = rd.y * rd.y + rd.z * rd.z;
+  float cb = ro.y * rd.y + ro.z * rd.z;
+  float cc = ro.y * ro.y + ro.z * ro.z - Rc * Rc;
+  float cd = cb * cb - ca * cc;
+  if (cd <= 0.0 || ca < 1e-12) discard;
+  cd = sqrt(cd);
+  tn = max(tn, (-cb - cd) / ca);
+  tf = min(tf, (-cb + cd) / ca);
+  if (tf <= tn) discard;
+  float dt = (tf - tn) / float(uSteps);
+  float t = tn + dt * p1Ign(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0));
+  vec3 acc = vec3(0.0); // X 線・紫外線・Hα
+  float top = 0.0;
+  for (int i = 0; i < 160; i++) {
+    if (i >= uSteps) break;
+    vec3 q = ro + rd * t;
+    t += dt;
+    // 光球の曲がり（足元の高さ）を引いた鉛直の高さ
+    float y = q.y + 0.5 * (q.x * q.x + q.z * q.z);
+    if (y < 0.0) continue;
+    float rho = length(vec2(y, q.z));
+    if (rho > sNow + 3.0 * LOOP_W || rho < s0 * 0.5) continue;
+    float f = clamp((rho - s0) / vt, 0.0, 0.999);
+    // 初めのループほど中性線に沿って強くずれる（強いシアから弱いシアへ）。ずれはその半径のループのもの
+    float xs = q.x - uArcShape.y * (1.0 - f) * q.z / max(rho, 1e-5);
+    float env = 1.0 - smoothstep(0.5, 1.08, abs(xs) / L);
+    if (env <= 0.0) continue;
+    float theta = atan(y + 1e-7, q.z);
+    float arc = abs(theta - 1.5707963);
+    // 1 本ずつのループ：x の区画ごとに LOOP_N 本、できた時刻は始まりから今までに一様（年齢が冷え方を決める）
+    float c0 = floor(xs / LOOP_DX - 0.5);
+    for (int ci = 0; ci < 2; ci++) {
+      float cell = c0 + float(ci);
+      for (int j = 0; j < LOOP_N; j++) {
+        vec3 h = vec3(p1Hash13(vec3(cell, float(j), 1.3)), p1Hash13(vec3(cell, float(j), 7.9)), p1Hash13(vec3(cell, float(j), 4.1)));
+        float tk = h.x * tNow;
+        float rk = s0 + vt * (1.0 - exp(-tk / tau));
+        float xk = (cell + h.y) * LOOP_DX;
+        float dr = (rho - rk) / LOOP_W;
+        float dx = (xs - xk) / LOOP_W;
+        float d2 = dr * dr + dx * dx;
+        if (d2 > 6.0) continue;
+        float dens = exp(-d2) * (0.4 + 1.2 * h.z) * env;
+        vec3 bw = arcBands(tNow - tk);
+        // Hα：足元へ落ちるコロナの雨の塊
+        float rain = smoothstep(0.45, 0.8, p1Noise(vec3(arc * 7.0 - uTime * 0.08, cell * 1.7 + float(j) * 3.1, 2.2)));
+        acc += dens * vec3(bw.x, bw.y, bw.z * (0.3 + 1.8 * rain)) * dt;
+      }
+    }
+    // ループの上の硬 X 線源（衝撃相）
+    float dtop = length(vec2(y - sNow * 1.08, q.z)) / max(0.18 * sNow, 1e-4);
+    top += exp(-dtop * dtop) * env * dt;
+  }
+  acc *= uArcShape.w / LOOP_W;
+  top *= uArcShape.w * uArcImp / max(sNow, 1e-4);
+  vec3 col;
+  if (uBand == 0) col = vec3(1.0, 0.22, 0.3) * acc.z * 0.16;
+  else if (uBand == 1) col = vec3(acc.z * 0.9);
+  else if (uBand == 2) col = vec3(acc.y * 1.3 + acc.x * 0.25);
+  else if (uBand == 3) col = vec3(acc.x * 0.45 + top * 2.0);
+  else col = vec3(acc.z * 0.06);
   fragColor = sunOutput(col, 1.0);
 }
 `;

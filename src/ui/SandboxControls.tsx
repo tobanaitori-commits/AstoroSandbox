@@ -636,8 +636,14 @@ function SpaceWeatherPanel({ s, t, send }: { s: Readonly<Record<string, Telemetr
             {t('sandbox.spaceWeather.clear')}
           </ToggleButton>
         )}
+        {s.flareOn === true && (
+          <ToggleButton active={false} onClick={() => send('flareStand', 1)}>
+            {t('sandbox.flare.stand')}
+          </ToggleButton>
+        )}
       </div>
       <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.spaceWeather.note')}</p>
+      {s.flareOn === true && <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.flare.note')}</p>}
     </>
   );
 }

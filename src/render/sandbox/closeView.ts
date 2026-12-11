@@ -9,7 +9,7 @@ import type { SkyBodyMode } from './skyBodies';
 import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { CompactScene } from '../compact/compactScene';
-import { SunScene, type SunSceneView } from '../sun/sunScene';
+import { SunScene, type SunFlareRender, type SunSceneView } from '../sun/sunScene';
 import { RockyScene } from '../rocky/rockyScene';
 import { EYE_HEIGHT } from '../sun/sunLayout';
 import { generatePhotonWalk } from '../../physics/photonRandomWalk';
@@ -39,6 +39,8 @@ export interface SunCloseOptions {
   rotation: number;
   /** 光子の酔歩の進んだ歩数 */
   walkHead: number;
+  /** フレア（ADR 0049）。site・axis は慣性系の向き（ここで天体の座標系へ回す） */
+  flare?: SunFlareRender | null;
 }
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -139,6 +141,12 @@ export class CloseView {
         rotation: so.rotation,
       });
       sun.setWalkHead(so.walkHead);
+      if (so.flare && so.mode !== 'interior') {
+        const a = this.tmpOcc.set(...so.flare.site).applyQuaternion(toBody);
+        const site: [number, number, number] = [a.x, a.y, a.z];
+        const b = this.tmpOcc.set(...so.flare.axis).applyQuaternion(toBody);
+        sun.setFlare({ ...so.flare, site, axis: [b.x, b.y, b.z] });
+      } else sun.setFlare(null);
       sun.shared.uFrame.value = o.frame ?? 0;
       ({ scene, shared, sky, pixelAngle } = { scene: sun.scene, shared: sun.shared, sky: sun.sky, pixelAngle: sun.pixelAngle });
       // 光球に立つ：足元が原点、目の高さ EYE_HEIGHT（sun-showcase と同じ near）

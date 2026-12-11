@@ -64,6 +64,8 @@ import { METEOR_MAX, MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDr
 import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
 import { GAUSS_K, ION_SCALE_KM, cometModel, type CometModel } from '../../physics/cometTail';
 import { tailView } from '../../physics/tailPerspective';
+import { RIBBON_START_KM, RIBBON_TAU_S, flareObserverDir, flareSiteFrame, flareState, ribbonHalfLengthKm, ribbonSpeedKmS, type FlareState } from '../../physics/solarFlare';
+import type { SunFlareRender } from '../../render/sun/sunScene';
 import { CME_RANGES, C_KM_S, flareClass, radioBlackoutScale, stormAt, stormScale, stormTimeline, type CmeSpec, type StormTimeline } from '../../physics/spaceWeather';
 import { KP_RANGE, auroraSightAtMidnight, bodyVector, magLatDeg, ovalBoundsDeg } from '../../physics/aurora';
 import { clampTelescope, defaultTelescope, psfSigmaPx, telescopeView, type TelescopeSetup, type TelescopeView } from '../../physics/telescope';
@@ -163,6 +165,12 @@ const IDLE_AUTO_RATE = 86400 / T0_SECONDS;
 /** 近接描画の露出（compact-objects の BAND_EXPOSURE と同じ値、ADR 0024 §2.4） */
 const CLOSE_BAND_EXPOSURE: Record<ObservationBand, number> = { visible: 0.9, 'h-alpha': 1.0, uv: 1.0, xray: 1.0, ir: 0.95 };
 const REWIND_NOTICE_SECONDS = 2.5;
+/** フレアを描く時間（始まりから）[s]。Hα のループが消えるまで（ADR 0049） */
+const FLARE_SHOW_S = 6 * 3600;
+/** ループのアーケードの明るさの係数 [ILLUSTRATIVE] */
+const FLARE_ARCADE_GAIN = 0.3;
+/** フレアを見る地点：中性線に垂直な向きから回す角 [rad]（アーケードを斜めから見渡す） */
+const FLARE_VIEW_BETA = 0.75;
 /** 画面で天体を選べる最小の半径 [px] */
 const PICK_MIN_PX = 9;
 /** 格子の目盛り（注視距離に対する割合）と、吸い付きの目盛り（格子の目盛りに対する割合） */
@@ -842,6 +850,22 @@ class SandboxExperiment implements ExperimentModule {
         this.cme = null;
         this.stormCache = null;
         break;
+      case 'flareStand': {
+        // フレアの近くの光球に立ち、アーケードを斜めから見る（ADR 0049）
+        const fl = this.flareNow();
+        if (!fl || !this.cme) break;
+        const delta = Math.min(0.14, Math.max(0.06, (1.6 * ribbonHalfLengthKm(this.cme.flareFlux)) / fl.radiusKm));
+        const o = flareObserverDir(fl.site, fl.axis, delta, FLARE_VIEW_BETA);
+        const st = siteFromDirection(0, 0, o);
+        this.site = clampStandSite({ ...this.site, latDeg: st.latDeg, lonDeg: st.lonDeg });
+        this.handleCommand(ctx, { type: 'experiment', name: 'standOn', value: fl.sunId });
+        const pose = rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg);
+        const t = fl.site;
+        ctx.cameraRig.yaw = Math.atan2(t[0] * pose.east[0] + t[1] * pose.east[1] + t[2] * pose.east[2], t[0] * pose.north[0] + t[1] * pose.north[1] + t[2] * pose.north[2]);
+        ctx.cameraRig.pitch = 0.08;
+        this.post?.resetHistory();
+        break;
+      }
       case 'auroraKp':
         if (typeof v === 'number' && Number.isFinite(v)) this.auroraKp = v < 0 ? null : Math.max(KP_RANGE.min, Math.min(KP_RANGE.max, v));
         break;
@@ -1686,6 +1710,7 @@ class SandboxExperiment implements ExperimentModule {
             quality: ctx.capture || strip ? SUN_OFFLINE_QUALITY : SUN_QUALITY[ctx.quality],
             rotation: (this.closeClock * SUN_ROTATION_RATE) % (2 * Math.PI),
             walkHead: Math.min(WALK_MAX_STEPS, Math.max(0, (this.closeClock - this.walkStart) * WALK_STEPS_PER_SEC)),
+            flare: this.flareRender(id),
           }
         : undefined,
       frame: this.post?.frame ?? 0,
@@ -2103,22 +2128,85 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 地球（isEarthLike）と、それをいちばん強く照らす恒星（宇宙天気の打ち出し元）。太陽からの距離 [km] */
-  private earthAndSun(): { earthId: number; dKm: number } | null {
+  private earthAndSun(): { earthId: number; sunId: number; dKm: number } | null {
     for (const b of this.world.bodies) {
       if (b.spec.class !== 'planet') continue;
       if (closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.earth !== true) continue;
       const p = this.world.position(b.spec.id);
-      let best: { L: number; d: number } | null = null;
+      let best: { L: number; d: number; id: number } | null = null;
       for (const s of this.world.bodies) {
         if (s.spec.class !== 'star' || s.derived.luminosity === null) continue;
         const q = this.world.position(s.spec.id);
         const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
         const L = s.derived.luminosity / (d * d);
-        if (!best || L > best.L) best = { L, d };
+        if (!best || L > best.L) best = { L, d, id: s.spec.id };
       }
-      if (best) return { earthId: b.spec.id, dKm: best.d / KM };
+      if (best) return { earthId: b.spec.id, sunId: best.id, dKm: best.d / KM };
     }
     return null;
+  }
+
+  /**
+   * CME の元のフレア（ADR 0049）：打ち出しの時刻に始まる。場所は恒星から地球への向きを CME の角度だけ回した経度・緯度 15°（慣性系）。
+   * 始まって FLARE_SHOW_S を過ぎたら描かない
+   */
+  private flareNow(): { sunId: number; site: [number, number, number]; axis: [number, number, number]; tS: number; st: FlareState; radiusKm: number } | null {
+    if (!this.cme) return null;
+    const tS = this.world.time * T0_SECONDS - this.cme.t0S;
+    const st = flareState(this.cme.flareFlux, tS);
+    if (!st || tS > FLARE_SHOW_S) return null;
+    const es = this.earthAndSun();
+    if (!es) return null;
+    const sb = this.world.body(es.sunId);
+    if (!sb || standKindOf(sb.spec) !== 'sun') return null;
+    const pe = this.world.position(es.earthId);
+    const ps = this.world.position(es.sunId);
+    const { site, axis } = flareSiteFrame([pe[0] - ps[0], pe[1] - ps[1], pe[2] - ps[2]], this.cme.offsetDeg);
+    return { sunId: es.sunId, site, axis, tS, st, radiusKm: sb.derived.radius / KM };
+  }
+
+  /** 光球の描画に渡すフレアの値（長さは恒星の半径の単位） */
+  private flareRender(id: number): SunFlareRender | null {
+    const fl = this.flareNow();
+    if (!fl || fl.sunId !== id || !this.cme) return null;
+    const F = this.cme.flareFlux;
+    const R = fl.radiusKm;
+    const strength = Math.max(0.3, Math.min(1.8, 0.6 + 0.4 * Math.log10(F / 1e-5)));
+    return {
+      site: fl.site,
+      axis: fl.axis,
+      halfSep: fl.st.ribbonHalfSepKm / R,
+      halfLen: fl.st.ribbonHalfLengthKm / R,
+      s0: RIBBON_START_KM / R,
+      vt: (ribbonSpeedKmS(F) * RIBBON_TAU_S) / R,
+      tauS: RIBBON_TAU_S,
+      tS: fl.tS,
+      impulsive: fl.st.impulsive,
+      ribbonGain: strength * (1.8 * Math.sqrt(fl.st.shape) + 0.5 * Math.min(1, fl.st.shape * 10)),
+      whiteLight: fl.st.whiteLight,
+      arcadeGain: FLARE_ARCADE_GAIN * strength,
+      spotRad: Math.min(0.03, 0.014 * (F / 1e-4) ** 0.2),
+    };
+  }
+
+  /** フレアのテレメトリ（ADR 0049） */
+  private flareValues(): Record<string, TelemetryValue> {
+    const fl = this.flareNow();
+    if (!fl) return {};
+    const out: Record<string, TelemetryValue> = {
+      sbFlarePhase: `@sandbox.flare.phase.${fl.st.phase}`,
+      sbFlareGoes: flareClass(fl.st.goesFlux),
+      sbFlareRibbonKm: 2 * fl.st.ribbonHalfSepKm,
+      sbFlareLoopKm: fl.st.hotLoopHeightKm,
+      sbFlareWhite: fl.st.whiteLight > 0.01 ? '@sandbox.flare.white.on' : '@sandbox.flare.white.off',
+    };
+    const stand = this.standBody();
+    if (stand?.id === fl.sunId) {
+      const up = rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg).up;
+      const c = up[0] * fl.site[0] + up[1] * fl.site[1] + up[2] * fl.site[2];
+      out.sbFlareDistKm = Math.acos(Math.max(-1, Math.min(1, c))) * fl.radiusKm;
+    }
+    return out;
   }
 
   /** 磁気嵐の時系列（CME の設定が変わったときだけ作る。距離は打ち出したときの今の値） */
@@ -2602,6 +2690,10 @@ class SandboxExperiment implements ExperimentModule {
     if (this.cme) {
       badges.push({ elementKey: 'badges.sbCme', badge: 'APPROXIMATION' });
       badges.push({ elementKey: 'badges.sbStorm', badge: 'APPROXIMATION' });
+      if (this.closeKind() === 'sun' && this.flareNow()) {
+        badges.push({ elementKey: 'badges.sbFlare', badge: 'APPROXIMATION' });
+        badges.push({ elementKey: 'badges.sbFlareShape', badge: 'ILLUSTRATIVE' });
+      }
     }
     if (this.auroraVisibleBody()) {
       badges.push({ elementKey: 'badges.sbAurora', badge: 'APPROXIMATION' });
@@ -2669,6 +2761,7 @@ class SandboxExperiment implements ExperimentModule {
       auroraKpEff: this.effectiveKp() ?? -1,
       swAvailable: this.earthAndSunCached(),
       cmeOn: this.cme !== null,
+      flareOn: this.flareNow() !== null,
       cmeFlareFlux: this.cmeDraft.flareFlux,
       cmeV0: this.cmeDraft.v0KmS,
       cmeBs: this.cmeDraft.bsNt,
@@ -2734,6 +2827,7 @@ class SandboxExperiment implements ExperimentModule {
         ...this.scopeValues(),
         ...this.auroraValues(),
         ...this.spaceWeatherValues(),
+        ...this.flareValues(),
       },
       badges,
       state,
