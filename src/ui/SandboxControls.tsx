@@ -955,8 +955,22 @@ export function SandboxTable({ tel, t, send }: { tel: EngineTelemetry; t: Transl
 
 /** 画面の上：接触で止まった・強い重力の知らせ */
 /** 規則で天体が変わった出来事の知らせ（ADR 0044） */
+/** TNT 換算のエネルギー（Mt を 3 桁、1 Mt 未満は kt） */
+function formatMegatons(mt: number): string {
+  if (mt < 1) return `${(mt * 1000).toPrecision(3)} kt`;
+  if (mt < 1e4) return `${mt.toPrecision(3)} Mt`;
+  const e = Math.floor(Math.log10(mt));
+  return `${(mt / 10 ** e).toFixed(2)}×10^${e} Mt`;
+}
+
 function EventNotice({ json, t }: { json: string; t: TranslateFn }) {
-  let ev: { outcome: string; rule: string; a: SandboxBodyRow['spec']; b: SandboxBodyRow['spec'] };
+  let ev: {
+    outcome: string;
+    rule: string;
+    a: SandboxBodyRow['spec'];
+    b: SandboxBodyRow['spec'];
+    entry?: { v: number; angle: number; mt: number; computed: boolean; burstKm: number | null; ground: boolean };
+  };
   try {
     ev = JSON.parse(json);
   } catch {
@@ -966,6 +980,15 @@ function EventNotice({ json, t }: { json: string; t: TranslateFn }) {
     <div role="status" className="pointer-events-none rounded border border-sky-400/60 bg-sky-950/80 px-3 py-1.5 text-xs text-sky-100">
       {t(`sandbox.events.${ev.outcome}`, { a: bodyLabel(ev.a, t), b: bodyLabel(ev.b, t) })}
       <span className="ml-1 text-sky-300/80">{t(`sandbox.eventRules.${ev.rule}`)}</span>
+      {ev.entry && (
+        <div className="mt-0.5 text-sky-200">
+          {t('sandbox.eventEntry.base', { v: ev.entry.v.toFixed(1), angle: ev.entry.angle.toFixed(0), e: formatMegatons(ev.entry.mt) })}
+          {ev.entry.computed &&
+            (ev.entry.ground || ev.entry.burstKm === null
+              ? t('sandbox.eventEntry.ground')
+              : t('sandbox.eventEntry.airburst', { h: ev.entry.burstKm.toFixed(1) }))}
+        </div>
+      )}
     </div>
   );
 }

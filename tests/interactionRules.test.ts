@@ -41,10 +41,13 @@ describe('相互作用の規則表（ADR 0044）', () => {
   });
 
   it('惑星に落ちる小天体・探査機は吸い込まれる（質量の比が小さいとき）', () => {
-    expect(contactOutcome(planet(), comet).outcome).toBe('swallow');
+    // 彗星・小惑星は大気突入（大気のない惑星ではワールドが吸い込みにする）、探査機は吸い込み
+    expect(contactOutcome(planet(), comet).outcome).toBe('atmospheric_entry');
     expect(contactOutcome(planet(), probe).outcome).toBe('swallow');
     // 小惑星（惑星の種類で質量の小さいもの）
-    expect(contactOutcome(planet(1e-20, 0.1 * KM), planet()).outcome).toBe('swallow');
+    expect(contactOutcome(planet(1e-20, 0.1 * KM), planet()).outcome).toBe('atmospheric_entry');
+    // 質量の比 10⁻⁶〜10⁻³ は大気突入ではなく吸い込み（大きな衝突）
+    expect(contactOutcome(planet(1e-4 * EARTH_MASS, 500 * KM), planet()).rule!.id).toBe('planet_impact_small');
     expect(contactOutcome(planet(1e-20, 0.1 * KM), planet()).absorber).toBe(1);
   });
 

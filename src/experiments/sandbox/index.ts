@@ -62,8 +62,10 @@ import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLay
 import { Fireball, SUN_IRRADIANCE_W_M2 } from '../../physics/fireball';
 import { METEOR_MAX, MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDraw, type MeteorSource } from '../../render/sandbox/meteorView';
 import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
-import { GAUSS_K, cometModel, type CometModel } from '../../physics/cometTail';
+import { GAUSS_K, ION_SCALE_KM, cometModel, type CometModel } from '../../physics/cometTail';
+import { tailView } from '../../physics/tailPerspective';
 import { AU_KM } from '../../physics/cometImpact';
+import { entrySummary } from '../../physics/atmosphericEntry';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
 import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, parseEpoch, parseScene, serializeScene, type SceneDisplay, type SceneImpact, type SceneDoc, type Vec3 } from '../../world/scene';
 import { SOLAR_GROUP_KEYS, solarSystemScene, type SolarGroups } from '../../world/solarSystem';
@@ -101,7 +103,7 @@ import {
   WALK_STEPS_PER_SEC,
 } from '../sun-showcase/params';
 import { SUN_DIR } from '../../render/compact/compactScene';
-import { AU, C, KM, KM_PER_S_PER_UNIT, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
+import { AU, C, KM, KM_PER_S_PER_UNIT, R_SUN_M, T0_SECONDS, YEAR, schwarzschildRadius } from '../../world/units';
 import { STRONG_FIELD_COMPACTNESS, World, type PlaceIssue, type PlaceMotion, type WorldSnapshot } from '../../world/world';
 import {
   AUTO_SECONDS_PER_DYNAMICAL_TIME,
@@ -1267,7 +1269,7 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 彗星の形と明るさの前の計算（天体ごと。時刻と照らす恒星が同じなら使い回す） */
-  private cometCache = new Map<number, { key: string; model: CometModel }>();
+  private cometCache = new Map<number, { key: string; model: CometModel; starId: number }>();
 
   /**
    * 彗星のコマと尾（ADR 0032）：いちばん強く照らす恒星（L/d² が最大）に対する位置・速度から cometTail.cometModel。
@@ -1302,7 +1304,7 @@ class SandboxExperiment implements ExperimentModule {
       if (!cached || cached.key !== key) {
         const rAu = Math.hypot(...state.position);
         const model = cometModel({ H: spec.absMag, n: spec.activityN, dust: spec.dust, rAu, state, mu: GAUSS_K * GAUSS_K * best.mass, luminosity: best.L, timeDays: (this.world.time * T0_SECONDS) / 86400 });
-        cached = { key, model };
+        cached = { key, model, starId: best.id };
         this.cometCache.set(id, cached);
       }
       out.push({ pos: [...p] as Float64Vec3, starPos: [...sp] as Float64Vec3, starTeffK: best.teff, vel: [v[0] - sv[0], v[1] - sv[1], v[2] - sv[2]], model: cached.model, timeSec: this.world.time * T0_SECONDS });
@@ -1542,7 +1544,12 @@ class SandboxExperiment implements ExperimentModule {
     const now = performance.now();
     if (w.eventSerial !== this.eventNotice.serial) {
       const ev = w.events[w.events.length - 1];
-      this.eventNotice = { serial: w.eventSerial, untilMs: ev ? now + 8000 : 0, json: ev ? JSON.stringify({ outcome: ev.outcome, rule: ev.ruleId, a: ev.specs[0], b: ev.specs[1] }) : '' };
+      let entry: Record<string, number | boolean | null> | undefined;
+      if (ev?.entry) {
+        const sum = entrySummary(ev.entry, ev.specs[1].class === 'comet');
+        entry = { v: ev.entry.speedKmS, angle: ev.entry.angleDeg, mt: sum.energyMt, computed: sum.computed, burstKm: sum.airburstKm, ground: sum.reachedGround };
+      }
+      this.eventNotice = { serial: w.eventSerial, untilMs: ev ? now + 8000 : 0, json: ev ? JSON.stringify({ outcome: ev.outcome, rule: ev.ruleId, a: ev.specs[0], b: ev.specs[1], entry }) : '' };
     }
     return { eventNotice: now < this.eventNotice.untilMs ? this.eventNotice.json : '', eventsCount: w.events.length };
   }
@@ -2382,6 +2389,8 @@ class SandboxExperiment implements ExperimentModule {
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
     if (w.streams.length > 0) badges.push({ elementKey: 'badges.sbTde', badge: 'APPROXIMATION' });
+    if (w.events.some((e) => e.outcome === 'atmospheric_entry')) badges.push({ elementKey: 'badges.sbEntry', badge: 'APPROXIMATION' });
+    if (w.events.some((e) => e.outcome === 'breakup')) badges.push({ elementKey: 'badges.sbBreakup', badge: 'APPROXIMATION' });
     if (w.gravityRadiationReaction) badges.push({ elementKey: 'badges.sbRadiationReaction', badge: 'APPROXIMATION' });
     if (this.gwAudio.enabled) badges.push({ elementKey: 'badges.nbChirpSound', badge: 'ILLUSTRATIVE' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
@@ -2485,6 +2494,7 @@ class SandboxExperiment implements ExperimentModule {
         ...this.observerValues(),
         ...this.gwValues(),
         ...this.tdeValues(),
+        ...this.cometValues(),
       },
       badges,
       state,
@@ -2539,6 +2549,29 @@ class SandboxExperiment implements ExperimentModule {
       sbTdeFallbackDays: st.tfb / day,
       sbTdeSincePeriDays: (this.world.time - st.t0 - st.tPeri) / day,
       sbTdeRateMsunYr: streamFallbackRate(st, this.world.time) * YEAR,
+    };
+  }
+
+  /**
+   * いちばん近い（照らされた）彗星の尾の見かけ（ADR 0044 §6、physics/tailPerspective.ts）：カメラから見た尾の長さ・尾の先と反太陽点の角・離角・距離。
+   * 尾の長さはイオン尾の明るさが e⁻³ になる所 3 × ION_SCALE_KM [APPROXIMATION]
+   */
+  private cometValues(): Record<string, TelemetryValue> {
+    let best: { id: number; d: number; model: CometModel; starId: number } | null = null;
+    for (const b of this.world.bodies) {
+      const c = this.cometCache.get(b.spec.id);
+      if (b.spec.class !== 'comet' || !c || this.world.indexOf(c.starId) < 0) continue;
+      const p = this.world.position(b.spec.id);
+      const d = Math.hypot(p[0] - this.camPos[0], p[1] - this.camPos[1], p[2] - this.camPos[2]);
+      if (!best || d < best.d) best = { id: b.spec.id, d, model: c.model, starId: c.starId };
+    }
+    if (!best) return {};
+    const v = tailView(this.camPos, this.world.position(best.id), best.model.ion.dir, (3 * ION_SCALE_KM) / (R_SUN_M / 1000), this.world.position(best.starId));
+    return {
+      sbCometDistanceAu: best.d / AU,
+      sbCometElongationDeg: v.elongationDeg,
+      sbCometTailDeg: v.lengthDeg,
+      sbCometTipAntisolarDeg: v.tipToAntisolarDeg,
     };
   }
 

@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { World } from '../src/world/world';
-import { EARTH_MASS, EARTH_RADIUS, KM } from '../src/world/units';
+import { AU, EARTH_MASS, EARTH_RADIUS, KM, KM_PER_S_PER_UNIT } from '../src/world/units';
 
 const Y_UP: [number, number, number] = [0, 1, 0];
 const planetSpec = (mass: number, radius: number) =>
@@ -37,8 +37,14 @@ describe('World：接触の規則（ADR 0044）', () => {
     for (let k = 0; k < 3; k++) expect(p1[k]).toBeCloseTo(p0[k], 15);
     expect(w.events).toHaveLength(1);
     const ev = w.events[0];
-    expect(ev.outcome).toBe('swallow');
-    expect(ev.ruleId).toBe('planet_impact_small');
+    // 地球は大気を保つので大気突入（6D-5）。まっすぐ落ちるので突入角 90°、速さは v∞² + v_esc²(1 − 1/5) から
+    expect(ev.outcome).toBe('atmospheric_entry');
+    expect(ev.ruleId).toBe('planet_atmospheric_entry');
+    const vInf = 3e-3 * KM_PER_S_PER_UNIT;
+    const vEsc2 = (2 * EARTH_MASS) / EARTH_RADIUS * KM_PER_S_PER_UNIT ** 2;
+    expect(ev.entry!.speedKmS).toBeCloseTo(Math.sqrt(vInf ** 2 + vEsc2 * (1 - EARTH_RADIUS / (5 * EARTH_RADIUS - 5 * KM))), 1);
+    expect(ev.entry!.angleDeg).toBeCloseTo(90, 3);
+    expect(ev.entry!.diameterM).toBeCloseTo(10_000, 6);
     expect(ev.ids).toEqual([earth, ast]);
     // 落ちた時刻は地表に届いた時（距離 ≈ 地球の半径 + 5 km）
     expect(ev.time).toBeGreaterThan(0);
@@ -104,3 +110,23 @@ describe('World：接触の規則（ADR 0044）', () => {
     expect(w.events).toHaveLength(0);
   });
 });
+
+describe('World：大気突入（ADR 0044 §6、6D-5）', () => {
+  it('大気のない月（1 au の太陽に照らされる）に落ちる小惑星は吸い込み（大気突入にしない）', () => {
+    const w = new World({ onePN: false });
+    // 太陽は 1 au の遠くに（月の気候の区分 airless を決めるだけ。数時間では動きはほぼ変わらない）
+    const sun = w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [0, 0, AU], normal: Y_UP }, 'rest');
+    if (!sun.ok) throw new Error('place failed');
+    const moonM = 0.0123 * EARTH_MASS;
+    const moonR = 1737.4 * KM;
+    const m = w.add(planetSpec(moonM, moonR), { point: [0, 0, 0], normal: Y_UP }, 'rest');
+    const a = w.add(planetSpec(1e-15, 1 * KM), { point: [3 * moonR, 0, 0], normal: Y_UP }, 'rest');
+    if (!m.ok || !a.ok) throw new Error('place failed');
+    w.setMotion(a.id, null, [-3e-3, 0, 0]);
+    w.advance((2 * 3 * moonR) / 3e-3);
+    expect(w.events).toHaveLength(1);
+    expect(w.events[0].outcome).toBe('swallow');
+    expect(w.events[0].entry).toBeUndefined();
+  });
+});
+

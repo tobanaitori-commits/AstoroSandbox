@@ -1,0 +1,105 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "class": "star",
+      "name": "Sun",
+      "initialMass": 1,
+      "ageYr": 4600000000,
+      "id": 1,
+      "position": [
+        1.456844133502099e-10,
+        1.580731303231983e-14,
+        3.3548481793006285e-10
+      ],
+      "velocity": [
+        -8.591173563972853e-11,
+        -9.327450318057143e-15,
+        -1.979331736095819e-10
+      ]
+    },
+    {
+      "class": "planet",
+      "name": "Earth",
+      "mass": 0.000003003489,
+      "radius": 0.009157682909299986,
+      "flattening": 0,
+      "rotationHours": 23.9345,
+      "ring": 0,
+      "obliquityDeg": 23.44,
+      "spinPhaseDeg": 338.148,
+      "poleLonDeg": 90,
+      "id": 2,
+      "position": [
+        86.92072164008309,
+        0.009454313401865783,
+        200.54331622321598
+      ],
+      "velocity": [
+        0.061490339882180375,
+        -0.000003544060018350326,
+        -0.02685435300940272
+      ]
+    },
+    {
+      "class": "planet",
+      "name": "Moon",
+      "mass": 3.69430261294419e-8,
+      "radius": 0.0024973408078194626,
+      "flattening": 0,
+      "rotationHours": 655.72,
+      "ring": 0,
+      "obliquityDeg": 1.54,
+      "spinPhaseDeg": 0,
+      "poleLonDeg": 90,
+      "id": 3,
+      "position": [
+        86.69319120008468,
+        0.009430446001488239,
+        200.03980085733943
+      ],
+      "velocity": [
+        0.06362813806983293,
+        -0.000003545502930558303,
+        -0.02781999427567983
+      ]
+    },
+    {
+      "class": "comet",
+      "name": "Great Comet (fictional)",
+      "radiusKm": 10,
+      "absMag": 3,
+      "activityN": 4,
+      "dust": 0.6,
+      "id": 4,
+      "position": [
+        88.09355002785908,
+        2.9928634215906613,
+        199.95800934846994
+      ],
+      "velocity": [
+        0.09382974182326441,
+        -0.007486945961382436,
+        0.017096733310133123
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 2,
+    "distance": 0.05,
+    "yawDeg": 29.65,
+    "elevationDeg": 34.24,
+    "fovDeg": 100
+  },
+  "time": {
+    "log10Rate": 2.0791812460476247
+  },
+  "display": {
+    "cloudAmount": 0
+  },
+  "standOn": 2
+}

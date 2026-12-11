@@ -25,7 +25,8 @@ import { PostNewtonianGravity } from '../physics/postNewtonian';
 import { BODY_RANGES, MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
 import { J2000_MS, railInRange, railSource, railStateClamped, type RailSource } from './rails';
 import { emptyScene, parseEpoch, type SceneDoc, type Vec3 } from './scene';
-import { C, T0_SECONDS } from './units';
+import { AU, C, EARTH_MASS, GM_SUN_SI, KM, KM_PER_S_PER_UNIT, R_SUN_M, T0_SECONDS } from './units';
+import { insolationEarth, planetClimate, type PlanetRegime } from '../physics/planetClimate';
 
 export type PlaceMotion = 'rest' | 'circular';
 export type PlaceIssue = 'insideBody' | 'tooMany' | 'invalid';
@@ -65,6 +66,19 @@ export interface WorldEvent {
   resultIds: number[];
   /** 関わった 2 天体の出来事の直前のパラメータ（名前の表示用） */
   specs: [BodySpec, BodySpec];
+  /** 大気突入（atmospheric_entry）のとき：地表に届いた時の相対速度・突入角（水平から）・突入した天体の直径と密度 */
+  entry?: EntryInfo;
+}
+
+export interface EntryInfo {
+  speedKmS: number;
+  angleDeg: number;
+  diameterM: number;
+  densityKgM3: number;
+  /** 突入した天体の質量 [kg] */
+  massKg: number;
+  /** 落ちた惑星の気候の区分（大気のある区分だけ、ADR 0024） */
+  regime: PlanetRegime;
 }
 
 export interface WorldSnapshot {
@@ -786,7 +800,7 @@ export class World {
   private ruleApplies(i: number, j: number): boolean {
     if (this.tidalAt(i, j) > 0) return true;
     const o = contactOutcome(this.pairBody(i), this.pairBody(j)).outcome;
-    return o === 'swallow' || o === 'merge';
+    return o === 'swallow' || o === 'merge' || o === 'atmospheric_entry';
   }
 
   private tidalAt(i: number, j: number): number {
@@ -878,6 +892,14 @@ export class World {
       return;
     }
     const res = contactOutcome(this.pairBody(i), this.pairBody(j));
+    let outcome = res.outcome;
+    let entry: EntryInfo | undefined;
+    if (outcome === 'atmospheric_entry') {
+      const host = res.absorber === 0 ? i : j;
+      entry = this.entryInfo(host, host === i ? j : i);
+      // 大気のない惑星（月など）には吸い込みとして落ちる
+      if (!entry) outcome = 'swallow';
+    }
     // 合体は重い方の id を残す
     const big = res.outcome === 'merge' ? (this.derived[i].mass >= this.derived[j].mass ? i : j) : res.absorber === 0 ? i : j;
     const small = big === i ? j : i;
@@ -904,8 +926,44 @@ export class World {
     const idBig = this.specs[big].id;
     const idSmall = this.specs[small].id;
     this.rebuild(list.filter((_, k) => k !== small));
-    this.eventLog.push({ time: this.s.time, outcome: res.outcome, ruleId: res.rule?.id ?? '', ids: [idBig, idSmall], resultIds: [idBig], specs: [before[0].spec, before[1].spec], before });
+    const rec: EventRecord = { time: this.s.time, outcome, ruleId: res.rule?.id ?? '', ids: [idBig, idSmall], resultIds: [idBig], specs: [before[0].spec, before[1].spec], before };
+    if (entry) rec.entry = entry;
+    this.eventLog.push(rec);
     this.eventSerial++;
+  }
+
+  /**
+   * 大気突入の値（ADR 0044 §6）。惑星の気候の区分（ADR 0024、恒星の光度と距離から）が airless なら undefined。
+   * 速さ・角度は接触の時刻（地表）の相対速度 [APPROXIMATION：大気の上端 100 km との差は無視]。
+   */
+  private entryInfo(host: number, imp: number): EntryInfo | undefined {
+    const hp = this.position(this.specs[host].id);
+    const stars = this.specs.flatMap((sp, k) => {
+      const L = this.derived[k].luminosity;
+      if (sp.class !== 'star' || L === null) return [];
+      const q = this.position(sp.id);
+      return [{ luminosity: L, distanceAu: Math.hypot(q[0] - hp[0], q[1] - hp[1], q[2] - hp[2]) / AU }];
+    });
+    const climate = planetClimate(this.derived[host].mass / EARTH_MASS, this.derived[host].radius / KM, insolationEarth(stars));
+    if (climate.regime === 'airless') return undefined;
+    const x = this.relative(this.specs[imp].id, this.specs[host].id);
+    const hv = this.velocity(this.specs[host].id);
+    const iv = this.velocity(this.specs[imp].id);
+    const v = [iv[0] - hv[0], iv[1] - hv[1], iv[2] - hv[2]];
+    const sp = Math.hypot(v[0], v[1], v[2]);
+    const r = Math.hypot(...x);
+    const down = sp > 0 && r > 0 ? -(v[0] * x[0] + v[1] * x[1] + v[2] * x[2]) / (sp * r) : 1;
+    const radiusM = this.derived[imp].radius * R_SUN_M;
+    const massKg = (this.derived[imp].mass * GM_SUN_SI) / 6.6743e-11;
+    const vol = (4 / 3) * Math.PI * radiusM ** 3;
+    return {
+      speedKmS: sp * KM_PER_S_PER_UNIT,
+      angleDeg: (Math.asin(Math.min(1, Math.max(-1, down))) * 180) / Math.PI,
+      diameterM: 2 * radiusM,
+      densityKgM3: vol > 0 ? massKg / vol : 0,
+      massKg,
+      regime: climate.regime,
+    };
   }
 
   /** いちばん新しい出来事を取り消す（関わった天体を出来事の直前に戻す） */

@@ -29,6 +29,7 @@ import asteroidAirburst from '../../data/scenes/asteroid-airburst.json';
 import sl9TidalBreakup from '../../data/scenes/sl9-tidal-breakup.json';
 import cometEarthOrbit from '../../data/scenes/comet-earth-orbit.json';
 import cometSurfaceTail from '../../data/scenes/comet-surface-tail.json';
+import cometGreatClose from '../../data/scenes/comet-great-close.json';
 import cometHyakutake from '../../data/scenes/comet-hyakutake-1996.json';
 import cometNeowise from '../../data/scenes/comet-neowise-2020.json';
 import cometGreat from '../../data/scenes/comet-great-fictional.json';
@@ -90,6 +91,8 @@ import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem
  *     近木点 1.35 R_J へ（3 時間前から、ニュートン重力）。近木点の約 34 分前に 21 個に分裂する。scripts/genSl9Preset.ts で作った。
  *   - comet-earth-orbit・comet-surface-tail（ADR 0044 §5）：comet-showcase の earth-orbit-comet・surface-comet-tail。彗星は近日点距離 0.5 au の
  *     放物線軌道で近日点の後、日心距離 1 au・0.8 au。地球はネオワイズのときと同じ位置、彗星の向き・時刻は見やすく選んだ。scripts/genCometShowcasePresets.ts で作った。
+ *   - comet-great-close（ADR 0044 §6、6D-5 の目標シーン）：架空の大彗星が地球から 0.0151 au（記録の上で最も近づいたレクセル彗星の距離）を通る。
+ *     太陽・地球はネオワイズのときの位置、月は新月の向き。最接近の 1.5 時間前の夕方の北緯 35° から。scripts/genGreatCometClosePreset.ts で作った。
  *   - comet-great-fictional（ADR 0032）：架空の大彗星。地球の位置はネオワイズと同じ JPL の値、彗星は scripts/genCometPresets.ts の design で置いた放物線軌道
  *   - solar-system（ADR 0040）：開いた時刻（分の単位で切り捨て）の太陽系。太陽・8 惑星・月・ガリレオ衛星・冥王星の位置と速度は
  *     Astronomy Engine の太陽系の重心に対する値、自転軸と自転角は IAU WGCCRE 2015（src/world/solarSystem.ts）。JSON ではなくその場で作る。
@@ -132,6 +135,7 @@ export const SANDBOX_PRESET_IDS = [
   'sl9-tidal-breakup',
   'comet-earth-orbit',
   'comet-surface-tail',
+  'comet-great-close',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -139,7 +143,7 @@ export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
 /** 右のパネルのドロップダウンの分類（名前は i18n の sandbox.presetGroups.<id>） */
 export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly SandboxPresetId[] }[] = [
   { id: 'solar', ids: ['solar-system', 'sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'total-lunar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
-  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional', 'meteor-geminids', 'asteroid-airburst', 'sl9-tidal-breakup', 'comet-earth-orbit', 'comet-surface-tail'] },
+  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional', 'meteor-geminids', 'asteroid-airburst', 'sl9-tidal-breakup', 'comet-earth-orbit', 'comet-surface-tail', 'comet-great-close'] },
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
     id: 'blackHole',
@@ -184,6 +188,7 @@ const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'sl9-tidal-breakup': sl9TidalBreakup,
   'comet-earth-orbit': cometEarthOrbit,
   'comet-surface-tail': cometSurfaceTail,
+  'comet-great-close': cometGreatClose,
   'comet-hyakutake-1996': cometHyakutake,
   'comet-neowise-2020': cometNeowise,
   'comet-great-fictional': cometGreat,

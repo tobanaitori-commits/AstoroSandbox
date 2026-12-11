@@ -8,6 +8,7 @@
     { "id": "wd_swallow_small", "pair": ["white_dwarf", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.01 },
     { "id": "star_engulf", "pair": ["star", ["planet", "brown_dwarf", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.02 },
     { "id": "bd_swallow_small", "pair": ["brown_dwarf", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.01 },
+    { "id": "planet_atmospheric_entry", "pair": ["planet", ["comet", "planet"]], "trigger": "contact", "outcome": "atmospheric_entry", "maxMassRatio": 1e-6 },
     { "id": "planet_impact_small", "pair": ["planet", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.001 }
   ]
 }

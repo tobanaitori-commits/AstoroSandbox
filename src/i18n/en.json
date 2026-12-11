@@ -1168,7 +1168,9 @@
     "sbSunModel": "Sun close-up: limb darkening (Neckel & Labs 1994) and interior temperature and density (standard solar model BS05), as in sun-showcase",
     "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move",
     "sbRadiationReaction": "Radiation reaction is 2.5PN (same dissipation as Peters). Black holes merge at 5 GM/c²; remnant mass (4.8%×(4η)² radiated) and spin (Buonanno et al. 2008) are fits to numerical relativity, no recoil kick",
-    "sbTde": "TDE debris are test particles on Kepler orbits around the black hole (frozen-in energy spread Δε = GMR/r_p², fallback ∝ t^(−5/3)); debris brightness and colour are illustrative"
+    "sbTde": "TDE debris are test particles on Kepler orbits around the black hole (frozen-in energy spread Δε = GMR/r_p², fallback ∝ t^(−5/3)); debris brightness and colour are illustrative",
+    "sbEntry": "Atmospheric entry: relative speed and angle when reaching the surface (the difference from the top of the atmosphere is ignored). For Earth-like atmospheres only, the burst altitude uses the same entry model as comet-showcase (exponential atmosphere, drag, ablation, pancake fragmentation). Strength: 10⁴ Pa for comets, 1.5 MPa otherwise. The impactor is absorbed by the planet (mass and momentum conserved)",
+    "sbBreakup": "Comet tidal breakup: inside the Roche limit, once tidal stress exceeds the 30 Pa strength, the nucleus splits into 21 equal pieces. The pieces are test particles with no gravity and do not collide with each other (in reality they re-accrete under their own gravity)"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1448,6 +1450,10 @@
     "sbGwFreqHz": "GW frequency f_GW [Hz]",
     "sbGwStrain": "GW strain h (at the camera)",
     "sbGwMergeH": "Time to merger (Peters estimate) [h]",
+    "sbCometDistanceAu": "Distance to the nearest comet [au]",
+    "sbCometElongationDeg": "Elongation of the comet's head (angle from the Sun) [°]",
+    "sbCometTailDeg": "Apparent length of the ion tail [°]",
+    "sbCometTipAntisolarDeg": "Tail tip to the anti-solar point [°] (long tails appear to converge there)",
     "sbTdeFallbackDays": "TDE: first debris return t_fb [days]",
     "sbTdeSincePeriDays": "TDE: time since periapsis [days]",
     "sbTdeRateMsunYr": "TDE: fallback rate [M☉/yr]"
@@ -1750,6 +1756,10 @@
         "title": "A comet's tail in the evening sky (from comet-showcase)",
         "desc": "After sunset, a comet 0.8 au from the Sun (about 50 million km from Earth) stretches its tail across the western sky, seen from the ground at 35° N with a 75° field of view. The tail's direction and curvature use the same formulas as comet-showcase (solar-wind aberration, dust release time and β). The comet's direction and the time were chosen for the view; it is not a real comet."
       },
+      "comet-great-close": {
+        "title": "A great comet passes very close to Earth (fictional)",
+        "desc": "A large comet with a 10 km nucleus passes 2.2 million km from Earth (about 6 lunar distances) at 24 km/s. This is the same distance as Lexell's comet (1770), the closest recorded approach of a comet. The scene starts on an evening at 35° N, 1.5 hours before closest approach. The tail points straight away from the Sun, but seen from so close it sweeps across the sky by perspective and appears to converge on the anti-solar point (the telemetry shows the tail's apparent length and its angle to the anti-solar point). It stays far outside Earth's Roche limit (about 34,000 km), so it neither breaks up nor falls. You can move the viewpoint to space or the Moon, or run time backwards. The comet is fictional."
+      },
       "comet-hyakutake-1996": {
         "title": "Comet Hyakutake (March 1996, from the ground)",
         "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky."
@@ -2048,6 +2058,11 @@
       "atmospheric_entry": "{b} entered the atmosphere of {a}.",
       "uncomputed": "Contact between {a} and {b} is not computed."
     },
+    "eventEntry": {
+      "base": "{v} km/s at {angle}°, kinetic energy {e} TNT.",
+      "airburst": "Airburst at {h} km altitude (computed with Earth's atmosphere model).",
+      "ground": "Reached the ground (computed with Earth's atmosphere model)."
+    },
     "eventRules": {
       "bh_bh_merge": "(rule: black hole merger)",
       "bh_swallow": "(rule: nothing comes back out of a black hole)",
@@ -2055,9 +2070,10 @@
       "wd_swallow_small": "(rule: small body falling onto a white dwarf)",
       "star_engulf": "(rule: planet or small body falling into a star, mass ratio up to 2%)",
       "bd_swallow_small": "(rule: small body falling onto a brown dwarf)",
-      "planet_impact_small": "(rule: small body hitting a planet, mass ratio up to 0.1%; craters and entry flashes come in 6D-4)",
+      "planet_impact_small": "(rule: probes and larger small bodies falling onto a planet (mass ratio 10⁻⁶ to 0.1%); giant impacts are uncomputed)",
       "bh_tidal_disruption": "(rule: torn apart when the tidal radius r_t = 2.44 R (M/m)^(1/3) lies outside the horizon)",
-      "comet_tidal_breakup": "(rule: inside the Roche limit, once tidal stress exceeds the nucleus strength of 30 Pa, it splits into 21 equal pieces; the pieces do not attract each other)"
+      "comet_tidal_breakup": "(rule: inside the Roche limit, once tidal stress exceeds the nucleus strength of 30 Pa, it splits into 21 equal pieces; the pieces do not attract each other)",
+      "planet_atmospheric_entry": "(rule: comets and asteroids falling onto a planet (mass ratio up to 10⁻⁶) enter the atmosphere; on airless planets they are simply absorbed)"
     },
     "radiationReaction": "Gravitational-wave emission (2.5PN)",
     "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c².",
