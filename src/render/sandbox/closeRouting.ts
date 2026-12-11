@@ -10,6 +10,7 @@ import { GAS_GIANT_TIME_SCALE, type CompactSceneView } from '../compact/compactS
 import { deriveBody, type BodySpec, type DerivedBody } from '../../world/bodies';
 import { EARTH_MASS, EARTH_RADIUS, GM_SUN_SI, KM } from '../../world/units';
 import { planetClimate, type PlanetClimate } from '../../physics/planetClimate';
+import type { KnownMoon } from './skyBodies';
 
 /** この 距離 / 赤道半径 以下で近接描画を始める */
 export const CLOSE_ENTER_RADII = 30;
@@ -47,6 +48,21 @@ export function planetMapOf(spec: BodySpec, d: DerivedBody): PlanetMap | null {
   if (spec.class !== 'planet') return null;
   for (const m of PLANET_MAPS) {
     if (Math.abs(d.mass / (m.earthMasses * EARTH_MASS) - 1) < 0.05 && Math.abs(d.radius / KM / m.radiusKm - 1) < 0.05) return m.map;
+  }
+  return null;
+}
+
+/** ガリレオ衛星（ADR 0051）：質量（地球 = 1）と半径 [km]（NSSDCA、GM は solarSystem.ts と同じ）。±5% で見分ける */
+const KNOWN_MOONS: readonly { id: KnownMoon; earthMasses: number; radiusKm: number }[] = [
+  { id: 'io', earthMasses: 0.014956, radiusKm: 1821.5 },
+  { id: 'europa', earthMasses: 0.008037, radiusKm: 1560.8 },
+  { id: 'ganymede', earthMasses: 0.024813, radiusKm: 2631.2 },
+  { id: 'callisto', earthMasses: 0.018015, radiusKm: 2410.3 },
+];
+export function knownMoonOf(spec: BodySpec, d: DerivedBody): KnownMoon | null {
+  if (spec.class !== 'planet') return null;
+  for (const m of KNOWN_MOONS) {
+    if (Math.abs(d.mass / (m.earthMasses * EARTH_MASS) - 1) < 0.05 && Math.abs(d.radius / KM / m.radiusKm - 1) < 0.05) return m.id;
   }
   return null;
 }
@@ -114,6 +130,8 @@ export interface CloseViewParams {
   spinAxis: [number, number, number];
   /** 実際の地図を貼る惑星（ADR 0050）。null は作った模様 */
   map: PlanetMap | null;
+  /** ガリレオ衛星（ADR 0051）：空に見えるときのアルベドと色 */
+  known: KnownMoon | null;
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
   /** earth：地球の実際の地表の画像（NASA Blue Marble）を貼るか（isEarthLike）。nucleus：彗星の核（暗い地表、ADR 0037） */
   rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number; earth: boolean; nucleus: boolean; moon: boolean };
@@ -146,6 +164,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     displayTime: null,
     spinAxis: [0, 1, 0],
     map: planetMapOf(spec, d),
+    known: knownMoonOf(spec, d),
   };
   if (spec.class === 'planet' && spec.obliquityDeg !== 0) out.spinAxis = spinAxisOf(spec.obliquityDeg, spec.poleLonDeg);
   if (view === 'rocky' && (spec.class === 'planet' || spec.class === 'comet')) {

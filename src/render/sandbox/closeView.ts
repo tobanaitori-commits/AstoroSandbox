@@ -29,6 +29,8 @@ export interface CloseSkyBody {
   oblate?: number;
   /** 土星の環を描く（ADR 0050） */
   ring?: boolean;
+  /** その天体から見た恒星の向き（ADR 0051、慣性系の単位ベクトル）。円盤の欠け方を正しく */
+  sunDir?: readonly [number, number, number];
 }
 
 /** 太陽の近接描画の値（ADR 0025）。mode は SunScene の見え方 */
@@ -117,7 +119,7 @@ export class CloseView {
       /** 小惑星の大気突入（ADR 0039）：火球の向き（観測者から）・痕の点は天体の中心から、赤道半径の単位（回す前の向き） */
       impact?: { flashDir: readonly [number, number, number]; flash: number; trail: readonly (readonly [number, number, number])[]; halfWidth: number; dust: number; glow: number } | null;
       /** 流星（ADR 0030）：頭と尾は天体の中心から、赤道半径の単位（回す前の向き） */
-      meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
+      meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number; point?: { flux: number; front: boolean; dist: number; radius: number; sunRad: number } }[];
     },
   ): void {
     const p = o.params;
@@ -200,14 +202,24 @@ export class CloseView {
           const h = this.tmpOcc.set(m.head[0], m.head[1], m.head[2]).applyQuaternion(toBody);
           const head = [h.x, h.y, h.z] as const;
           const t = this.tmpOcc.set(m.tail[0], m.tail[1], m.tail[2]).applyQuaternion(toBody);
-          return { head, tail: [t.x, t.y, t.z] as const, mag: m.mag, speedKmS: m.speedKmS };
+          return { head, tail: [t.x, t.y, t.z] as const, mag: m.mag, speedKmS: m.speedKmS, point: m.point };
         }),
         skyBodies: (o.skyBodies ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
           // 立っている天体の座標系の向き → その天体の画像の座標（傾きを戻し、自転を戻す：rockyShaders の rotY(n, −spin) と同じ）
           const qB = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, new THREE.Vector3(c.spinAxis[0], c.spinAxis[1], c.spinAxis[2])).invert();
           const m4 = new THREE.Matrix4().makeRotationY(-c.spin).multiply(new THREE.Matrix4().makeRotationFromQuaternion(qB)).multiply(new THREE.Matrix4().makeRotationFromQuaternion(this.tilt));
-          return { pos: [v.x, v.y, v.z] as const, radius: c.radius, m: new THREE.Matrix3().setFromMatrix4(m4), mode: c.mode, albedo: c.albedo, oblate: c.oblate, ring: c.ring };
+          const sd = c.sunDir ? new THREE.Vector3(c.sunDir[0], c.sunDir[1], c.sunDir[2]).applyQuaternion(toBody) : null;
+          return {
+            pos: [v.x, v.y, v.z] as const,
+            radius: c.radius,
+            m: new THREE.Matrix3().setFromMatrix4(m4),
+            mode: c.mode,
+            albedo: c.albedo,
+            oblate: c.oblate,
+            ring: c.ring,
+            sunDir: sd ? ([sd.x, sd.y, sd.z] as const) : undefined,
+          };
         }),
       });
       r.shared.uFrame.value = o.frame ?? 0;

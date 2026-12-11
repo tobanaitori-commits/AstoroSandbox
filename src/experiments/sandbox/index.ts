@@ -40,8 +40,8 @@ import { createBlackbodyLutTexture } from '../../render/raytracer/blackbodyLut';
 import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
 import { skyCatalogUniforms } from '../../render/raytracer/skyCatalogGpu';
-import { landingPose, orbitAnglesOf, raySphereHit, type OrbitPose } from '../../world/landing';
-import { selectSkyBodies, skyBodyLook, skyBodyMinRad } from '../../render/sandbox/skyBodies';
+import { DESCENT_HANDOFF_M, DESCENT_NADIR_PITCH, descentPose, landingPose, orbitAnglesOf, raySphereHit, standLookBasis, yawFromScreenUp, type OrbitPose } from '../../world/landing';
+import { pointInFront, selectSkyBodies, skyBodyLook, skyBodyMinRad, skyPointFlux } from '../../render/sandbox/skyBodies';
 import type { CloseSkyBody } from '../../render/sandbox/closeView';
 import { galacticFromSandbox } from '../../physics/starCatalog';
 import {
@@ -98,7 +98,7 @@ import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockySta
 import { aberrationCameraForward, lightTimePosition } from '../../core/retardedTime';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { eclipseOccluders, eclipseVisibility } from '../../physics/eclipse';
-import { DEFAULT_PROBE_STD_MAG, SATELLITE_STD_MAG, absoluteMagnitude, reflectedMagnitude, satelliteMagnitude, type PhaseLaw } from '../../physics/apparentMagnitude';
+import { DEFAULT_PROBE_STD_MAG, SATELLITE_STD_MAG, absoluteMagnitude, hgPhase, lambertPhase, reflectedMagnitude, satelliteMagnitude, type PhaseLaw } from '../../physics/apparentMagnitude';
 import { EYE_HEIGHT } from '../../render/sun/sunLayout';
 import {
   BAND_EXPOSURE as SUN_BAND_EXPOSURE,
@@ -1025,7 +1025,9 @@ class SandboxExperiment implements ExperimentModule {
       up = rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg).up;
     }
     const a = orbitAnglesOf(up);
-    return { distance: b.derived.radius * 1.05, yaw: a.yaw, pitch: Math.max(-1.5, Math.min(1.5, a.pitch)) };
+    // 岩石惑星は地表に立つ描画へ引き継ぐ高度まで（ADR 0052）。光球は半径の 1.05 倍
+    const distance = kind === 'rocky' ? b.derived.radius + (DESCENT_HANDOFF_M / 1000) * KM : b.derived.radius * 1.05;
+    return { distance, yaw: a.yaw, pitch: Math.max(-1.5, Math.min(1.5, a.pitch)) };
   }
 
   private stepLanding(ctx: EngineContext, dt: number): void {
@@ -1047,11 +1049,49 @@ class SandboxExperiment implements ExperimentModule {
       this.landing = null;
     } else if (p.done) {
       this.landing = null;
+      // 宇宙のカメラの画面の上向き（立つ視点の方位を合わせて、引き継ぐ瞬間に画面が回らないように）
+      const screenUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
       this.handleCommand(ctx, { type: 'experiment', name: 'standOn', value: L.id });
-      // 地平線を北へ少し見上げる
-      rig.yaw = 0;
-      rig.pitch = 0.15;
+      const st = this.standBody();
+      if (st && st.kind === 'rocky') {
+        // 真下を見下ろす立つ視点に引き継ぎ、立つ高度まで降りながら地平線へ起こす（ADR 0052）
+        const b = this.world.body(st.id)!;
+        const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(st.id)).rocky?.spin ?? 0;
+        const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
+        const pl = b.spec.class === 'planet' ? b.spec.poleLonDeg : 90;
+        const pose = rockyStandPose(obl, spin, this.site.latDeg, 1, 0, this.site.lonDeg, pl);
+        rig.yaw = yawFromScreenUp([screenUp.x, screenUp.y, screenUp.z], pose.east, pose.north, pose.up);
+        rig.pitch = -DESCENT_NADIR_PITCH;
+        this.descent = { t: 0, from: Math.max(DESCENT_HANDOFF_M, this.site.altitudeM) };
+      } else {
+        // 地平線を北へ少し見上げる
+        rig.yaw = 0;
+        rig.pitch = 0.15;
+      }
     }
+  }
+
+  /** 地表への降下の途中（ADR 0052）：経過時間と始めの高度 [m]。高度は eyeAltitudeM、視線のピッチは cameraRig */
+  private descent: { t: number; from: number } | null = null;
+  /** 着いたときに地平線を見上げる仰角 [rad] */
+  private static readonly DESCENT_END_PITCH = 0.15;
+
+  /** 立つ目の高さ [m]：降りている途中はその高度、ふだんは視点パネルの高度 */
+  private eyeAltitudeM(): number {
+    if (!this.descent) return this.site.altitudeM;
+    return descentPose(this.descent.t, this.descent.from, this.site.altitudeM, SandboxExperiment.DESCENT_END_PITCH).altitudeM;
+  }
+
+  private stepDescent(ctx: EngineContext, dt: number): void {
+    const D = this.descent!;
+    if (ctx.capture || !this.standBody()) {
+      this.descent = null;
+      return;
+    }
+    D.t += Math.min(dt, 0.1);
+    const p = descentPose(D.t, D.from, this.site.altitudeM, SandboxExperiment.DESCENT_END_PITCH);
+    ctx.cameraRig.pitch = p.pitch;
+    if (p.done) this.descent = null;
   }
 
   private vecOf(rec: Readonly<Record<string, unknown>>, a: string, b: string, c: string): Vec3 | null {
@@ -1183,6 +1223,7 @@ class SandboxExperiment implements ExperimentModule {
 
     // 天体に降りるアニメーション（ADR 0035）：立つ地点の真上（半径の 1.05 倍）まで寄り、着いたら地表に立つ
     if (this.landing) this.stepLanding(ctx, dt);
+    else if (this.descent) this.stepDescent(ctx, dt);
     // 追う天体に注視点を合わせる
     ctx.cameraRig.target = this.target();
     this.scale = ctx.cameraRig.distance;
@@ -1212,19 +1253,12 @@ class SandboxExperiment implements ExperimentModule {
         const spin = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(stand.id)).rocky?.spin ?? 0;
         const obl = b.spec.class === 'planet' ? b.spec.obliquityDeg : 0;
         const pl = b.spec.class === 'planet' ? b.spec.poleLonDeg : 90;
-        const pose = rockyStandPose(obl, spin, this.site.latDeg, stand.radius, rockyEyeHeight(b.derived, this.site.altitudeM), this.site.lonDeg, pl);
+        const pose = rockyStandPose(obl, spin, this.site.latDeg, stand.radius, rockyEyeHeight(b.derived, this.eyeAltitudeM()), this.site.lonDeg, pl);
         this.camPos = [bp[0] + pose.pos[0], bp[1] + pose.pos[1], bp[2] + pose.pos[2]];
         this.standLocal = { east: pose.east, north: pose.north, up: pose.up };
         this.scale = stand.radius;
-        const yaw = ctx.cameraRig.yaw;
-        const pitch = ctx.cameraRig.pitch;
-        const cp = Math.cos(pitch);
-        const sy = Math.sin(yaw) * cp;
-        const cy = Math.cos(yaw) * cp;
-        const spch = Math.sin(pitch);
-        const { east: e, north: n, up: u } = pose;
-        const fwd: Float64Vec3 = [sy * e[0] + cy * n[0] + spch * u[0], sy * e[1] + cy * n[1] + spch * u[1], sy * e[2] + cy * n[2] + spch * u[2]];
-        look = { fwd, up: u };
+        // 真下を見下ろしても画面の上向きが決まる（降下の引き継ぎ、ADR 0052）
+        look = standLookBasis(ctx.cameraRig.yaw, ctx.cameraRig.pitch, pose.east, pose.north, pose.up);
       } else if (stand) {
         // 光球に立つ（ADR 0025 §2.2、緯度・経度は ADR 0036 追記）：視点パネルの緯度・経度（恒星に固定、自転は見ない）、目の高さ EYE_HEIGHT。
         // 視線はその地点の東・北・上で、ヨー 0 が北、ピッチが仰角（岩石惑星と同じ）
@@ -1233,14 +1267,7 @@ class SandboxExperiment implements ExperimentModule {
         this.camPos = [sp[0] + pose.pos[0], sp[1] + pose.pos[1], sp[2] + pose.pos[2]];
         this.standLocal = { east: pose.east, north: pose.north, up: pose.up };
         this.scale = stand.radius;
-        const yaw = ctx.cameraRig.yaw;
-        const pitch = ctx.cameraRig.pitch;
-        const cp = Math.cos(pitch);
-        const sy = Math.sin(yaw) * cp;
-        const cy = Math.cos(yaw) * cp;
-        const spch = Math.sin(pitch);
-        const { east: e, north: n, up: u } = pose;
-        look = { fwd: [sy * e[0] + cy * n[0] + spch * u[0], sy * e[1] + cy * n[1] + spch * u[1], sy * e[2] + cy * n[2] + spch * u[2]], up: u };
+        look = standLookBasis(ctx.cameraRig.yaw, ctx.cameraRig.pitch, pose.east, pose.north, pose.up);
       }
     }
     this.look = look;
@@ -1699,7 +1726,7 @@ class SandboxExperiment implements ExperimentModule {
     const impact = params.view === 'rocky' && this.standBody()?.id === id ? this.closeImpact(id) : null;
     if (this.post && (shower.length > 0 || (impact && impact.flash > 0))) this.post.reactiveAlpha = true;
     // 点にしか見えない惑星・小天体・人工衛星（見かけの等級、ADR 0042 追記）：流星と同じ点の描き方に、流星の残りの枠で
-    const points = params.view === 'rocky' && this.standBody()?.id === id && !this.exaggerate ? this.closeSkyPoints(id) : [];
+    const points = params.view === 'rocky' && this.standBody()?.id === id && !this.groundExaggerate() ? this.closeSkyPoints(id) : [];
     const meteors = [...shower, ...points].slice(0, METEOR_MAX);
     this.close!.render(ctx.renderer, target, {
       sun: isSun
@@ -1733,7 +1760,7 @@ class SandboxExperiment implements ExperimentModule {
       rocky: {
         seed: id,
         atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
-        eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived, this.site.altitudeM) : null,
+        eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived, this.eyeAltitudeM()) : null,
         cloudAmount: this.cloudAmount,
         auroraKp: this.effectiveKp(),
         site: standSiteBody(this.site.latDeg, this.site.lonDeg),
@@ -1827,7 +1854,7 @@ class SandboxExperiment implements ExperimentModule {
     const alive = t <= fb.endTime;
     if (head && alive) {
       const p = head.pos;
-      const eye = this.site.altitudeM / 1000;
+      const eye = this.eyeAltitudeM() / 1000;
       const d = Math.hypot(p[0], p[1], p[2] - eye);
       flash = head.powerW / (4 * Math.PI * (d * 1000) ** 2) / SUN_IRRADIANCE_W_M2;
       const dl: [number, number, number] = [p[0] / d, p[1] / d, (p[2] - eye) / d];
@@ -1876,12 +1903,14 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 見かけの等級の計算の前の値（天体ごとの直径・幾何アルベド・位相の形。配置が変わったら作り直す） */
-  private pointLookCache = { version: -1, map: new Map<number, { H: number; law: PhaseLaw }>() };
+  private pointLookCache = { version: -1, map: new Map<number, { H: number; law: PhaseLaw; p: number }>() };
 
   /**
    * 地表から見た、点にしか見えない天体（ADR 0042 追記）：光る天体・彗星（コマを描く）・円盤で描く天体・立っている天体を除き、
-   * 照らす恒星の光の反射の見かけの等級（光時間の位置、恒星の光度、立っている天体の影）が 7.5 等より明るいものを明るい順に。
-   * 頭と尾は同じ点（観測者から視線の先 10⁴ 半径）、速さ −1 で惑星の色にする
+   * 照らす恒星の光の反射の見かけの等級（光時間の位置、恒星の光度、立っている天体やほかの惑星の影）が 7.5 等（望遠鏡では限界等級）より明るいものを明るい順に。
+   * 頭と尾は同じ点（観測者から視線の先 10⁴ 半径）、速さ −1 で惑星の色にする。
+   * 惑星は実際の光の量も渡す（ADR 0051）：望遠鏡で木星の面に並ぶガリレオ衛星の明るさ、木星の影での食、木星の前を通るか後ろに隠れるか、
+   * 木星の面に落ちる影。円盤で描いている衛星は影だけを落とす（光の量 0、等級 99）
    */
   private closeSkyPoints(id: number): MeteorDraw[] {
     const self = this.world.body(id);
@@ -1891,50 +1920,82 @@ class SandboxExperiment implements ExperimentModule {
     if (o.light === null) return [];
     const star = this.world.body(o.light)!;
     const sunPos = this.world.position(o.light);
+    const starR = star.derived.radius;
     const lum = star.derived.luminosity ?? 1;
     const skip = new Set<number>([id, o.light]);
-    for (const c of this.closeSkyBodies(id)) skip.add(c.id);
+    const disks = this.closeSkyBodies(id);
+    for (const c of disks) skip.add(c.id);
     if (this.pointLookCache.version !== this.world.version) this.pointLookCache = { version: this.world.version, map: new Map() };
     const cache = this.pointLookCache.map;
     const bp = this.world.position(id);
     const obsRel = [(this.camPos[0] - bp[0]) / R, (this.camPos[1] - bp[1]) / R, (this.camPos[2] - bp[2]) / R];
+    // 衛星を食にする惑星（光時間の位置）
+    const shadowers = this.world.bodies
+      .filter((b) => b.spec.class === 'planet' && b.spec.id !== id && b.spec.id !== o.light)
+      .map((b) => ({ id: b.spec.id, pos: this.seenPos(b.spec.id), r: b.derived.radius }));
+    const limit = this.scopeOn ? Math.max(7.5, this.scopeView().limitingMag) : 7.5;
     const out: MeteorDraw[] = [];
+    const sunRadAt = (p: readonly number[]): number => Math.asin(Math.min(1, starR / Math.max(Math.hypot(sunPos[0] - p[0], sunPos[1] - p[1], sunPos[2] - p[2]), starR)));
     for (const b of this.world.bodies) {
       const bid = b.spec.id;
-      if (skip.has(bid) || b.derived.teffK !== null || b.spec.class === 'comet' || b.spec.class === 'black_hole' || !this.world.inRailRange(bid)) continue;
+      if (b.derived.teffK !== null || b.spec.class === 'comet' || b.spec.class === 'black_hole' || !this.world.inRailRange(bid)) continue;
       if (b.spec.class !== 'planet' && b.spec.class !== 'probe') continue;
       const p = this.seenPos(bid);
-      const toSun = [sunPos[0] - p[0], sunPos[1] - p[1], sunPos[2] - p[2]];
       const toObs = [this.camPos[0] - p[0], this.camPos[1] - p[1], this.camPos[2] - p[2]];
-      const rs = Math.hypot(toSun[0], toSun[1], toSun[2]);
       const ro = Math.hypot(toObs[0], toObs[1], toObs[2]);
-      if (!(rs > 0 && ro > 0)) continue;
+      if (!(ro > 0)) continue;
+      const dir = [-toObs[0] / ro, -toObs[1] / ro, -toObs[2] / ro];
+      const head: Vec3 = [obsRel[0] + dir[0] * 1e4, obsRel[1] + dir[1] * 1e4, obsRel[2] + dir[2] * 1e4];
+      if (skip.has(bid)) {
+        // 円盤で描いている天体は影だけ（立っている天体・恒星は除く）
+        if (bid !== id && bid !== o.light && b.spec.class === 'planet') {
+          out.push({ head, tail: head, mag: 99, speedKmS: -1, point: { flux: 0, front: true, dist: ro / R, radius: b.derived.radius / R, sunRad: sunRadAt(p) } });
+        }
+        continue;
+      }
+      const toSun = [sunPos[0] - p[0], sunPos[1] - p[1], sunPos[2] - p[2]];
+      const rs = Math.hypot(toSun[0], toSun[1], toSun[2]);
+      if (!(rs > 0)) continue;
       const alpha = Math.acos(Math.max(-1, Math.min(1, (toSun[0] * toObs[0] + toSun[1] * toObs[1] + toSun[2] * toObs[2]) / (rs * ro))));
       let mag: number;
+      let look: { H: number; law: PhaseLaw; p: number } | undefined;
       if (b.spec.class === 'planet') {
-        let look = cache.get(bid);
+        look = cache.get(bid);
         if (!look) {
           const prm = closeViewParams(b.spec, b.derived, 0, this.planetLight(bid));
-          const lk = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false, prm.map);
-          const albedo = (lk.albedo[0] + lk.albedo[1] + lk.albedo[2]) / 3;
-          look = { H: absoluteMagnitude((2 * b.derived.radius) / KM, albedo), law: lk.mode === 'lambert' || lk.mode === 'earth' ? 'lambert' : 'hg' };
+          const lk = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false, prm.map, prm.known);
+          look = { H: absoluteMagnitude((2 * b.derived.radius) / KM, lk.geometric), law: lk.mode === 'lambert' || lk.mode === 'earth' ? 'lambert' : 'hg', p: lk.geometric };
           cache.set(bid, look);
         }
         mag = reflectedMagnitude(look.H, rs / AU, ro / AU, alpha, look.law);
       } else {
         mag = satelliteMagnitude(SATELLITE_STD_MAG[b.spec.name] ?? DEFAULT_PROBE_STD_MAG, ro / KM, alpha);
       }
-      // 恒星の光度（太陽 = 1）と、立っている天体の影（人工衛星が地球の影に入る）
+      // 恒星の光度（太陽 = 1）と、立っている天体の影（人工衛星が地球の影に入る）・ほかの惑星の影（木星の影に入る衛星）
       mag -= 2.5 * Math.log10(Math.max(lum, 1e-12));
-      const vis = eclipseVisibility(p, sunPos, star.derived.radius, bp, R);
+      let vis = eclipseVisibility(p, sunPos, starR, bp, R);
+      for (const s of shadowers) if (s.id !== bid && vis > 1e-4) vis *= eclipseVisibility(p, sunPos, starR, s.pos, s.r);
       if (!(vis > 1e-4)) continue;
       mag -= 2.5 * Math.log10(vis);
-      if (!(mag < 7.5)) continue;
-      const dir = [-toObs[0] / ro, -toObs[1] / ro, -toObs[2] / ro];
-      const head: Vec3 = [obsRel[0] + dir[0] * 1e4, obsRel[1] + dir[1] * 1e4, obsRel[2] + dir[2] * 1e4];
-      out.push({ head, tail: head, mag, speedKmS: -1 });
+      if (!(mag < limit)) continue;
+      const d: MeteorDraw = { head, tail: head, mag, speedKmS: -1 };
+      if (look) {
+        const phase = look.law === 'lambert' ? lambertPhase(alpha) : hgPhase(alpha);
+        const flux = skyPointFlux(look.p, Math.min(1, b.derived.radius / ro), phase) * vis;
+        const front = pointInFront(dir, ro / R, disks, obsRel);
+        d.point = { flux, front, dist: ro / R, radius: b.derived.radius / R, sunRad: sunRadAt(p) };
+      }
+      out.push(d);
     }
     return out.sort((a, b) => a.mag - b.mag);
+  }
+
+  /**
+   * 地表から見る空で、点にしか見えない惑星・衛星を見やすく（大きな目印で）描くか。望遠鏡をのぞいているときは「見やすく表示」でも実際の点で描く
+   * （ADR 0051：目印は全天のキューブマップ（0.18°/画素）に焼くので、高い倍率では薄く広がって木星の衛星が見えなかった）
+   */
+  private groundExaggerate(): boolean {
+    return this.exaggerate && !this.scopeOn;
   }
 
   /** 実際の地図で描いている惑星（近接描画の天体と、地表から円盤で見える天体） */
@@ -1959,10 +2020,11 @@ class SandboxExperiment implements ExperimentModule {
     if (o.light !== null) exclude.add(o.light);
     for (const c of o.occ) if (c.id !== undefined) exclude.add(c.id);
     const p = this.world.position(id);
+    // 点の天体と同じ光時間の位置（ADR 0051）：木星と衛星の位置の関係を揃える
     const cands = this.world.bodies
       .filter((b) => b.spec.id !== id && b.spec.class === 'planet')
       .map((b) => {
-        const q = this.world.position(b.spec.id);
+        const q = this.seenPos(b.spec.id);
         return { id: b.spec.id, pos: [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as [number, number, number], radius: b.derived.radius };
       });
     // 望遠鏡で画素より大きく見える惑星も円盤で描く（ADR 0050）
@@ -1973,7 +2035,15 @@ class SandboxExperiment implements ExperimentModule {
     return selectSkyBodies([0, 0, 0], cands, exclude, skyBodyMinRad(this.pixelAngle()), view).map((c) => {
       const b = this.world.body(c.id)!;
       const prm = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(c.id));
-      const look = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false, prm.map);
+      const look = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false, prm.map, prm.known);
+      // その天体から見た恒星の向き（ADR 0051）
+      let sunDir: [number, number, number] | undefined;
+      if (o.light !== null) {
+        const sp = this.world.position(o.light);
+        const q = [sp[0] - p[0] - c.pos[0], sp[1] - p[1] - c.pos[1], sp[2] - p[2] - c.pos[2]];
+        const n = Math.hypot(q[0], q[1], q[2]);
+        if (n > 0) sunDir = [q[0] / n, q[1] / n, q[2] / n];
+      }
       // ガス惑星の自転角は近接描画（uTime · uSpinRate）と同じ
       const gasSpin = prm.displayTime !== null ? (prm.displayTime * prm.spinRate) % (2 * Math.PI) : 0;
       return {
@@ -1986,6 +2056,7 @@ class SandboxExperiment implements ExperimentModule {
         albedo: look.albedo,
         oblate: prm.oblate,
         ring: prm.ring,
+        sunDir,
       };
     });
   }
@@ -2002,7 +2073,7 @@ class SandboxExperiment implements ExperimentModule {
       // 画素ごとに描く空の近い天体（ADR 0036）
       for (const c of this.closeSkyBodies(this.closeId)) drawnBySky.add(c.id);
       // 見やすくしないときは、光らない惑星・探査機は地表の空のシェーダーが見かけの等級の点で描く（ADR 0042 追記）
-      if (!this.exaggerate) {
+      if (!this.groundExaggerate()) {
         for (const b of this.world.bodies) if (b.derived.teffK === null && (b.spec.class === 'planet' || b.spec.class === 'probe')) drawnBySky.add(b.spec.id);
       }
     }
@@ -2762,6 +2833,7 @@ class SandboxExperiment implements ExperimentModule {
       badges.push({ elementKey: 'badges.sbTelescopeOptics', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbTelescopePsf', badge: 'APPROXIMATION' });
       badges.push({ elementKey: 'badges.sbTelescopeBoil', badge: 'ILLUSTRATIVE' });
+      badges.push({ elementKey: 'badges.sbPointBodies', badge: 'APPROXIMATION' });
     }
     // 惑星の地図（ADR 0050）：近接描画か、地表から円盤で見えているとき
     const maps = this.planetMapsShown();

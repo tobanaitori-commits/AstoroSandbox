@@ -1,7 +1,7 @@
 // 惑星の地図（ADR 0050）：火星（USGS Viking MDIM 2.1 のカラー）・木星（Cassini PIA07782）・土星（Cassini PIA06193 の緯度ごとの色）
 import { describe, expect, it } from 'vitest';
 import { SATURN_BANDS } from '../src/data/saturnBands';
-import { closeViewParams, planetMapOf } from '../src/render/sandbox/closeRouting';
+import { closeViewParams, knownMoonOf, planetMapOf } from '../src/render/sandbox/closeRouting';
 import { SKY_BODY_MAX, SKY_BODY_MIN_RAD, selectSkyBodies, skyBodyLook, skyBodyMinRad } from '../src/render/sandbox/skyBodies';
 import { saturnBandAt } from '../src/render/rocky/planetMapTexture';
 import { clampSpec, deriveBody, type BodySpec } from '../src/world/bodies';
@@ -35,6 +35,16 @@ describe('地図を貼る天体（質量・赤道半径が ±5%）', () => {
     expect(planetMapOf(big, deriveBody(big))).toBeNull();
     const earth = planet('Earth', 1, 6371);
     expect(planetMapOf(earth, deriveBody(earth))).toBeNull();
+  });
+
+  it('ガリレオ衛星を質量と半径で見分ける（ADR 0051）', () => {
+    const io = planet('Io', 0.014956, 1821.5);
+    const cal = planet('Callisto', 0.018015, 2410.3);
+    expect(knownMoonOf(io, deriveBody(io))).toBe('io');
+    expect(knownMoonOf(cal, deriveBody(cal))).toBe('callisto');
+    const moon = planet('Moon', 0.0123, 1737.4);
+    expect(knownMoonOf(moon, deriveBody(moon))).toBeNull();
+    expect(closeViewParams(io, deriveBody(io), 0, { insolation: 0.04, starTeffK: 5772 }).known).toBe('io');
   });
 
   it('近接描画の値に map が乗る', () => {

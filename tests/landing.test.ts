@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LANDING_SECONDS, landingPose, orbitAnglesOf } from '../src/world/landing';
+import { DESCENT_HANDOFF_M, DESCENT_NADIR_PITCH, DESCENT_SECONDS, LANDING_SECONDS, descentPose, landingPose, orbitAnglesOf, standLookBasis, yawFromScreenUp } from '../src/world/landing';
 
 describe('天体に降りるアニメーション（ADR 0035）', () => {
   const from = { distance: 1000, yaw: 3.0, pitch: 0.2 };
@@ -58,5 +58,53 @@ describe('ダブルクリックした地表の点の緯度・経度（ADR 0035�
     const h = raySphereHit([0, 0, 10], [0, 0, -1], [0, 0, 0], 2)!;
     expect(h[2]).toBeCloseTo(2, 12);
     expect(raySphereHit([0, 0, 10], [0, 1, 0], [0, 0, 0], 2)).toBeNull();
+  });
+});
+
+// 宇宙から地表へ切れ目なく降りる（ADR 0052）
+describe('地表への降下（ADR 0052）', () => {
+  it('高度は引き継ぎの高度から立つ高度へ対数で単調に下がり、終わりで done', () => {
+    const a = descentPose(0, DESCENT_HANDOFF_M, 50, 0.15);
+    expect(a.altitudeM).toBeCloseTo(DESCENT_HANDOFF_M, 6);
+    expect(a.pitch).toBeCloseTo(-DESCENT_NADIR_PITCH, 12);
+    let prev = Infinity;
+    for (let i = 0; i <= 40; i++) {
+      const h = descentPose((DESCENT_SECONDS * i) / 40, DESCENT_HANDOFF_M, 50, 0.15).altitudeM;
+      expect(h).toBeLessThanOrEqual(prev + 1e-9);
+      prev = h;
+    }
+    const b = descentPose(DESCENT_SECONDS, DESCENT_HANDOFF_M, 50, 0.15);
+    expect(b.altitudeM).toBeCloseTo(50, 6);
+    expect(b.pitch).toBeCloseTo(0.15, 12);
+    expect(b.done).toBe(true);
+  });
+  it('見下ろしたまま下がり、後半で地平線へ起こす（前半 30% は真下のまま）', () => {
+    expect(descentPose(0.3 * DESCENT_SECONDS, DESCENT_HANDOFF_M, 50, 0.15).pitch).toBeCloseTo(-DESCENT_NADIR_PITCH, 12);
+    const mid = descentPose(0.65 * DESCENT_SECONDS, DESCENT_HANDOFF_M, 50, 0.15).pitch;
+    expect(mid).toBeGreaterThan(-DESCENT_NADIR_PITCH);
+    expect(mid).toBeLessThan(0.15);
+  });
+  it('立つ視点の方位：宇宙のカメラの画面の上向きの水平の向き（北 0・東 π/2）', () => {
+    const east = [1, 0, 0];
+    const north = [0, 1, 0];
+    const up = [0, 0, 1];
+    expect(yawFromScreenUp([0, 1, 0], east, north, up)).toBeCloseTo(0, 12);
+    expect(yawFromScreenUp([1, 0, 0.3], east, north, up)).toBeCloseTo(Math.PI / 2, 12);
+    expect(Math.abs(yawFromScreenUp([0, -1, 0], east, north, up))).toBeCloseTo(Math.PI, 12);
+  });
+  it('立つ視点の向き：視線と画面の上向きは直交、真下を見ても上向きはその方位の水平の向き、水平なら天頂', () => {
+    const e = [1, 0, 0];
+    const n = [0, 1, 0];
+    const u = [0, 0, 1];
+    const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for (const [y, p] of [[0.7, -Math.PI / 2], [0.7, 0], [2, 0.4], [-1, -1.2]]) {
+      const b = standLookBasis(y, p, e, n, u);
+      expect(dot(b.fwd, b.up)).toBeCloseTo(0, 12);
+      expect(Math.hypot(...b.up)).toBeCloseTo(1, 12);
+    }
+    const nadir = standLookBasis(0.7, -Math.PI / 2, e, n, u);
+    expect(nadir.fwd[2]).toBeCloseTo(-1, 12);
+    expect(Math.atan2(nadir.up[0], nadir.up[1])).toBeCloseTo(0.7, 12);
+    expect(standLookBasis(0.7, 0, e, n, u).up[2]).toBeCloseTo(1, 12);
   });
 });

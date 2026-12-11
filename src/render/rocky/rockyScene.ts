@@ -49,7 +49,7 @@ export interface RockyBody {
   /** オーロラの Kp（ADR 0047、地球だけ）。null・undefined なら描かない */
   auroraKp?: number | null;
   /** 地表から見上げる流星（ADR 0030）：頭と尾（惑星の座標系、半径の単位）、見かけの等級、速さ [km/s] */
-  meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
+  meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number; point?: { flux: number; front: boolean; dist: number; radius: number; sunRad: number } }[];
   /** 小惑星の大気突入（ADR 0039）：火球の向きと放射照度の比（太陽 = 1）、痕の折れ線（半径の単位）と半幅・明るさ */
   impact?: { flashDir: readonly [number, number, number]; flash: number; trail: readonly (readonly [number, number, number])[]; halfWidth: number; dust: number; glow: number } | null;
   /** 月の地図を貼るか（closeRouting.isMoonLike、ADR 0041） */
@@ -68,6 +68,8 @@ export interface RockyBody {
     /** 極半径 / 赤道半径・環があるか（地図のある惑星、ADR 0050） */
     oblate?: number;
     ring?: boolean;
+    /** その天体から見た恒星の向き（ADR 0051）。ないときは観測者から見た向き */
+    sunDir?: readonly [number, number, number];
   }[];
   /** 近接描画の地図（ADR 0050）：火星だけ岩石の描画に貼る */
   map?: PlanetMap | null;
@@ -111,10 +113,12 @@ export class RockyScene {
     uSkyBM: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Matrix3()) },
     uSkyBAlb: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4()) },
     uSkyBShape: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector2(1, 0)) },
+    uSkyBSun: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector3(1, 0, 0)) },
     uSkyBN: { value: 0 },
     uMetH: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uMetT: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uMetN: { value: 0 },
+    uMetP: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uFlash: { value: new THREE.Vector4() },
     uTrailP: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
     uTrailN: { value: 0 },
@@ -261,6 +265,8 @@ export class RockyScene {
       const code = { lambert: 0, lunar: 1, earth: 2, moon: 3, mars: 4, jupiter: 5, saturn: 6 }[c.mode];
       this.body.uSkyBAlb.value[i].set(c.albedo[0], c.albedo[1], c.albedo[2], code);
       this.body.uSkyBShape.value[i].set(c.oblate ?? 1, c.ring ? 1 : 0);
+      const sd = c.sunDir ?? b.sunDir;
+      this.body.uSkyBSun.value[i].set(sd[0], sd[1], sd[2]);
       if (code >= 4) requestPlanetMap(c.mode as PlanetMap);
     }
     const met = b.meteors ?? [];
@@ -270,6 +276,10 @@ export class RockyScene {
       const m = met[i];
       this.body.uMetH.value[i].set(m.head[0], m.head[1], m.head[2], m.mag);
       this.body.uMetT.value[i].set(m.tail[0], m.tail[1], m.tail[2], m.speedKmS);
+      // 点の天体（ADR 0051）：x = 光の量（手前なら負）、y = 距離、z = 半径、w = 恒星の見かけの半径
+      const pt = m.point;
+      if (pt) this.body.uMetP.value[i].set(pt.front ? -pt.flux : pt.flux, pt.dist, pt.radius, pt.sunRad);
+      else this.body.uMetP.value[i].set(0, 0, 0, 0);
     }
     const im = b.impact;
     if (im) {

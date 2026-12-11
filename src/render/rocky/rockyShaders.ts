@@ -447,8 +447,8 @@ const float EARTHSHINE = 2e-4;
 float sf_occluders(vec3 ro, vec3 rd, out vec3 L) {
   L = vec3(0.0);
   float cover = 0.0;
-  for (int i = 0; i < ${MAX_OCCLUDERS}; i++) {
-    if (i >= uOccN) break;
+  // 上限は uniform（D3D のコンパイラがループを展開しないように。展開するとコンパイルが数分かかる、ADR 0051）
+  for (int i = 0; i < min(uOccN, ${MAX_OCCLUDERS}); i++) {
     vec3 dm = uOcc[i].xyz - ro;
     float lm = length(dm);
     vec3 c = dm / lm;
@@ -643,18 +643,28 @@ float clDensity(vec3 lp, float cover, bool detail) {
 }
 
 // 雲を重ねる。col は雲の後ろの空、戻り値は雲を重ねた色（帯域の変換は呼ぶ側）
+// 光線（Q、向き d）が雲の層（半径 rB〜rT の殻）を通る最初の区間 [a, b]（なければ a ≥ b）。
+// 地上から見上げるときも、降りる途中に上や層の中から見下ろすときも（ADR 0052）
+vec2 clShellSegment(vec3 Q, vec3 d, float rB, float rT) {
+  vec2 tt = at_sphere(Q, d, rT);
+  if (tt.x > tt.y || tt.y <= 0.0) return vec2(1.0, 0.0);
+  float a = max(tt.x, 0.0);
+  float b = tt.y;
+  vec2 tb = at_sphere(Q, d, rB);
+  if (tb.x < tb.y) {
+    if (tb.x <= a && tb.y > a) a = tb.y;
+    else if (tb.x > a) b = min(b, tb.x);
+  }
+  return vec2(a, b);
+}
 vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float cloudA) {
   cloudA = 0.0;
   float Rkm = uRadiusKm;
   float rB = 1.0 + CL_BASE / Rkm;
   float rT = 1.0 + CL_TOP / Rkm;
-  float b = dot(ro, rd);
-  float c0 = dot(ro, ro);
-  float DB = b * b - (c0 - rB * rB);
-  float DT = b * b - (c0 - rT * rT);
-  if (DT <= 0.0) return col;
-  float t0 = DB > 0.0 ? max(-b + sqrt(DB), 0.0) : 0.0;
-  float t1 = min(-b + sqrt(DT), CL_MAXDIST / Rkm);
+  vec2 seg = clShellSegment(ro, rd, rB, rT);
+  float t0 = seg.x;
+  float t1 = min(seg.y, CL_MAXDIST / Rkm);
   if (t1 <= t0) return col;
   // 雲の量（大きな尺度）は層の中ほどの点で 1 回
   vec3 cm = normalize(ro + rd * (0.5 * (t0 + t1)));
@@ -871,6 +881,40 @@ vec2 sf_unitSphere(vec3 ro, vec3 rd) {
 
 ${GLSL_SURFACE_ECLIPSE}
 
+// ── 流星と点の天体の uniform（ADR 0030・0051）。空の円盤に衛星の影を落とすので先に宣言する ──
+uniform vec4 uMetH[${METEOR_MAX}];
+uniform vec4 uMetT[${METEOR_MAX}];
+uniform int uMetN;
+// 点の天体（ADR 0051）：x = 光の量（SUN_E の単位、手前なら負）、y = 観測者からの距離、z = 半径（半径の単位）、w = その位置の恒星の見かけの半径
+uniform vec4 uMetP[${METEOR_MAX}];
+// 球の影（src/render/sandbox/skyBodies.ts の sphereShadowLight と同じ式）
+float sf_sphereShadow(float dPerp, float t, float r, float theta) {
+  if (t <= 0.0) return 1.0;
+  float pen = t * theta;
+  float ru = r - pen;
+  float rp = r + pen;
+  if (dPerp >= rp) return 1.0;
+  float deep = ru > 0.0 ? 0.0 : 1.0 - min(1.0, (r / pen) * (r / pen));
+  float inner = abs(ru);
+  if (dPerp <= inner) return deep;
+  float s = (dPerp - inner) / (rp - inner);
+  return deep + (1.0 - deep) * s * s * (3.0 - 2.0 * s);
+}
+// 空の円盤の点 X に落ちる衛星の影（木星面の衛星の影の経過、ADR 0051）。S は X での恒星の向き
+float sf_pointShadows(vec3 ro, vec3 X, vec3 S) {
+  float light = 1.0;
+  // 上限は uniform（D3D のコンパイラがループを展開しないように。展開するとコンパイルが数分かかる、ADR 0051）
+  for (int j = 0; j < min(uMetN, ${METEOR_MAX}); j++) {
+    vec4 P = uMetP[j];
+    if (P.z <= 0.0) continue;
+    vec3 Pc = ro + normalize(uMetH[j].xyz - ro) * P.y;
+    vec3 v = Pc - X;
+    float t = dot(v, S);
+    light *= sf_sphereShadow(length(v - S * t), t, P.z, P.w);
+  }
+  return light;
+}
+
 // ── 空の近い天体（ADR 0036）：月から見た地球などを画素ごとに ──────────────
 uniform vec4 uSkyB[${SKY_BODY_MAX}];
 uniform mat3 uSkyBM[${SKY_BODY_MAX}];
@@ -878,6 +922,8 @@ uniform mat3 uSkyBM[${SKY_BODY_MAX}];
 uniform vec4 uSkyBAlb[${SKY_BODY_MAX}];
 // 地図のある惑星（ADR 0050）：x 極半径 / 赤道半径、y 環があるか（1/0）
 uniform vec2 uSkyBShape[${SKY_BODY_MAX}];
+// その天体から見た恒星の向き（ADR 0051）：惑星は観測者から見た向きと最大 10° 以上ずれ、欠け方が変わる
+uniform vec3 uSkyBSun[${SKY_BODY_MAX}];
 uniform int uSkyBN;
 // 立っている惑星（半径 1、原点）の影（月食、ADR 0038。src/physics/eclipse.ts の planetShadowLight と同じ式）：
 // rgb = 恒星の円盤の見えている割合（白）＋ 大気で屈折した赤い光（満月に対する比）
@@ -927,7 +973,7 @@ void sf_mapped(int i, vec3 ro, vec3 rd, float pa, inout vec3 L, inout float cove
   float pr = pa / max(beta, 1e-9);
   vec3 o = M * (ro - C) / R;
   vec3 d = M * rd;
-  vec3 S = M * uSunDir;
+  vec3 S = M * uSkyBSun[i];
   float ob = uSkyBShape[i].x;
   bool ringed = uSkyBShape[i].y > 0.5;
   float mode = uSkyBAlb[i].w;
@@ -964,7 +1010,10 @@ void sf_mapped(int i, vec3 ro, vec3 rd, float pa, inout vec3 L, inout float cove
       float s = -p.y / S.y;
       if (s > 0.0) ringLight = exp(-ringTau(length(p.xz + s * S.xz), 0.0) / abs(S.y));
     }
-    Li = a * max(dot(N, S), 0.0) * ringLight * SUN_E * starColor();
+    // 地図の平均は幾何アルベド p。ランベルト球の満ちた形の円盤の平均は (2/3)·a なので a = 1.5 p（ADR 0051。以前は 2/3 倍に暗かった）
+    Li = 1.5 * a * max(dot(N, S), 0.0) * ringLight * SUN_E * starColor();
+    // 衛星の影（体の座標 → 立っている天体の座標：M は直交行列）
+    if (uMetN > 0) Li *= sf_pointShadows(ro, C + R * (transpose(M) * p), uSkyBSun[i]);
   } else {
     kP = 0.0;
   }
@@ -1011,6 +1060,7 @@ void sf_mapped(int i, vec3 ro, vec3 rd, float pa, inout vec3 L, inout float cove
 float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
   L = vec3(0.0);
   float cover = 0.0;
+  // この中のノイズ（p1Noise・p1FbmRot）は暗黙の微分の texture なので、D3D では上限が定数のループでないとコンパイルできない
   for (int i = 0; i < ${SKY_BODY_MAX}; i++) {
     if (i >= uSkyBN) break;
     if (uSkyBAlb[i].w > 3.5) {
@@ -1030,7 +1080,8 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
     vec3 perp = rd - c * dot(rd, c);
     perp = length(perp) > 1e-9 ? normalize(perp) : vec3(0.0);
     vec3 nm = normalize(-c * sqrt(1.0 - q * q) + perp * q);
-    float mu0 = dot(nm, uSunDir);
+    vec3 Sd = uSkyBSun[i];
+    float mu0 = dot(nm, Sd);
     float mu = max(dot(nm, -rd), 1e-3);
     vec3 a = uSkyBAlb[i].rgb;
     float mode = uSkyBAlb[i].w;
@@ -1046,10 +1097,10 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
         // 体固定の法線 → 立っている天体の座標系（uSkyBM は直交行列なので転置が逆）
         vec3 nb = normalize(transpose(uSkyBM[i]) * ms.yzw);
         // 地形の影（ADR 0043）：太陽の向きを体固定に
-        m0 = max(dot(nb, uSunDir), 0.0) * moonShadow(tq, normalize(uSkyBM[i] * uSunDir), lod, 0.00465);
+        m0 = max(dot(nb, Sd), 0.0) * moonShadow(tq, normalize(uSkyBM[i] * Sd), lod, 0.00465);
         mu = max(dot(nb, -rd), 1e-3);
       }
-      float ph = acos(clamp(dot(uSunDir, -c), -1.0, 1.0));
+      float ph = acos(clamp(dot(Sd, -c), -1.0, 1.0));
       float Bo = 1.0 / (1.0 + tan(0.5 * ph) / 0.06);
       Li = a * SUN_E * starColor() * 2.0 * m0 / (m0 + mu) * (1.0 + Bo) / 1.1;
     } else if (mode > 1.5) {
@@ -1086,13 +1137,13 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
 // 空の近い天体が向き n の面を照らす照度（恒星に垂直な照度に対する比）：ランベルト球の (2/3) a Φ(α) sin²β [ESTABLISHED]
 vec3 sf_skyBodyLight(vec3 ro, vec3 n) {
   vec3 E = vec3(0.0);
-  for (int i = 0; i < ${SKY_BODY_MAX}; i++) {
-    if (i >= uSkyBN) break;
+  // 上限は uniform（D3D のコンパイラがループを展開しないように。展開するとコンパイルが数分かかる、ADR 0051）
+  for (int i = 0; i < min(uSkyBN, ${SKY_BODY_MAX}); i++) {
     vec3 dm = uSkyB[i].xyz - ro;
     float lm = length(dm);
     vec3 c = dm / lm;
     float sb = min(1.0, uSkyB[i].w / lm);
-    float al = acos(clamp(dot(uSunDir, -c), -1.0, 1.0));
+    float al = acos(clamp(dot(uSkyBSun[i], -c), -1.0, 1.0));
     float phi = (sin(al) + (3.14159265 - al) * cos(al)) / 3.14159265;
     E += (2.0 / 3.0) * uSkyBAlb[i].rgb * max(phi, 0.0) * sb * sb * max(dot(n, c), 0.0) * sf_planetShadow(uSkyB[i].xyz);
   }
@@ -1100,15 +1151,12 @@ vec3 sf_skyBodyLight(vec3 ro, vec3 n) {
 }
 
 // ── 流星（ADR 0030）：頭から尾へ暗くなる線。明るさは星と同じ表示（P₀ · 10^(−0.4 γ m)）、幅は 1 画素 ──
-uniform vec4 uMetH[${METEOR_MAX}];
-uniform vec4 uMetT[${METEOR_MAX}];
-uniform int uMetN;
 // 流星の画素の反応マスク（0..1、main の最後にアルファ 1 − gReact で書く）
 float gReact = 0.0;
 vec3 sf_meteors(vec3 ro, vec3 rd, float pa) {
   vec3 acc = vec3(0.0);
-  for (int i = 0; i < ${METEOR_MAX}; i++) {
-    if (i >= uMetN) break;
+  // 上限は uniform（D3D のコンパイラがループを展開しないように。展開するとコンパイルが数分かかる、ADR 0051）
+  for (int i = 0; i < min(uMetN, ${METEOR_MAX}); i++) {
     vec3 H = uMetH[i].xyz;
     vec3 T = uMetT[i].xyz;
     vec3 sg = H - T;
@@ -1132,6 +1180,27 @@ vec3 sf_meteors(vec3 ro, vec3 rd, float pa) {
     acc += c * peak * w * s * s;
   }
   return acc;
+}
+
+// 点にしか見えない天体の実際の光の量（ADR 0051）：光の量 F（SUN_E の単位）を流星の点と同じ幅のガウスに L = F·SUN_E / (2π σ²)。
+// 空の円盤と同じ尺度なので、望遠鏡で木星の面と衛星の明るさの比が正しくなる。手前の点（経過）は円盤に隠されない
+vec3 sf_pointBodies(vec3 ro, vec3 rd, float pa, out vec3 front) {
+  vec3 back = vec3(0.0);
+  front = vec3(0.0);
+  float sig = 0.7 * pa;
+  // 上限は uniform（D3D のコンパイラがループを展開しないように。展開するとコンパイルが数分かかる、ADR 0051）
+  for (int i = 0; i < min(uMetN, ${METEOR_MAX}); i++) {
+    float F = uMetP[i].x;
+    if (F == 0.0) continue;
+    vec3 v = normalize(uMetH[i].xyz - ro);
+    float ang = atan(length(cross(v, rd)), dot(v, rd));
+    float w = exp(-0.5 * ang * ang / (sig * sig));
+    if (w < 1e-4) continue;
+    vec3 L = abs(F) * SUN_E / (6.2831853 * sig * sig) * w * vec3(1.0, 0.95, 0.86) / 0.9541 * starColor();
+    if (F < 0.0) front += L;
+    else back += L;
+  }
+  return back;
 }
 
 // ── 小惑星の大気突入（ADR 0039）：火球（太陽と同じ昼の尺度）と煙の痕 ──
@@ -1368,8 +1437,10 @@ void main() {
     // 足元のむら（約 2 × 目の高さと 30 倍の大きさ）。画素より細かくなる遠くでは消す [ILLUSTRATIVE]
     float k = 0.5 / uEyeH;
     float foot = t * uPixelAngle / max(-dot(rd, n), 0.03);
-    float near = 1.0 - smoothstep(0.15, 0.6, foot * k);
-    float mid = 1.0 - smoothstep(0.15, 0.6, foot * k / 30.0);
+    // 高い所から見下ろすとき（降りる途中、ADR 0052）は宇宙から見た地面と同じになるよう、1〜8 km で消す
+    float lowEye = 1.0 - smoothstep(1.0, 8.0, uEyeH * uRadiusKm);
+    float near = (1.0 - smoothstep(0.15, 0.6, foot * k)) * lowEye;
+    float mid = (1.0 - smoothstep(0.15, 0.6, foot * k / 30.0)) * lowEye;
     // 溶岩の割れ目は目の高さの約 8 倍の大きさ
     gCrackK = 0.12 / uEyeH;
     gCrackW = 1.0 - smoothstep(0.15, 0.6, foot * gCrackK * 4.0);
@@ -1502,6 +1573,12 @@ void main() {
     float kb = sf_skyBodies(ro, rd, skyFp, bodyL);
     skyL *= 1.0 - kb;
     col += skyL * tv * adapt * (1.0 - occ);
+    // 点の天体の実際の光の量（ADR 0051）：奥の点は円盤に隠れる
+    if (uMetN > 0) {
+      vec3 ptF;
+      vec3 ptB = sf_pointBodies(ro, rd, skyFp, ptF);
+      bodyL += ptB * (1.0 - kb) + ptF;
+    }
     if (uBand != 4) col += bodyL * tv * (1.0 - occ) * eyeGain;
     ${atmo ? `{
       // 大気光：高さ H の層を見上げる道のりの比 1/√(1 − (R/(R+H))² cos² el)
@@ -1515,8 +1592,10 @@ void main() {
     if (uAuroraKp >= 0.0 && uBand == 0) {
       col += au_groundIntegrate(ro, rd, interleavedGradientNoise(gl_FragCoord.xy + uFrame * 5.588)) * uSkyGain * tv * adapt * (1.0 - occ) * ng;
     }` : ''}
-    ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS : ''}
   }
+  // 雲（地上から見上げる空、降りる途中に雲底より上から見下ろす地面も、ADR 0052）
+  ${regime === 'temperate' || regime === 'icy' ? `if (!(onSphere || feat != 0) || uEyeH * uRadiusKm > CL_BASE) {${SURFACE_CLOUDS}
+  }` : ''}
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);
   fragColor = vec4(col, 1.0 - gReact);
 }

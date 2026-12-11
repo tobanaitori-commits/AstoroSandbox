@@ -37,6 +37,11 @@ export interface MeteorDraw {
   /** 観測者から見た等級（大気の減光の前） */
   mag: number;
   speedKmS: number;
+  /**
+   * 点にしか見えない天体（ADR 0051）：光の量（skyPointFlux、SUN_E の単位）・空の円盤の手前か・観測者からの距離と半径（立っている天体の半径の単位）・
+   * その位置での恒星の見かけの半径 [rad]（衛星の影を円盤に落とす）。光の量 0 は影だけ（円盤で描いている衛星）
+   */
+  point?: { flux: number; front: boolean; dist: number; radius: number; sunRad: number };
 }
 
 function hashRandom(a: number, b: number): () => number {
