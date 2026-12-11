@@ -22,6 +22,7 @@ import { GLSL_EARTH } from './earthTexture';
 import { GLSL_MOON } from './moonTexture';
 import { GLSL_CLOUD_AMOUNT } from './cloudAmount';
 import { GLSL_CLOUD_WEATHER } from './cloudWeather';
+import { AURORA_SPACE_GAIN, AURORA_STEPS_SPACE, GLSL_AURORA } from './auroraGlsl';
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
@@ -422,6 +423,7 @@ ${atmo ? ATMO_HELPERS : ''}
 ${GLSL_EARTH}
 ${GLSL_MOON}
 ${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
+${regime === 'temperate' ? GLSL_AURORA : ''}
 ${shadeGlsl(regime)}
 `;
 }
@@ -503,6 +505,11 @@ void main() {
   vec4 gains;
   vec3 col = shadeGround(n, V, vWorld, T, gains);
   if (uBand == 4) col = vec3(infrared(max(T, 0.25 * uTss)) * (0.55 + 0.45 * mu));
+  ${regime === 'temperate' ? `// オーロラ（ADR 0047）：カメラから地表までの視線が発光の殻を通る分（夜の側だけ）
+  if (uAuroraKp >= 0.0 && uBand == 0) {
+    vec2 sp = au_shellSpan(cameraPosition, -V, length(vWorld - cameraPosition));
+    if (sp.x < sp.y) col += au_integrate(cameraPosition, -V, sp.x, sp.y, ${AURORA_STEPS_SPACE}, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), 1.0) * ${AURORA_SPACE_GAIN.toFixed(2)};
+  }` : ''}
   fragColor = rockyOutput(col, gains, 1.0);
 }
 `;
@@ -515,16 +522,31 @@ export function rockyRimFragment(regime: PlanetRegime): string {
   return /* glsl */ `
 ${HEADER}
 ${atmosphereGlsl(atmo, { eclipse: true })}
+${regime === 'temperate' ? GLSL_AURORA : ''}
 in vec3 vObj;
 in vec3 vWorld;
 void main() {
   vec3 d = normalize(vWorld - cameraPosition);
   vec2 top = at_sphere(cameraPosition, d, AT_TOP);
   vec2 ground = at_sphere(cameraPosition, d, 1.0);
-  if (top.x > top.y || top.y <= 0.0 || (ground.x < ground.y && ground.y > 0.0)) discard;
-  vec3 tv;
-  vec3 ins = at_scatter(cameraPosition, d, max(top.x, 0.0), top.y, uSunDir, uAtmoSteps, 0, tv);
-  vec3 col = ins * SUN_E * AT_PI * starColor();
+  if (ground.x < ground.y && ground.y > 0.0) discard;
+  bool inAtmo = !(top.x > top.y || top.y <= 0.0);
+  vec3 col = vec3(0.0);
+  if (inAtmo) {
+    vec3 tv;
+    vec3 ins = at_scatter(cameraPosition, d, max(top.x, 0.0), top.y, uSunDir, uAtmoSteps, 0, tv);
+    col = ins * SUN_E * AT_PI * starColor();
+  }
+  ${regime === 'temperate' ? `// オーロラ（ADR 0047）：惑星の縁の上に立つ発光（縁の殻は 450 km まで広げてある）
+  bool au = false;
+  if (uAuroraKp >= 0.0 && uBand == 0) {
+    vec2 sp = au_shellSpan(cameraPosition, d, 1e9);
+    if (sp.x < sp.y) {
+      au = true;
+      col += au_integrate(cameraPosition, d, sp.x, sp.y, ${AURORA_STEPS_SPACE}, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), 1.0) * ${AURORA_SPACE_GAIN.toFixed(2)};
+    }
+  }
+  if (!inAtmo && !au) discard;` : 'if (!inAtmo) discard;'}
   if (uBand == 4) col = vec3(0.0);
   fragColor = rockyOutput(col, vec4(0.2, 1.1, 0.02, 0.0), 1.0);
 }
@@ -1370,6 +1392,10 @@ void main() {
       float ce = cos(max(el, 0.0));
       float vr = 1.0 / sqrt(max(1.0 - kk * kk * ce * ce, 1e-3));
       col += AIRGLOW_ZENITH * uSkyGain * vr * AIRGLOW_COLOR * tv * adapt * (1.0 - occ) * ng * (uBand == 0 ? 1.0 : 0.0);
+    }` : ''}
+    ${regime === 'temperate' ? `// オーロラ（ADR 0047）：夜光・星と同じ夜の尺度（空の明るさへの順応・暗順応・視線の透過）。雲はこの後で重なる
+    if (uAuroraKp >= 0.0 && uBand == 0) {
+      col += au_groundIntegrate(ro, rd, interleavedGradientNoise(gl_FragCoord.xy + uFrame * 5.588)) * uSkyGain * tv * adapt * (1.0 - occ) * ng;
     }` : ''}
     ${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS : ''}
   }

@@ -64,6 +64,7 @@ import { METEOR_MAX, MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDr
 import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
 import { GAUSS_K, ION_SCALE_KM, cometModel, type CometModel } from '../../physics/cometTail';
 import { tailView } from '../../physics/tailPerspective';
+import { KP_RANGE, auroraSightAtMidnight, bodyVector, magLatDeg, ovalBoundsDeg } from '../../physics/aurora';
 import { clampTelescope, defaultTelescope, psfSigmaPx, telescopeView, type TelescopeSetup, type TelescopeView } from '../../physics/telescope';
 import { AU_KM } from '../../physics/cometImpact';
 import { entrySummary } from '../../physics/atmosphericEntry';
@@ -323,6 +324,8 @@ class SandboxExperiment implements ExperimentModule {
   private scale = 1;
   private heightPx = 1;
   /** 望遠鏡（ADR 0046）：入り切り・光学・正立（false なら倒立像） */
+  /** オーロラの Kp（ADR 0047、地球だけ）。null なら描かない。日時の実際の記録ではなく設定の値 */
+  private auroraKp: number | null = KP_RANGE.default;
   private scopeOn = false;
   private scopeSetup: TelescopeSetup = defaultTelescope();
   private scopeErect = false;
@@ -386,6 +389,8 @@ class SandboxExperiment implements ExperimentModule {
     this.starInterior = doc.display?.starInterior ?? false;
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
+    const ak = doc.display?.auroraKp;
+    this.auroraKp = ak === undefined ? KP_RANGE.default : ak < 0 ? null : ak;
     const tel = doc.display?.telescope;
     this.scopeOn = tel !== undefined;
     this.scopeSetup = tel ? clampTelescope(tel) : defaultTelescope();
@@ -804,6 +809,9 @@ class SandboxExperiment implements ExperimentModule {
       case 'meteorBoost':
         if (typeof v === 'number' && Number.isFinite(v)) this.meteorBoost = Math.max(1, Math.min(METEOR_BOOST_MAX, v));
         return;
+      case 'auroraKp':
+        if (typeof v === 'number' && Number.isFinite(v)) this.auroraKp = v < 0 ? null : Math.max(KP_RANGE.min, Math.min(KP_RANGE.max, v));
+        break;
       case 'cloudAmount':
         if (typeof v === 'number' && Number.isFinite(v)) this.cloudAmount = Math.max(0, Math.min(1, v));
         this.post?.resetHistory();
@@ -1585,8 +1593,9 @@ class SandboxExperiment implements ExperimentModule {
   private rockyState(): Record<string, TelemetryValue> {
     const b = this.closeId !== null && this.closeKind() === 'rocky' ? this.world.body(this.closeId) : undefined;
     if (!b) return { rockyRegime: '' };
-    const c = closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky!.climate;
-    return { rockyRegime: c.regime, rockyInsolation: c.insolation, rockyTeqK: c.equilibriumK, rockySubstellarK: c.substellarK, rockyEscapeKms: c.escapeKms, rockyLava: c.lava };
+    const r = closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky!;
+    const c = r.climate;
+    return { rockyEarth: r.earth, rockyRegime: c.regime, rockyInsolation: c.insolation, rockyTeqK: c.equilibriumK, rockySubstellarK: c.substellarK, rockyEscapeKms: c.escapeKms, rockyLava: c.lava };
   }
 
   /** 岩石惑星を照らす光（ADR 0027 V4）：恒星ごとの L / d² の和（地球 = 1）と、いちばん強く照らす恒星の有効温度 */
@@ -1667,6 +1676,7 @@ class SandboxExperiment implements ExperimentModule {
         atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
         eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived, this.site.altitudeM) : null,
         cloudAmount: this.cloudAmount,
+        auroraKp: this.auroraKp,
         site: standSiteBody(this.site.latDeg, this.site.lonDeg),
         radiusKm: b.derived.radius / KM,
         // 彗星の核・大気のない天体（月など）には風景（海・山並み・町）を置かない（ADR 0037、ADR 0034 追記）
@@ -2050,6 +2060,26 @@ class SandboxExperiment implements ExperimentModule {
     } else post.scope = null;
   }
 
+  /** 近接描画しているのが地球（isEarthLike）で、オーロラを描くか */
+  private auroraVisibleBody(): boolean {
+    if (this.auroraKp === null || this.closeId === null || this.closeKind() !== 'rocky') return false;
+    const b = this.world.body(this.closeId);
+    return !!b && closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.earth === true;
+  }
+
+  /** オーロラのテレメトリ（ADR 0047）：地球に立つとき、立つ地点の地磁気緯度・真夜中のオーバルの赤道側の境・見え方の目安 */
+  private auroraValues(): Record<string, TelemetryValue> {
+    const stand = this.standBody();
+    if (this.auroraKp === null || !stand || stand.id !== this.closeId || !this.auroraVisibleBody()) return {};
+    const ml = magLatDeg(bodyVector(this.site.latDeg, this.site.lonDeg));
+    return {
+      sbAuroraKp: this.auroraKp,
+      sbAuroraMagLat: ml,
+      sbAuroraOvalDeg: ovalBoundsDeg(0, this.auroraKp).eqDeg,
+      sbAuroraSight: `@sandbox.aurora.sight.${auroraSightAtMidnight(ml, this.auroraKp)}`,
+    };
+  }
+
   /** 望遠鏡の見え方。シーイングは大気のある天体の地表に立つときだけ */
   private scopeView(): TelescopeView {
     const stand = this.standBody();
@@ -2378,6 +2408,7 @@ class SandboxExperiment implements ExperimentModule {
     }
     // 雲の量・空の重ね書きは、ほかの表示が既定のままでも保存する（以前は雲の量だけ変えたシーンで消えていた）
     if (this.cloudAmount !== CLOUD_AMOUNT_DEFAULT) (doc.display ??= {}).cloudAmount = this.cloudAmount;
+    if (this.auroraKp !== KP_RANGE.default) (doc.display ??= {}).auroraKp = this.auroraKp ?? -1;
     if (this.scopeOn) (doc.display ??= {}).telescope = { ...this.scopeSetup, erect: this.scopeErect };
     if (this.meteorBoost !== 1) (doc.display ??= {}).meteorBoost = this.meteorBoost;
     const ov: NonNullable<SceneDisplay['overlay']> = {};
@@ -2455,6 +2486,10 @@ class SandboxExperiment implements ExperimentModule {
     if (w.streams.length > 0) badges.push({ elementKey: 'badges.sbTde', badge: 'APPROXIMATION' });
     if (w.events.some((e) => e.outcome === 'atmospheric_entry')) badges.push({ elementKey: 'badges.sbEntry', badge: 'APPROXIMATION' });
     if (w.events.some((e) => e.outcome === 'breakup')) badges.push({ elementKey: 'badges.sbBreakup', badge: 'APPROXIMATION' });
+    if (this.auroraVisibleBody()) {
+      badges.push({ elementKey: 'badges.sbAurora', badge: 'APPROXIMATION' });
+      badges.push({ elementKey: 'badges.sbAuroraShape', badge: 'ILLUSTRATIVE' });
+    }
     if (this.scopeOn) {
       badges.push({ elementKey: 'badges.sbTelescopeOptics', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbTelescopePsf', badge: 'APPROXIMATION' });
@@ -2513,6 +2548,7 @@ class SandboxExperiment implements ExperimentModule {
       starInterior: this.starInterior,
       probeRadius: this.probeRadius,
       cloudAmount: this.cloudAmount,
+      auroraKp: this.auroraKp ?? -1,
       standOn: this.standBody()?.id ?? -1,
       ...this.axisTelemetry(),
       siteLat: this.site.latDeg,
@@ -2571,6 +2607,7 @@ class SandboxExperiment implements ExperimentModule {
         ...this.tdeValues(),
         ...this.cometValues(),
         ...this.scopeValues(),
+        ...this.auroraValues(),
       },
       badges,
       state,

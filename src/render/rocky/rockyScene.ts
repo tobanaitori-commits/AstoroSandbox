@@ -5,6 +5,7 @@ import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
 import { atmosphereUniforms } from '../atmosphere/atmosphereTextures';
 import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
+import { AURORA_TOP_KM } from '../../physics/aurora';
 import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 import { earthUniforms, loadEarthImages } from './earthTexture';
@@ -43,6 +44,8 @@ export interface RockyBody {
   landscape?: number;
   /** 地球の実際の地表の画像を貼るか（closeRouting.isEarthLike） */
   earth?: boolean;
+  /** オーロラの Kp（ADR 0047、地球だけ）。null・undefined なら描かない */
+  auroraKp?: number | null;
   /** 地表から見上げる流星（ADR 0030）：頭と尾（惑星の座標系、半径の単位）、見かけの等級、速さ [km/s] */
   meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number }[];
   /** 小惑星の大気突入（ADR 0039）：火球の向きと放射照度の比（太陽 = 1）、痕の折れ線（半径の単位）と半幅・明るさ */
@@ -103,6 +106,9 @@ export class RockyScene {
     uTrailN: { value: 0 },
     uTrailW: { value: new THREE.Vector4() },
     uEarth: { value: 0 },
+    // オーロラ（ADR 0047）：Kp（負なら描かない）と惑星の半径 [km]
+    uAuroraKp: { value: -1 },
+    uAuroraRkm: { value: 6371 },
     ...moonUniforms,
     uMoon: { value: 0 },
     ...earthUniforms,
@@ -155,7 +161,8 @@ export class RockyScene {
     this.mesh(new THREE.SphereGeometry(1, 192, 128), this.material(rockyVertex, rockyFragment(regime), { ...this.body, ...luts }), g);
     if (atmo) {
       // 大気の上端を少し外まで覆う殻（加算）。裏面を描くので、カメラが大気の中にいても描ける
-      const top = 1 + atmo.topM / atmo.planetRadiusM;
+      // 地球型はオーロラの発光（高さ 450 km まで）も縁の上に描くので、殻をそこまで広げる
+      const top = Math.max(1 + atmo.topM / atmo.planetRadiusM, regime === 'temperate' ? 1 + AURORA_TOP_KM / (atmo.planetRadiusM / 1000) : 0);
       this.mesh(
         new THREE.SphereGeometry(top * 1.002, 128, 96),
         this.material(rockyVertex, rockyRimFragment(regime), { ...this.body, ...luts }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }),
@@ -215,6 +222,8 @@ export class RockyScene {
     this.body.uRadiusKm.value = b.radiusKm ?? 6371;
     this.body.uLandscape.value = b.landscape ?? 0;
     this.body.uEarth.value = b.earth ? 1 : 0;
+    this.body.uAuroraKp.value = b.earth && b.auroraKp != null ? b.auroraKp : -1;
+    this.body.uAuroraRkm.value = b.radiusKm ?? 6371;
     this.body.uNucleus.value = b.nucleus ? 1 : 0;
     if (b.earth || (b.skyBodies ?? []).some((c) => c.mode === 'earth')) void loadEarthImages();
     this.body.uMoon.value = b.moon ? 1 : 0;

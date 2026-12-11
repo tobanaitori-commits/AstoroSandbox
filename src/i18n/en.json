@@ -1169,6 +1169,8 @@
     "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move",
     "sbRadiationReaction": "Radiation reaction is 2.5PN (same dissipation as Peters). Black holes merge at 5 GM/c²; remnant mass (4.8%×(4η)² radiated) and spin (Buonanno et al. 2008) are fits to numerical relativity, no recoil kick",
     "sbTde": "TDE debris are test particles on Kepler orbits around the black hole (frozen-in energy spread Δε = GMR/r_p², fallback ∝ t^(−5/3)); debris brightness and colour are illustrative",
+    "sbAurora": "Aurora: geomagnetic dipole from IGRF-14 (2025), Kp-dependent oval (midnight equatorward edge 66° − 2Kp), altitude profiles of green 557.7, red 630.0 and blue 427.8 nm, 1 kR ≈ Milky Way brightness (IBC)",
+    "sbAuroraShape": "Aurora curtain shapes (bends, patches, rays, motion) and camera-like rendering of red and blue",
     "sbTelescopeOptics": "Telescope optics: magnification = F/f_e, exit pupil = D/M, diffraction resolution 1.22 λ/D (λ = 550 nm)",
     "sbTelescopePsf": "Star images are a Gaussian whose FWHM is the quadrature sum of diffraction and seeing (no Airy rings). True field ≈ apparent field ÷ magnification; limiting magnitude 2.7 + 5 log D is empirical",
     "sbEntry": "Atmospheric entry: relative speed and angle when reaching the surface (the difference from the top of the atmosphere is ignored). For Earth-like atmospheres only, the burst altitude uses the same entry model as comet-showcase (exponential atmosphere, drag, ablation, pancake fragmentation). Strength: 10⁴ Pa for comets, 1.5 MPa otherwise. The impactor is absorbed by the planet (mass and momentum conserved)",
@@ -1456,6 +1458,10 @@
     "sbCometElongationDeg": "Elongation of the comet's head (angle from the Sun) [°]",
     "sbCometTailDeg": "Apparent length of the ion tail [°]",
     "sbCometTipAntisolarDeg": "Tail tip to the anti-solar point [°] (long tails appear to converge there)",
+    "sbAuroraKp": "Aurora: Kp (setting)",
+    "sbAuroraMagLat": "Aurora: geomagnetic latitude of the site [°]",
+    "sbAuroraOvalDeg": "Aurora: equatorward edge of the oval at midnight [°]",
+    "sbAuroraSight": "Aurora: what you would see at midnight",
     "sbScopeMag": "Telescope: magnification [×]",
     "sbScopeTfovArcmin": "Telescope: true field [′]",
     "sbScopeExitPupilMm": "Telescope: exit pupil [mm]",
@@ -1975,6 +1981,20 @@
       "sea": "Sea",
       "mountain": "Mountaintop",
       "town": "Town"
+    },
+    "aurora": {
+      "title": "Aurora",
+      "on": "Aurora on",
+      "off": "Aurora off",
+      "kp": "Kp (geomagnetic activity 0–9)",
+      "note": "Earth only. The higher Kp, the farther the auroral oval reaches toward the equator and the brighter it gets (geomagnetic latitude 56° at Kp 5, 48° at Kp 9). Green at 100–150 km, red above 200 km, a blue-violet lower edge. Kp is a setting, not the actual record for the date. Not visible in daylight or behind clouds.",
+      "sight": {
+        "equatorward": "Equatorward sky (poleward of the oval)",
+        "overhead": "Overhead (inside the oval)",
+        "green": "Green on the poleward sky",
+        "red": "Red only, low on the poleward horizon",
+        "none": "Not visible"
+      }
     },
     "telescope": {
       "title": "Telescope",

@@ -9,6 +9,7 @@ import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '
 import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from '../world/units';
 import { ValueSlider } from './CometControls';
 import { GAS_GIANT_MIN_MASS } from '../render/sandbox/closeRouting';
+import { KP_RANGE } from '../physics/aurora';
 import { TELESCOPE_RANGES } from '../physics/telescope';
 import { LANDSCAPES, DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
 import { formatNumber } from './format';
@@ -925,6 +926,28 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
             onChange={(v) => send('cloudAmount', v)}
           />
           {note('sandbox.cloudAmountNote')}
+        </>
+      )}
+      {s.rockyEarth === true && (
+        <>
+          <SubHeading>{t('sandbox.aurora.title')}</SubHeading>
+          <div className="flex flex-wrap gap-1">
+            <ToggleButton active={num(s.auroraKp) >= 0} onClick={() => send('auroraKp', num(s.auroraKp) >= 0 ? -1 : KP_RANGE.default)}>
+              {t(num(s.auroraKp) >= 0 ? 'sandbox.aurora.on' : 'sandbox.aurora.off')}
+            </ToggleButton>
+          </div>
+          {num(s.auroraKp) >= 0 && (
+            <ValueSlider
+              label={t('sandbox.aurora.kp')}
+              range={KP_RANGE}
+              value={num(s.auroraKp)}
+              step={0.1}
+              digits={1}
+              format={(v) => v}
+              onChange={(v) => send('auroraKp', v)}
+            />
+          )}
+          {note('sandbox.aurora.note')}
         </>
       )}
       <SubHeading>{t('hud.band')}</SubHeading>

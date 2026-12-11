@@ -126,6 +126,8 @@ export interface SceneDisplay {
   probeRadius?: number;
   /** 地球型・凍結の岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま。0 で快晴、1 で全天の雲） */
   cloudAmount?: number;
+  /** オーロラの Kp（ADR 0047、0〜9、−1 なら描かない）。書いていなければ 2 */
+  auroraKp?: number;
   /** 流星の数の倍率（ADR 0030）：1 が実際の数、それ以上は演出 */
   meteorBoost?: number;
   /** 空の重ね書き（ADR 0033 追記）：方位・地平座標の線・赤道座標の線・天体の名前・星座の名前。書いていない項目は既定 */
@@ -271,7 +273,7 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay, meteorBoost, telescope } = raw.display;
+    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay, meteorBoost, telescope, auroraKp } = raw.display;
     if (isRecord(telescope)) d.telescope = { ...clampTelescope(telescope as Partial<TelescopeSetup>), erect: telescope.erect === true };
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
@@ -282,6 +284,7 @@ export function parseScene(raw: unknown): SceneDoc {
     if (typeof starInterior === 'boolean') d.starInterior = starInterior;
     if (finite(probeRadius)) d.probeRadius = Math.max(0, Math.min(1, probeRadius));
     if (finite(cloudAmount)) d.cloudAmount = Math.max(0, Math.min(1, cloudAmount));
+    if (finite(auroraKp)) d.auroraKp = auroraKp < 0 ? -1 : Math.min(9, auroraKp);
     if (finite(meteorBoost)) d.meteorBoost = Math.max(1, Math.min(METEOR_BOOST_MAX, meteorBoost));
     if (isRecord(overlay)) {
       const o: Partial<Record<SceneOverlayKey, boolean>> = {};
