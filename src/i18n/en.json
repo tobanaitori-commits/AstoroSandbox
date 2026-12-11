@@ -1989,11 +1989,9 @@
       "input": "Date and time (this device's time)",
       "apply": "Solar System at this time",
       "now": "Now",
+      "none": "Set a date",
       "yearAd": "{y}",
       "yearBc": "{y} BC (year {astro})",
-      "steps": "Step the date",
-      "stepYears": "{n} yr",
-      "stepDays": "{n} d",
       "part": {
         "year": "Year (0 or less for BC: 0 = 1 BC)",
         "yearUnit": "/",
@@ -2002,9 +2000,9 @@
         "time": "Time"
       },
       "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Other moons, spacecraft and artificial satellites follow orbit data (JPL Horizons) and exert no gravity; dwarf planets, asteroids and comets start from Horizons states and move by N-body gravity. Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 3001 BC to AD 6000 (years use astronomical numbering, 0 = 1 BC; the Gregorian calendar is used before 1582 too; planet positions lose accuracy far from today, and the uncertainty in Earth's rotation ΔT can shift the sky by a few hours; moon and small-body data cover about 1600–2400; artificial satellites only near the date the data was made).",
-      "groups": "Bodies to include",
+      "groups": "Solar System bodies shown",
       "group": {
-        "satellites": "Other moons",
+        "satellites": "Planetary moons",
         "small": "Dwarf planets & asteroids",
         "comets": "Comets",
         "probes": "Spacecraft",
@@ -2169,6 +2167,8 @@
       "gridEq": "Equatorial grid",
       "bodyNames": "Body names",
       "constellationNames": "Constellation names",
+      "dsoNames": "Nebula, galaxy & cluster names",
+      "orbits": "Orbits",
       "zenith": "Zenith",
       "dir": {
         "N": "N",
@@ -2219,6 +2219,7 @@
     "items": {
       "hygStars": "Star catalog (119,000 stars: positions, magnitudes, colors), bundled in a converted format",
       "hygDso": "Positions, sizes and brightness of 592 deep-sky objects (galaxies, nebulae, clusters)",
+      "openNgc": "Positions and magnitudes for the nebula, galaxy and cluster name labels (all 110 Messier objects and 18 other well-known objects; src/data/dsoLabels.json, scripts/buildDsoLabels.py)",
       "esoMilkyWay": "Milky Way background. Stars removed with StarNet2 (PixInsight), sky background subtracted and downscaled to 4096×2048 (stars are drawn from the catalog)",
       "esoDso": "Images of 93 nebulae, galaxies and globular clusters, including all 81 Messier objects other than open clusters and asterisms (open clusters are drawn from the star catalogue): 14 from ESO, 9 from ESA/Hubble, 58 from NOIRLab and 12 Legacy Surveys cutouts, aligned to the sky with their AVM coordinates, with stars removed by StarNet2 (globular clusters keep their stars; only catalogue stars were painted over)",
       "nasaBlueMarble": "Cloud-free image of Earth's surface (July 2004). Used on a temperate planet with Earth's mass and size. The land/water mask was derived from the image colours.",

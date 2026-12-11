@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RATE_LOG10_RANGE, type TimeAction } from '../core/timeControl';
 import type { TimeTelemetry } from '../core/types';
 import type { TranslateFn } from '../i18n';
 import { formatNumber } from './format';
-import { RATE_UNITS, rateFromInput, rateToInput, type RateUnit } from './rateUnits';
+import { NICE_RATES, RATE_UNITS, nearestNiceRate, rateFromInput, rateToInput, type RateUnit } from './rateUnits';
 import { SubHeading, ToggleButton } from './primitives';
 
 /**
@@ -12,7 +12,6 @@ import { SubHeading, ToggleButton } from './primitives';
  * 基準の時計と巻き戻しは「▾」で帯の上に開く窓に置く。
  */
 
-const SLIDER_STEP = 0.1;
 
 /** 秒を読みやすい単位で（ms・s・分・時間・日・年） */
 export function formatDuration(sec: number, t: TranslateFn): string {
@@ -54,7 +53,7 @@ function RateInput({ sec, t, onRate }: { sec: number; t: TranslateFn; onRate: (s
       <input
         type="number"
         min={0}
-        step="any"
+        step={sec >= 1 ? 1 : 'any'}
         aria-label={t('time.rateInput')}
         className={`${cls} w-16`}
         value={value}
@@ -99,7 +98,18 @@ const dockButtonClass = (active: boolean) =>
       : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-slate-100'
   }`;
 
-export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: TranslateFn; dispatch: (action: TimeAction) => void }) {
+export function TransportDock({
+  time,
+  t,
+  dispatch,
+  leading,
+}: {
+  time: TimeTelemetry;
+  t: TranslateFn;
+  dispatch: (action: TimeAction) => void;
+  /** 帯の左端に置く実験ごとの部品（サンドボックスの日時、ADR 0055） */
+  leading?: ReactNode;
+}) {
   const [drag, setDrag] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -190,6 +200,12 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
         aria-label={t('time.title')}
         className="flex items-center gap-1.5 rounded-md border border-slate-700/70 bg-slate-950/85 px-2 py-1.5 shadow-lg backdrop-blur-sm"
       >
+        {leading && (
+          <>
+            {leading}
+            <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
+          </>
+        )}
         {time.reverse !== undefined ? (
           // 戻る・進むを左右対称に（ユーザーの指摘 2026-12-11）：1 コマ戻る・逆再生・一時停止・再生・1 コマ進む
           <>
@@ -301,15 +317,16 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
             </button>
             <input
               type="range"
-              min={RATE_LOG10_RANGE.min}
-              max={RATE_LOG10_RANGE.max}
-              step={SLIDER_STEP}
-              value={shown}
+              min={0}
+              max={NICE_RATES.length - 1}
+              step={1}
+              value={nearestNiceRate(10 ** shown)}
               aria-label={t('time.rateLabel')}
               title={t('time.rateLabel')}
               className="w-32 accent-cyan-400"
               onChange={(e) => {
-                const v = Number(e.target.value);
+                // きりのよい値だけ（ユーザーの指摘 2026-12-12）
+                const v = Math.log10(NICE_RATES[Number(e.target.value)]);
                 setDrag(v);
                 dispatch({ kind: 'rate', log10Rate: v });
               }}

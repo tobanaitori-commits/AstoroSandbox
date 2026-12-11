@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EngineTelemetry, TelemetryValue } from '../core/types';
 import { BANDS, TONE_MAPS } from '../experiments/bh-showcase/params';
 import { PLACE_PLANES, SANDBOX_PRESET_GROUPS, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params';
@@ -17,7 +17,7 @@ import { formatNumber } from './format';
 import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 import { CLASS_ICON, bodyLabel, formatLength, formatMass, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
 import { formatDuration } from './TimeControls';
-import { addYearsMs, msFromParts, partsFromMs, type DateParts } from './dateParts';
+import { msFromParts, partsFromMs, type DateParts } from './dateParts';
 import { EPOCH_YEAR_RANGE } from '../world/scene';
 
 type SendFn = (name: string, value?: string | number | boolean | Readonly<Record<string, string | number>>) => void;
@@ -516,37 +516,44 @@ function formatDate(ms: number, utc: boolean, t: TranslateFn): string {
   return `${yearLabel(p.year, t)} ${z(p.month)}/${z(p.day)} ${z(p.hour)}:${z(p.minute)}:${z(sec)}`;
 }
 
-/** 年を足すボタン（ユーザーの要望 2026-12-11）：押すとすぐその日時にする */
-const DATE_STEPS: readonly { years?: number; days?: number }[] = [
-  { years: -1000 },
-  { years: -100 },
-  { years: -1 },
-  { days: -1 },
-  { days: 1 },
-  { years: 1 },
-  { years: 100 },
-  { years: 1000 },
-];
-
 /**
- * 日時（ADR 0040）：日時のあるシーンは今の日時を出し、日時を入れてその時刻の太陽系にする（ブラウザの地方時）。
- * 数千年を行き来できるよう、カレンダーではなく年・月・日・時刻の数で入れる（年は紀元前も、天文学の数え方）
+ * 日時（ADR 0040・0055）：時間の制御なので下の再生の帯に置く（ユーザーの要望 2026-12-12）。今の日時のボタンを押すと、
+ * 年・月・日の数と時刻を入れる窓が開く（年は紀元前も、天文学の数え方）。日時のないシーンでも、入れるとその日時の太陽系になる
  */
-function DatePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+  const s = tel.experiment.state ?? {};
   const dateMs = num(s.dateMs);
   const has = Number.isFinite(dateMs);
-  const base = has ? dateMs : Date.now();
+  const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<DateParts | null>(null);
-  const shown = edit ?? partsFromMs(base, false);
+  const box = useRef<HTMLDivElement>(null);
+  const shown = edit ?? partsFromMs(has ? dateMs : Date.now(), false);
   const apply = (ms: number) => {
     if (Number.isFinite(ms)) send('solarDate', new Date(ms).toISOString());
+    setEdit(null);
   };
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const cls = 'rounded border border-slate-600 bg-slate-900 px-1 py-0.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none';
   const field = (key: keyof DateParts, min: number, max: number, w: string) => (
     <input
       type="number"
       aria-label={t(`sandbox.date.part.${key}`)}
       title={t(`sandbox.date.part.${key}`)}
-      className={`${w} rounded border border-slate-600 bg-slate-900 px-1 py-0.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none`}
+      className={`${cls} ${w}`}
       min={min}
       max={max}
       step={1}
@@ -562,82 +569,81 @@ function DatePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>
   );
   const z = (x: number) => String(x).padStart(2, '0');
   return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        title={t('sandbox.date.title')}
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-7 items-center whitespace-nowrap rounded border px-1.5 text-[11px] transition-colors ${
+          open ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100' : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-slate-100'
+        }`}
+      >
+        {has ? formatDate(dateMs, false, t) : t('sandbox.date.none')} ▾
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label={t('sandbox.date.title')}
+          className="absolute bottom-full left-0 mb-2 w-[20rem] max-w-[90vw] rounded-md border border-slate-700/70 bg-slate-950/95 p-3 text-slate-200 shadow-lg backdrop-blur-sm"
+        >
+          <SubHeading>{t('sandbox.date.title')}</SubHeading>
+          {has && (
+            <div className="text-[11px] text-slate-300">
+              <div>{t('sandbox.date.local', { date: formatDate(dateMs, false, t) })}</div>
+              <div className="text-slate-400">{t('sandbox.date.utc', { date: formatDate(dateMs, true, t) })}</div>
+            </div>
+          )}
+          <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">
+            {field('year', EPOCH_YEAR_RANGE.min, EPOCH_YEAR_RANGE.max, 'w-16')}
+            <span>{t('sandbox.date.part.yearUnit')}</span>
+            {field('month', 1, 12, 'w-10')}
+            <span>/</span>
+            {field('day', 1, 31, 'w-10')}
+            <input
+              type="time"
+              aria-label={t('sandbox.date.part.time')}
+              className={cls}
+              value={`${z(shown.hour)}:${z(shown.minute)}`}
+              onChange={(e) => {
+                const m = /^(\d{2}):(\d{2})/.exec(e.target.value);
+                if (m) setEdit({ ...shown, hour: Number(m[1]), minute: Number(m[2]) });
+              }}
+            />
+          </div>
+          {shown.year <= 0 && <div className="mt-0.5 text-[11px] text-slate-400">{yearLabel(shown.year, t)}</div>}
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <ToggleButton active={false} onClick={() => apply(msFromParts(shown, false))}>
+              {t('sandbox.date.apply')}
+            </ToggleButton>
+            <ToggleButton active={false} onClick={() => apply(Date.now())}>
+              {t('sandbox.date.now')}
+            </ToggleButton>
+          </div>
+          {smallNote(t, 'sandbox.date.note')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 日時のある太陽系で表示する天体の組（ADR 0042）。惑星・月・ガリレオ衛星・冥王星はいつも出す。
+ * 並びは大きな天体から：準惑星・小惑星 → 彗星 → 惑星の衛星 → 探査機 → 人工衛星（ユーザーの指摘 2026-12-12「ほかの衛星が最初は不自然」）
+ */
+const SOLAR_GROUP_ORDER = ['small', 'comets', 'satellites', 'probes', 'artificial'] as const;
+function SolarGroupsPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  if (!Number.isFinite(num(s.dateMs))) return null;
+  const groups = String(s.solarGroups ?? '').split(',');
+  return (
     <>
-      <SubHeading>{t('sandbox.date.title')}</SubHeading>
-      {has && (
-        <div className="text-[11px] text-slate-300">
-          <div>{t('sandbox.date.local', { date: formatDate(dateMs, false, t) })}</div>
-          <div className="text-slate-400">{t('sandbox.date.utc', { date: formatDate(dateMs, true, t) })}</div>
-        </div>
-      )}
-      <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">
-        {field('year', EPOCH_YEAR_RANGE.min, EPOCH_YEAR_RANGE.max, 'w-16')}
-        <span>{t('sandbox.date.part.yearUnit')}</span>
-        {field('month', 1, 12, 'w-10')}
-        <span>/</span>
-        {field('day', 1, 31, 'w-10')}
-        <input
-          type="time"
-          aria-label={t('sandbox.date.part.time')}
-          className="rounded border border-slate-600 bg-slate-900 px-1 py-0.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
-          value={`${z(shown.hour)}:${z(shown.minute)}`}
-          onChange={(e) => {
-            const m = /^(\d{2}):(\d{2})/.exec(e.target.value);
-            if (m) setEdit({ ...shown, hour: Number(m[1]), minute: Number(m[2]) });
-          }}
-        />
+      <SubHeading>{t('sandbox.date.groups')}</SubHeading>
+      <div className="flex flex-wrap items-center gap-x-2" role="group" aria-label={t('sandbox.date.groups')}>
+        {SOLAR_GROUP_ORDER.map((k) => {
+          const on = groups.includes(k);
+          return <Checkbox key={k} checked={on} onChange={() => send('solarGroup', `${k}:${on ? 0 : 1}`)} label={t(`sandbox.date.group.${k}`)} />;
+        })}
       </div>
-      <div className="mt-1 flex flex-wrap items-center gap-1">
-        <ToggleButton
-          active={false}
-          onClick={() => {
-            apply(msFromParts(shown, false));
-            setEdit(null);
-          }}
-        >
-          {t('sandbox.date.apply')}
-        </ToggleButton>
-        <ToggleButton
-          active={false}
-          onClick={() => {
-            setEdit(null);
-            apply(Date.now());
-          }}
-        >
-          {t('sandbox.date.now')}
-        </ToggleButton>
-        {shown.year <= 0 && <span className="text-[11px] text-slate-400">{yearLabel(shown.year, t)}</span>}
-      </div>
-      {has && (
-        <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label={t('sandbox.date.steps')}>
-          {DATE_STEPS.map((st) => {
-            const label = st.years !== undefined ? t('sandbox.date.stepYears', { n: (st.years > 0 ? '+' : '−') + Math.abs(st.years) }) : t('sandbox.date.stepDays', { n: (st.days! > 0 ? '+' : '−') + Math.abs(st.days!) });
-            return (
-              <ToggleButton
-                key={label}
-                active={false}
-                onClick={() => {
-                  setEdit(null);
-                  apply(st.years !== undefined ? addYearsMs(dateMs, st.years, false) : dateMs + st.days! * 86400000);
-                }}
-              >
-                {label}
-              </ToggleButton>
-            );
-          })}
-        </div>
-      )}
-      {has && (
-        <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label={t('sandbox.date.groups')}>
-          {(['satellites', 'small', 'comets', 'probes', 'artificial'] as const).map((k) => {
-            const on = String(s.solarGroups ?? '').split(',').includes(k);
-            return (
-              <Checkbox key={k} checked={on} onChange={() => send('solarGroup', `${k}:${on ? 0 : 1}`)} label={t(`sandbox.date.group.${k}`)} />
-            );
-          })}
-        </div>
-      )}
-      {smallNote(t, 'sandbox.date.note')}
     </>
   );
 }
@@ -751,6 +757,8 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
             ['gridEq', 'ovGridEq', false],
             ['bodyNames', 'ovBodyNames', false],
             ['constellationNames', 'ovConstellationNames', false],
+            ['dsoNames', 'ovDsoNames', false],
+            ['orbits', 'ovOrbits', false],
           ] as const
         )
           .filter(([, , groundOnly]) => !groundOnly || !!here)
@@ -858,7 +866,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         ))}
       </select>
       {typeof s.preset === 'string' && s.preset !== '' && note(`sandbox.presets.${s.preset}.desc`)}
-      <DatePanel s={s} t={t} send={send} />
+      <SolarGroupsPanel s={s} t={t} send={send} />
 
       <ViewpointPanel rows={rows} s={s} t={t} send={send} />
       <TelescopePanel s={s} t={t} send={send} />

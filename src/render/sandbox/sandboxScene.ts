@@ -40,6 +40,8 @@ export interface SandboxRenderBody {
   teffK: number | null;
   /** 軌跡（ワールド座標の xyz を古い順に） */
   trail: readonly number[];
+  /** 軌道の線（親の天体のまわりの接触軌道、ワールド座標の xyz。ユーザーの要望 2026-12-12）。なければ空 */
+  orbit?: readonly number[];
 }
 
 export interface SandboxFrame {
@@ -70,6 +72,8 @@ const DEBRIS_CAPACITY = 12000;
 
 const MAX_SLOTS = 32;
 const TRAIL_CAPACITY = 1024;
+/** 軌道の線の点の数の上限（輪は 256 区間 + 閉じる 1 点） */
+export const ORBIT_CAPACITY = 257;
 const COMPRESS_FROM = 1e3;
 /** 見やすくするときの最小の半径 [px] */
 const MIN_BODY_PX = 4;
@@ -98,6 +102,9 @@ interface Slot {
   trailPos: THREE.BufferAttribute;
   trailFade: THREE.BufferAttribute;
   trailU: Record<string, THREE.IUniform>;
+  orbit: THREE.Line;
+  orbitPos: THREE.BufferAttribute;
+  orbitU: Record<string, THREE.IUniform>;
 }
 
 /** 黒体の色（最大の成分を 1 に） */
@@ -232,8 +239,20 @@ export class SandboxScene {
       const trail = new THREE.Line(tg, this.additive(lineVertex, lineFragment, trailU));
       trail.frustumCulled = false;
       trail.renderOrder = 2;
-      this.scene.add(body, glow, ring, trail);
-      this.slots.push({ body, bodyU, glow, glowU, ring, ringU, trail, trailPos, trailFade, trailU });
+      // 軌道の線：明るさ一定（軌跡より淡い）
+      const orbitPos = new THREE.BufferAttribute(new Float32Array(3 * ORBIT_CAPACITY), 3);
+      orbitPos.setUsage(THREE.DynamicDrawUsage);
+      const og = new THREE.BufferGeometry();
+      og.setAttribute('position', orbitPos);
+      og.setAttribute('aFade', new THREE.BufferAttribute(new Float32Array(ORBIT_CAPACITY).fill(1), 1));
+      og.setDrawRange(0, 0);
+      this.geometries.push(og);
+      const orbitU = { uColor: { value: new THREE.Color() } };
+      const orbit = new THREE.Line(og, this.additive(lineVertex, lineFragment, orbitU));
+      orbit.frustumCulled = false;
+      orbit.renderOrder = 1;
+      this.scene.add(body, glow, ring, trail, orbit);
+      this.slots.push({ body, bodyU, glow, glowU, ring, ringU, trail, trailPos, trailFade, trailU, orbit, orbitPos, orbitU });
     }
     this.handleU = { uCenter: { value: new THREE.Vector3() }, uSize: { value: 1 }, uColor: { value: new THREE.Color(1.5, 1.5, 1.5) } };
     this.handle = new THREE.Mesh(quad, this.additive(billboardVertex, handleFragment, this.handleU, { depthTest: false }));
@@ -336,7 +355,23 @@ export class SandboxScene {
       const b = s.bodies[i];
       const visible = !!b;
       slot.body.visible = slot.glow.visible = slot.ring.visible = slot.trail.visible = visible;
+      const orb = b?.orbit ?? [];
+      slot.orbit.visible = orb.length >= 6;
       if (!b) return;
+      if (orb.length >= 6) {
+        const m = Math.min(ORBIT_CAPACITY, Math.floor(orb.length / 3));
+        const op = slot.orbitPos.array as Float32Array;
+        for (let q = 0; q < m; q++) {
+          this.toView(orb, s.camPos, s.scale, tmp, 3 * q);
+          op[3 * q] = tmp.x;
+          op[3 * q + 1] = tmp.y;
+          op[3 * q + 2] = tmp.z;
+        }
+        slot.orbitPos.needsUpdate = true;
+        slot.orbit.geometry.setDrawRange(0, m);
+        const oc = slot.orbitU.uColor.value as THREE.Color;
+        oc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!).multiplyScalar(0.22);
+      }
       const k = this.toView(b.pos, s.camPos, s.scale, tmp);
       const dist = tmp.length();
       const pxWorld = s.pixelAngle * dist; // 1 画素の大きさ（描画の長さ）

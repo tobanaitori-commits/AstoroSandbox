@@ -34,6 +34,14 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     files: ['dso-hyg.json'],
   },
   {
+    id: 'openNgc',
+    attribution: 'OpenNGC (Mattia Verga et al.)',
+    license: 'CC BY-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    url: 'https://github.com/mattiaverga/OpenNGC',
+    files: [],
+  },
+  {
     id: 'esoMilkyWay',
     attribution: 'ESO/S. Brunier — The Milky Way panorama (eso0932a)',
     license: 'CC BY 4.0',

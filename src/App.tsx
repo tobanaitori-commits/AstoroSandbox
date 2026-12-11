@@ -7,7 +7,6 @@ import { DEFAULT_COMET_PRESET_ID, cometPresetById, cometPresetToConfig } from '.
 import { DEFAULT_COMPACT_PRESET_ID, compactPresetById, compactPresetToConfig } from './experiments/compact-objects/params';
 import { DEFAULT_KERR_PRESET_ID, kerrPresetById, kerrPresetToConfig } from './experiments/kerr-bh/params';
 import { DEFAULT_NBODY_PRESET_ID, nbodyPresetById, nbodyPresetToConfig } from './experiments/nbody-lab/params';
-import { DEFAULT_SANDBOX_PRESET_ID } from './experiments/sandbox/params';
 import { DEFAULT_SUN_PRESET_ID, sunPresetById, sunPresetToConfig } from './experiments/sun-showcase/params';
 import { DEFAULT_STELLAR_PRESET_ID, stellarPresetById, stellarPresetToConfig } from './experiments/stellar-evolution/params';
 import { DEFAULT_SUPERNOVA_PRESET_ID, supernovaPresetById, supernovaPresetToConfig } from './experiments/supernova-lab/params';
@@ -58,7 +57,8 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
   },
   sandbox: {
     factory: () => import('./experiments/sandbox').then((m) => m.default()),
-    preset: { preset: DEFAULT_SANDBOX_PRESET_ID },
+    // 開いたときは今の日時の太陽系（ユーザーの要望 2026-12-12）。URL の preset を省いたときの既定（DEFAULT_SANDBOX_PRESET_ID）は共有 URL の互換のため変えない
+    preset: { preset: 'solar-system' },
   },
   'phase0-spike': {
     factory: () => import('./experiments/phase0-spike').then((m) => m.default()),
@@ -68,11 +68,11 @@ const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModul
 
 /**
  * 起動時の実験とプリセット。URL パーマリンク（?exp=…&preset=…&view=…, SPEC §2 / Milestone 1B）があればそれを使い、
- * 無ければ 1A と同じ既定（bh-showcase の俯瞰・10⁸ M☉）。不正なパラメータは decodePermalink が安全に捨てる。
+ * 無ければサンドボックスの今の日時の太陽系（ユーザーの要望 2026-12-12。前は 1A の bh-showcase の俯瞰）。不正なパラメータは decodePermalink が安全に捨てる。
  */
 function initialLaunch(): { id: ExperimentId; preset: PresetConfig } {
   const search = typeof window !== 'undefined' ? launchSearch(window.location.search, window.location.hash) : '';
-  if (!search || search === '?') return { id: 'bh-showcase', preset: EXPERIMENTS['bh-showcase'].preset };
+  if (!search || search === '?') return { id: 'sandbox', preset: EXPERIMENTS.sandbox.preset };
   const s = decodePermalink(search);
   return { id: s.exp, preset: permalinkToPresetConfig(s) ?? EXPERIMENTS[s.exp].preset };
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import constellationData from '../../data/constellations.json';
+import dsoLabelData from '../../data/dsoLabels.json';
 import { equatorialFromSandbox } from '../../physics/starCatalog';
 import { translate, type Language } from '../../i18n';
 
@@ -16,9 +17,13 @@ export interface OverlayOptions {
   gridEq: boolean;
   bodyNames: boolean;
   constellationNames: boolean;
+  /** 星雲・銀河・星団の名前（メシエ天体と有名な天体、OpenNGC。ユーザーの指摘 2026-12-12） */
+  dsoNames: boolean;
+  /** 太陽系の天体などの軌道の線（3D の線、sandboxScene。ユーザーの要望 2026-12-12） */
+  orbits: boolean;
 }
 
-export const DEFAULT_OVERLAY: OverlayOptions = { compass: true, gridAltAz: false, gridEq: false, bodyNames: true, constellationNames: false };
+export const DEFAULT_OVERLAY: OverlayOptions = { compass: true, gridAltAz: false, gridEq: false, bodyNames: true, constellationNames: false, dsoNames: true, orbits: false };
 
 export interface OverlayFrame {
   camera: THREE.PerspectiveCamera;
@@ -36,6 +41,28 @@ const EQ = equatorialFromSandbox();
 function sandboxFromEq(e: readonly number[]): V3 {
   return [EQ[0] * e[0] + EQ[3] * e[1] + EQ[6] * e[2], EQ[1] * e[0] + EQ[4] * e[1] + EQ[7] * e[2], EQ[2] * e[0] + EQ[5] * e[1] + EQ[8] * e[2]];
 }
+/** 星雲・銀河・星団の名前（scripts/buildDsoLabels.py、OpenNGC CC BY-SA 4.0）：[id, 赤経, 赤緯 deg, 等級, 日本語名, 英語名]、明るい順 */
+const DSOS = (dsoLabelData as [string, number, number, number, string, string][]).map(([id, ra, dec, mag, ja, en]) => {
+  const a = ra * (Math.PI / 180);
+  const d = dec * (Math.PI / 180);
+  return { id, mag, ja, en, dir: sandboxFromEq([Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)]) };
+});
+
+/**
+ * 星雲・銀河の名前を出す等級の限界：視野が狭いほど暗いものまで（縦の視野 60° で 5 等、6° で 7.5 等、上限 11 等）。
+ * 広い視野で 128 個すべてを出すと空が名前で埋まる [ILLUSTRATIVE]
+ */
+export function dsoLabelMagLimit(fovDeg: number): number {
+  return Math.min(11, Math.max(5, 5 + 2.5 * Math.log10(60 / Math.max(fovDeg, 1e-3))));
+}
+
+/** 名前の文字：メシエ天体と通称（「M42 オリオン大星雲」）、通称がなければ番号だけ */
+export function dsoLabelText(id: string, ja: string, en: string, lang: Language): string {
+  const common = lang === 'ja' ? ja || en : en;
+  if (!common) return id;
+  return id === 'LMC' || id === 'SMC' ? common : `${id} ${common}`;
+}
+
 const CONSTELLATIONS = (constellationData as [string, number, number, number][]).map(([abbr, x, y, z]) => ({ abbr, dir: sandboxFromEq([x, y, z]) }));
 
 const DEG = Math.PI / 180;
@@ -73,7 +100,7 @@ export class SkyOverlay {
     }
     g.clearRect(0, 0, W, H);
     const o = f.options;
-    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames;
+    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames || o.dsoNames;
     if (!any) return;
     const cam = f.camera;
     const inv = cam.quaternion.clone().invert();
@@ -179,6 +206,26 @@ export class SkyOverlay {
         // 地平線の下は描かない
         if (L && c.dir[0] * L.up[0] + c.dir[1] * L.up[1] + c.dir[2] * L.up[2] < -0.02) continue;
         label(c.dir, translate(lang, `constellations.${c.abbr}`), 'rgba(186,200,230,0.8)', 11);
+      }
+    }
+
+    // ── 星雲・銀河・星団の名前（明るい順、視野に応じた等級まで。重なれば明るい方）──
+    if (o.dsoNames) {
+      const lim = dsoLabelMagLimit(cam.fov);
+      const placedD: [number, number][] = [];
+      g.strokeStyle = 'rgba(216,180,254,0.75)';
+      g.lineWidth = 1 * dpr;
+      for (const c of DSOS) {
+        if (c.mag > lim) break;
+        if (L && c.dir[0] * L.up[0] + c.dir[1] * L.up[1] + c.dir[2] * L.up[2] < -0.02) continue;
+        const s = proj(c.dir);
+        if (!s || s[0] < 0 || s[0] > W || s[1] < 0 || s[1] > H) continue;
+        if (placedD.some((q) => Math.abs(q[0] - s[0]) < 60 * dpr && Math.abs(q[1] - s[1]) < 12 * dpr)) continue;
+        placedD.push([s[0], s[1]]);
+        // 印は小さな四角（星の点・天体の円と見分ける）
+        const r = 4 * dpr;
+        g.strokeRect(s[0] - r, s[1] - r, 2 * r, 2 * r);
+        label(c.dir, dsoLabelText(c.id, c.ja, c.en, lang), 'rgba(216,180,254,0.85)', 11, 0, 'left', 8);
       }
     }
 

@@ -1,6 +1,7 @@
 // 時間の速さを単位つきで入れる・日時を年の数で入れる（ユーザーの要望 2026-12-11）
 import { describe, expect, it } from 'vitest';
-import { RATE_UNITS, rateFromInput, rateToInput } from '../src/ui/rateUnits';
+import { NICE_RATES, RATE_UNITS, nearestNiceRate, rateFromInput, rateToInput } from '../src/ui/rateUnits';
+import { RATE_LOG10_RANGE } from '../src/core/timeControl';
 import { addYearsMs, msFromParts, partsFromMs } from '../src/ui/dateParts';
 import { EPOCH_YEAR_RANGE, parseEpoch } from '../src/world/scene';
 
@@ -56,5 +57,26 @@ describe('日時を年の数で（天文学の年の数え方：0 年 = 紀元�
     expect(parseEpoch(bc)).toBe(bc);
     const far = new Date(msFromParts({ year: EPOCH_YEAR_RANGE.max + 1, month: 1, day: 1, hour: 0, minute: 0 }, true)).toISOString();
     expect(parseEpoch(far)).toBeNull();
+  });
+});
+
+describe('速さのつまみはきりのよい値だけ（ユーザーの指摘 2026-12-12「小数点付きの進め方は不要」）', () => {
+  it('値は増えていき、つまみの範囲に収まり、それぞれの単位で整数（1 秒未満は 1・2・5 の 10 のべき）', () => {
+    for (let i = 1; i < NICE_RATES.length; i++) expect(NICE_RATES[i]).toBeGreaterThan(NICE_RATES[i - 1]);
+    expect(Math.log10(NICE_RATES[0])).toBeGreaterThanOrEqual(RATE_LOG10_RANGE.min - 1e-9);
+    expect(Math.log10(NICE_RATES[NICE_RATES.length - 1])).toBeLessThanOrEqual(RATE_LOG10_RANGE.max + 1e-9);
+    for (const r of NICE_RATES) {
+      const { value } = rateToInput(r);
+      if (r >= 1) expect(Number.isInteger(value)).toBe(true);
+    }
+    expect(NICE_RATES).toContain(86400);
+    expect(NICE_RATES).toContain(365.25 * 86400);
+  });
+
+  it('いちばん近い値の番号（対数で）', () => {
+    expect(NICE_RATES[nearestNiceRate(1000)]).toBe(900);
+    expect(NICE_RATES[nearestNiceRate(86400 * 1.1)]).toBe(86400);
+    expect(nearestNiceRate(1e-9)).toBe(0);
+    expect(nearestNiceRate(1e12)).toBe(NICE_RATES.length - 1);
   });
 });

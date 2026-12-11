@@ -16,7 +16,7 @@ import { isCaptureActive, type CaptureController } from '../core/captureControll
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
 import { BhClocksControls, ClocksSpacetimeDiagram, ClocksTable } from './BhClocksControls';
 import { useClockInteraction } from './clocksMenu';
-import { AxisGizmo, SandboxBanners, SandboxControls, SandboxTable } from './SandboxControls';
+import { AxisGizmo, DateDock, SandboxBanners, SandboxControls, SandboxTable } from './SandboxControls';
 import { useSandboxInteraction } from './sandboxMenu';
 import { BODY_CLASSES, MAX_BODIES } from '../world/bodies';
 import { TransportDock } from './TimeControls';
@@ -843,7 +843,12 @@ export function Hud({
       {/* 下：時間制御の帯（左の列と右のパネルのあいだの真ん中） */}
       {tel.experiment.time && (
         <div className="pointer-events-none absolute bottom-3 flex justify-center" style={centerStyle}>
-          <TransportDock time={tel.experiment.time} t={t} dispatch={(action) => engine?.dispatch({ type: 'time', action })} />
+          <TransportDock
+            time={tel.experiment.time}
+            t={t}
+            dispatch={(action) => engine?.dispatch({ type: 'time', action })}
+            leading={sandboxActive ? <DateDock tel={tel} t={t} send={send} /> : undefined}
+          />
         </div>
       )}
 

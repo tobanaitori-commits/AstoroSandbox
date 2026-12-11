@@ -2,6 +2,7 @@ import type { PlanetRegime } from '../../physics/planetClimate';
 import { streamFallbackRate, streamPositions } from '../../world/tdeStream';
 import { GwChirpAudio } from '../../audio/gwChirpAudio';
 import { BH_MERGE_SEPARATION_GM, circularStrain, petersMergeTime } from '../../physics/bhMerger';
+import { choosePrimaries, orbitPolyline } from '../../physics/orbitPath';
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
 import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
 import { DEFAULT_OVERLAY, SkyOverlay, type OverlayOptions } from '../../render/sandbox/skyOverlay';
@@ -59,7 +60,7 @@ import { BEAM_HALF_ANGLE } from '../compact-objects/params';
 import { PRECESSION_RADIUS } from '../kerr-bh/params';
 import { lenseThirringPrecessionRate } from '../../physics/kerr';
 import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
-import { SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
+import { ORBIT_CAPACITY, SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLayer';
 import { Fireball, SUN_IRRADIANCE_W_M2 } from '../../physics/fireball';
 import { METEOR_MAX, MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDraw, type MeteorSource } from '../../render/sandbox/meteorView';
@@ -893,7 +894,7 @@ class SandboxExperiment implements ExperimentModule {
         this.post?.resetHistory();
         return;
       case 'overlay': {
-        // 重ね描きの切り替え：{ compass|gridAltAz|gridEq|bodyNames|constellationNames: 1 | 0 }
+        // 重ね描きの切り替え：{ compass|gridAltAz|gridEq|bodyNames|constellationNames|dsoNames: 1 | 0 }
         if (!rec) return;
         for (const key of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (typeof rec[key] === 'number') this.overlayOpts[key] = rec[key] !== 0;
         return;
@@ -1461,14 +1462,46 @@ class SandboxExperiment implements ExperimentModule {
   private renderBodies(): SandboxRenderBody[] {
     // 軌跡の表の範囲の外（打ち上げ前・データの後の探査機、ADR 0042）は描かない
     // 位置は光時間の分だけ前（見える位置、ADR 0042）
-    return this.world.bodies.filter((b) => this.world.inRailRange(b.spec.id)).map((b) => ({
+    const shown = this.world.bodies.filter((b) => this.world.inRailRange(b.spec.id));
+    const orbits = this.overlayOpts.orbits ? this.orbitLines(shown.map((b) => b.spec.id)) : null;
+    return shown.map((b, i) => ({
       id: b.spec.id,
       cls: b.spec.class,
       pos: this.seenPos(b.spec.id),
       radius: b.derived.radius,
       teffK: b.derived.teffK,
       trail: this.trails.get(b.spec.id) ?? [],
+      orbit: orbits?.[i] ?? [],
     }));
+  }
+
+  /**
+   * 軌道の線（ユーザーの要望 2026-12-12、physics/orbitPath）：影響圏の入れ子で決めた親の天体のまわりの接触軌道。
+   * 単位は G = 1（R☉・M☉・t₀）なので μ = m + M。線は親の見える位置に付ける。親のない天体（いちばん重い恒星）は線なし
+   */
+  private orbitLines(ids: readonly number[]): number[][] {
+    const bs = ids.map((id) => ({ id, mass: this.world.body(id)!.derived.mass, pos: this.world.position(id) }));
+    const par = choosePrimaries(bs);
+    return bs.map((b, i) => {
+      const j = par[i];
+      if (j < 0) return [];
+      const q = bs[j];
+      const v = this.world.velocity(b.id);
+      const w = this.world.velocity(q.id);
+      const rel = orbitPolyline(
+        [b.pos[0] - q.pos[0], b.pos[1] - q.pos[1], b.pos[2] - q.pos[2]],
+        [v[0] - w[0], v[1] - w[1], v[2] - w[2]],
+        b.mass + q.mass,
+        ORBIT_CAPACITY - 1,
+      );
+      const c = this.seenPos(q.id);
+      for (let k = 0; k < rel.length; k += 3) {
+        rel[k] += c[0];
+        rel[k + 1] += c[1];
+        rel[k + 2] += c[2];
+      }
+      return rel;
+    });
   }
 
   /** 置く面・格子の中心：view では選んだ天体（なければ注視点）、ほかは注視点 */
@@ -2958,6 +2991,8 @@ class SandboxExperiment implements ExperimentModule {
       ovGridEq: this.overlayOpts.gridEq,
       ovBodyNames: this.overlayOpts.bodyNames,
       ovConstellationNames: this.overlayOpts.constellationNames,
+      ovDsoNames: this.overlayOpts.dsoNames,
+      ovOrbits: this.overlayOpts.orbits,
       siteLon: this.site.lonDeg,
       siteAlt: this.site.altitudeM,
       siteLandscape: this.site.landscape ?? 'plain',
