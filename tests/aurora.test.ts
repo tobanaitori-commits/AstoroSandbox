@@ -76,8 +76,9 @@ describe('Kp のオーバル', () => {
     expect(eq - hok).toBeLessThan(horizonReachDeg(PROFILE_RED.peakKm + 70));
     expect(eq - tky).toBeGreaterThan(horizonReachDeg(PROFILE_RED.peakKm + 70));
   });
-  it('明るさ：Kp 0 で 1.5 kR（IBC I）、Kp 9 で 100 kR を超える（IBC III）', () => {
-    expect(peakGreenKr(0)).toBeCloseTo(1.5, 9);
+  it('明るさ：Kp 0 で 1.2 kR（IBC I）、Kp 4 で約 10 kR（IBC II）、Kp 9 で 100 kR を超える（IBC III）', () => {
+    expect(peakGreenKr(0)).toBeCloseTo(1.2, 9);
+    expect(peakGreenKr(4)).toBeCloseTo(10.75, 1);
     expect(peakGreenKr(9)).toBeGreaterThan(100);
   });
 });

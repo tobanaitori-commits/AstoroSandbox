@@ -64,6 +64,7 @@ import { METEOR_MAX, MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDr
 import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
 import { GAUSS_K, ION_SCALE_KM, cometModel, type CometModel } from '../../physics/cometTail';
 import { tailView } from '../../physics/tailPerspective';
+import { CME_RANGES, C_KM_S, flareClass, radioBlackoutScale, stormAt, stormScale, stormTimeline, type CmeSpec, type StormTimeline } from '../../physics/spaceWeather';
 import { KP_RANGE, auroraSightAtMidnight, bodyVector, magLatDeg, ovalBoundsDeg } from '../../physics/aurora';
 import { clampTelescope, defaultTelescope, psfSigmaPx, telescopeView, type TelescopeSetup, type TelescopeView } from '../../physics/telescope';
 import { AU_KM } from '../../physics/cometImpact';
@@ -326,6 +327,17 @@ class SandboxExperiment implements ExperimentModule {
   /** 望遠鏡（ADR 0046）：入り切り・光学・正立（false なら倒立像） */
   /** オーロラの Kp（ADR 0047、地球だけ）。null なら描かない。日時の実際の記録ではなく設定の値 */
   private auroraKp: number | null = KP_RANGE.default;
+  /** 宇宙天気（ADR 0048）：打ち出した CME と、次に打ち出す設定 */
+  private cme: CmeSpec | null = null;
+  private cmeDraft: Omit<CmeSpec, 't0S'> = {
+    flareFlux: CME_RANGES.flareFlux.default,
+    v0KmS: CME_RANGES.v0KmS.default,
+    bsNt: CME_RANGES.bsNt.default,
+    halfWidthDeg: CME_RANGES.halfWidthDeg.default,
+    offsetDeg: CME_RANGES.offsetDeg.default,
+  };
+  /** 磁気嵐の時系列（CME と太陽–地球の距離ごとに作り直す） */
+  private stormCache: { key: string; tl: StormTimeline; dKm: number } | null = null;
   private scopeOn = false;
   private scopeSetup: TelescopeSetup = defaultTelescope();
   private scopeErect = false;
@@ -389,6 +401,8 @@ class SandboxExperiment implements ExperimentModule {
     this.starInterior = doc.display?.starInterior ?? false;
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
+    this.cme = doc.cme ? { ...doc.cme } : null;
+    this.stormCache = null;
     const ak = doc.display?.auroraKp;
     this.auroraKp = ak === undefined ? KP_RANGE.default : ak < 0 ? null : ak;
     const tel = doc.display?.telescope;
@@ -809,6 +823,25 @@ class SandboxExperiment implements ExperimentModule {
       case 'meteorBoost':
         if (typeof v === 'number' && Number.isFinite(v)) this.meteorBoost = Math.max(1, Math.min(METEOR_BOOST_MAX, v));
         return;
+      case 'cmeDraft': {
+        if (typeof v !== 'object' || v === null) break;
+        const rec = v as Record<string, unknown>;
+        for (const k of ['flareFlux', 'v0KmS', 'bsNt', 'halfWidthDeg', 'offsetDeg'] as const) {
+          const x = rec[k];
+          if (typeof x === 'number' && Number.isFinite(x)) this.cmeDraft[k] = Math.max(CME_RANGES[k].min, Math.min(CME_RANGES[k].max, x));
+        }
+        break;
+      }
+      case 'cmeLaunch':
+        if (this.earthAndSun()) {
+          this.cme = { t0S: this.world.time * T0_SECONDS, ...this.cmeDraft };
+          this.stormCache = null;
+        }
+        break;
+      case 'cmeClear':
+        this.cme = null;
+        this.stormCache = null;
+        break;
       case 'auroraKp':
         if (typeof v === 'number' && Number.isFinite(v)) this.auroraKp = v < 0 ? null : Math.max(KP_RANGE.min, Math.min(KP_RANGE.max, v));
         break;
@@ -1676,7 +1709,7 @@ class SandboxExperiment implements ExperimentModule {
         atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
         eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived, this.site.altitudeM) : null,
         cloudAmount: this.cloudAmount,
-        auroraKp: this.auroraKp,
+        auroraKp: this.effectiveKp(),
         site: standSiteBody(this.site.latDeg, this.site.lonDeg),
         radiusKm: b.derived.radius / KM,
         // 彗星の核・大気のない天体（月など）には風景（海・山並み・町）を置かない（ADR 0037、ADR 0034 追記）
@@ -2061,6 +2094,85 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 近接描画しているのが地球（isEarthLike）で、オーロラを描くか */
+  /** パネルを出すか（地球と恒星がいるか）。天体の数が変わったときだけ調べ直す */
+  private swAvailCache: { n: number; v: boolean } | null = null;
+  private earthAndSunCached(): boolean {
+    const n = this.world.bodies.length;
+    if (this.swAvailCache?.n !== n) this.swAvailCache = { n, v: this.earthAndSun() !== null };
+    return this.swAvailCache.v;
+  }
+
+  /** 地球（isEarthLike）と、それをいちばん強く照らす恒星（宇宙天気の打ち出し元）。太陽からの距離 [km] */
+  private earthAndSun(): { earthId: number; dKm: number } | null {
+    for (const b of this.world.bodies) {
+      if (b.spec.class !== 'planet') continue;
+      if (closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.earth !== true) continue;
+      const p = this.world.position(b.spec.id);
+      let best: { L: number; d: number } | null = null;
+      for (const s of this.world.bodies) {
+        if (s.spec.class !== 'star' || s.derived.luminosity === null) continue;
+        const q = this.world.position(s.spec.id);
+        const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        const L = s.derived.luminosity / (d * d);
+        if (!best || L > best.L) best = { L, d };
+      }
+      if (best) return { earthId: b.spec.id, dKm: best.d / KM };
+    }
+    return null;
+  }
+
+  /** 磁気嵐の時系列（CME の設定が変わったときだけ作る。距離は打ち出したときの今の値） */
+  private storm(): { tl: StormTimeline; dKm: number } | null {
+    if (!this.cme) return null;
+    const key = JSON.stringify(this.cme);
+    if (this.stormCache?.key !== key) {
+      const es = this.earthAndSun();
+      if (!es) return null;
+      this.stormCache = { key, tl: stormTimeline(this.cme, es.dKm), dKm: es.dKm };
+    }
+    return this.stormCache;
+  }
+
+  /** オーロラに使う Kp：設定の値と、磁気嵐の Kp の大きい方（オーロラを切っていれば null） */
+  private effectiveKp(): number | null {
+    if (this.auroraKp === null) return null;
+    const st = this.storm();
+    if (!st || !this.cme) return this.auroraKp;
+    const now = stormAt(this.cme, st.tl, this.world.time * T0_SECONDS - this.cme.t0S);
+    return Math.max(this.auroraKp, now.kp ?? 0);
+  }
+
+  /** 宇宙天気のテレメトリ（ADR 0048） */
+  private spaceWeatherValues(): Record<string, TelemetryValue> {
+    const st = this.storm();
+    if (!this.cme || !st) return {};
+    const t = this.world.time * T0_SECONDS - this.cme.t0S;
+    const now = stormAt(this.cme, st.tl, t);
+    const out: Record<string, TelemetryValue> = {
+      sbSwPhase: `@sandbox.spaceWeather.phase.${now.phase}`,
+      sbSwFlare: flareClass(this.cme.flareFlux),
+    };
+    // X 線は光の速さで届き、フレアの間（約 1 時間）だけ昼の側の短波が途絶える
+    const tx = t - st.dKm / C_KM_S;
+    if (tx >= 0 && tx < 3600) out.sbSwRScale = `R${radioBlackoutScale(this.cme.flareFlux)}`;
+    if (now.phase === 'transit' || now.phase === 'miss') {
+      out.sbSwCmeAu = now.cmeKm / AU_KM;
+      out.sbSwCmeKmS = now.cmeKmS;
+    }
+    if (now.phase === 'transit') out.sbSwEtaH = (st.tl.arrivalS - t) / 3600;
+    if (st.tl.hits) {
+      out.sbSwTransitH = st.tl.arrivalS / 3600;
+      out.sbSwArrivalKmS = st.tl.arrivalKmS;
+      out.sbSwMinDst = st.tl.minDst;
+    }
+    if (now.dst !== null) out.sbSwDst = now.dst;
+    if (now.kp !== null) {
+      out.sbSwKp = now.kp;
+      out.sbSwGScale = `G${stormScale(now.kp)}`;
+    }
+    return out;
+  }
+
   private auroraVisibleBody(): boolean {
     if (this.auroraKp === null || this.closeId === null || this.closeKind() !== 'rocky') return false;
     const b = this.world.body(this.closeId);
@@ -2073,10 +2185,10 @@ class SandboxExperiment implements ExperimentModule {
     if (this.auroraKp === null || !stand || stand.id !== this.closeId || !this.auroraVisibleBody()) return {};
     const ml = magLatDeg(bodyVector(this.site.latDeg, this.site.lonDeg));
     return {
-      sbAuroraKp: this.auroraKp,
+      sbAuroraKp: this.effectiveKp() ?? this.auroraKp,
       sbAuroraMagLat: ml,
-      sbAuroraOvalDeg: ovalBoundsDeg(0, this.auroraKp).eqDeg,
-      sbAuroraSight: `@sandbox.aurora.sight.${auroraSightAtMidnight(ml, this.auroraKp)}`,
+      sbAuroraOvalDeg: ovalBoundsDeg(0, this.effectiveKp() ?? this.auroraKp).eqDeg,
+      sbAuroraSight: `@sandbox.aurora.sight.${auroraSightAtMidnight(ml, this.effectiveKp() ?? this.auroraKp)}`,
     };
   }
 
@@ -2417,6 +2529,7 @@ class SandboxExperiment implements ExperimentModule {
     const stand = this.standBody();
     if (stand) doc.standOn = stand.id;
     if (this.impact) doc.impact = { ...this.impact };
+    if (this.cme) doc.cme = { ...this.cme };
     const dateMs = this.currentDateMs();
     if (dateMs !== null) {
       const iso = parseEpoch(new Date(dateMs).toISOString());
@@ -2486,6 +2599,10 @@ class SandboxExperiment implements ExperimentModule {
     if (w.streams.length > 0) badges.push({ elementKey: 'badges.sbTde', badge: 'APPROXIMATION' });
     if (w.events.some((e) => e.outcome === 'atmospheric_entry')) badges.push({ elementKey: 'badges.sbEntry', badge: 'APPROXIMATION' });
     if (w.events.some((e) => e.outcome === 'breakup')) badges.push({ elementKey: 'badges.sbBreakup', badge: 'APPROXIMATION' });
+    if (this.cme) {
+      badges.push({ elementKey: 'badges.sbCme', badge: 'APPROXIMATION' });
+      badges.push({ elementKey: 'badges.sbStorm', badge: 'APPROXIMATION' });
+    }
     if (this.auroraVisibleBody()) {
       badges.push({ elementKey: 'badges.sbAurora', badge: 'APPROXIMATION' });
       badges.push({ elementKey: 'badges.sbAuroraShape', badge: 'ILLUSTRATIVE' });
@@ -2549,6 +2666,14 @@ class SandboxExperiment implements ExperimentModule {
       probeRadius: this.probeRadius,
       cloudAmount: this.cloudAmount,
       auroraKp: this.auroraKp ?? -1,
+      auroraKpEff: this.effectiveKp() ?? -1,
+      swAvailable: this.earthAndSunCached(),
+      cmeOn: this.cme !== null,
+      cmeFlareFlux: this.cmeDraft.flareFlux,
+      cmeV0: this.cmeDraft.v0KmS,
+      cmeBs: this.cmeDraft.bsNt,
+      cmeHalfWidth: this.cmeDraft.halfWidthDeg,
+      cmeOffset: this.cmeDraft.offsetDeg,
       standOn: this.standBody()?.id ?? -1,
       ...this.axisTelemetry(),
       siteLat: this.site.latDeg,
@@ -2608,6 +2733,7 @@ class SandboxExperiment implements ExperimentModule {
         ...this.cometValues(),
         ...this.scopeValues(),
         ...this.auroraValues(),
+        ...this.spaceWeatherValues(),
       },
       badges,
       state,

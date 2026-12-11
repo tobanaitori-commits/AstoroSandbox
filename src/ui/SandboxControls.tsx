@@ -10,6 +10,7 @@ import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschi
 import { ValueSlider } from './CometControls';
 import { GAS_GIANT_MIN_MASS } from '../render/sandbox/closeRouting';
 import { KP_RANGE } from '../physics/aurora';
+import { CME_RANGES, flareClass } from '../physics/spaceWeather';
 import { TELESCOPE_RANGES } from '../physics/telescope';
 import { LANDSCAPES, DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
 import { formatNumber } from './format';
@@ -614,6 +615,33 @@ function TelescopePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryVa
   );
 }
 
+/** 宇宙天気（ADR 0048）：フレアと CME を打ち出す。到着・磁気嵐・Kp は時刻から決まり、オーロラの Kp になる */
+function SpaceWeatherPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const R = CME_RANGES;
+  const set = (key: string, v: number) => send('cmeDraft', { [key]: v });
+  return (
+    <>
+      <SubHeading>{t('sandbox.spaceWeather.title')}</SubHeading>
+      <ValueSlider label={t('sandbox.spaceWeather.flare')} range={R.flareFlux} value={s.cmeFlareFlux} step={1e-7} digits={8} log format={(v) => flareClass(Number(v))} onChange={(v) => set('flareFlux', v)} />
+      <ValueSlider label={t('sandbox.spaceWeather.speed')} range={R.v0KmS} value={s.cmeV0} step={10} digits={0} format={(v) => `${v} km/s`} onChange={(v) => set('v0KmS', v)} />
+      <ValueSlider label={t('sandbox.spaceWeather.bs')} range={R.bsNt} value={s.cmeBs} step={1} digits={0} format={(v) => `${v} nT`} onChange={(v) => set('bsNt', v)} />
+      <ValueSlider label={t('sandbox.spaceWeather.halfWidth')} range={R.halfWidthDeg} value={s.cmeHalfWidth} step={1} digits={0} format={(v) => `${v}°`} onChange={(v) => set('halfWidthDeg', v)} />
+      <ValueSlider label={t('sandbox.spaceWeather.offset')} range={R.offsetDeg} value={s.cmeOffset} step={1} digits={0} format={(v) => `${v}°`} onChange={(v) => set('offsetDeg', v)} />
+      <div className="mt-1 flex flex-wrap gap-1">
+        <ToggleButton active={false} onClick={() => send('cmeLaunch', 1)}>
+          {t('sandbox.spaceWeather.launch')}
+        </ToggleButton>
+        {s.cmeOn === true && (
+          <ToggleButton active={false} onClick={() => send('cmeClear', 1)}>
+            {t('sandbox.spaceWeather.clear')}
+          </ToggleButton>
+        )}
+      </div>
+      <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.spaceWeather.note')}</p>
+    </>
+  );
+}
+
 /**
  * 視点（ADR 0033）：宇宙から見るか、天体の上に立つか。立つときは天体・緯度・経度・高度を選ぶ。
  * 岩石惑星（衛星も同じ種類）と太陽に似た恒星に立てる
@@ -770,6 +798,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
 
       <ViewpointPanel rows={rows} s={s} t={t} send={send} />
       <TelescopePanel s={s} t={t} send={send} />
+      {s.swAvailable === true && <SpaceWeatherPanel s={s} t={t} send={send} />}
 
       <SubHeading>{t('sandbox.bodies')}</SubHeading>
       {rows.length === 0 ? (

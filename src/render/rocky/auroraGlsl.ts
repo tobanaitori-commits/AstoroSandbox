@@ -10,10 +10,13 @@ import {
   AURORA_TOP_KM,
   BLUE_RATIO,
   MAG_POLE,
+  PEAK_KR_DECADE,
+  PEAK_KR_K0,
   PROFILE_BLUE,
   PROFILE_GREEN,
   PROFILE_RED,
   RED_RATIO,
+  STORM_RED_RATIO,
   type EmissionProfile,
 } from '../../physics/aurora';
 
@@ -93,13 +96,13 @@ vec3 au_volume(vec3 u, float h, vec3 sunB, float kp) {
     float lit = smoothstep(0.4, 0.62, p1FbmRot(vec3(cs * 3.0, fi * 9.3 + t * 0.7) + uSeed.zxy, 1));
     float rays = 0.45 + 1.1 * p1FbmRot(vec3(cs * 220.0, fi * 2.3 + t * 8.0), 1);
     float d = (x - xi) / arcW;
-    arcs += lit * rays * exp(-d * d) * (fi == 0.0 ? 1.0 : 0.7);
+    arcs += lit * rays * exp(-d * d) * (fi == 0.0 ? 0.6 : 0.42);
   }
   // 真夜中ほど明るい（サブストーム）、昼の側は淡い
-  float I = ${f(1.5)} * pow(10.0, kp / 4.0) * (0.35 + 0.65 * w);
+  float I = ${f(PEAK_KR_K0)} * pow(10.0, kp / ${f(PEAK_KR_DECADE)}) * (0.35 + 0.65 * w);
   float g = I * (diffuse + arcs);
   // 嵐の赤道側の広い赤い光
-  float stormRed = I * 0.5 * smoothstep(4.5, 8.0, kp) * exp(-((x + 0.15) / 0.35) * ((x + 0.15) / 0.35));
+  float stormRed = I * ${f(STORM_RED_RATIO)} * smoothstep(4.5, 8.0, kp) * exp(-((x + 0.15) / 0.35) * ((x + 0.15) / 0.35));
   vec3 e = AU_GREEN * g * au_green(h) + AU_RED * (${f(RED_RATIO)} * g + stormRed) * au_red(h) + AU_BLUE * ${f(BLUE_RATIO)} * g * au_blue(h);
   return e * ${f(AURORA_PER_KR)};
 }

@@ -131,6 +131,7 @@ export function encodeSceneCode(doc: SceneDoc): string {
   }
   // 小惑星の大気突入（ADR 0039）：オブジェクトのまま
   if (doc.impact) short.im = { ...doc.impact };
+  if (doc.cme) short.cm = { ...doc.cme };
   if (doc.epoch) short.ep = doc.epoch;
   // 軌道のデータで動く天体（ADR 0042）：[id, キー, 親]
   if (doc.rails) short.rl = doc.rails.map((r) => [r.id, r.key, r.parent]);
@@ -175,6 +176,7 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   if (typeof r.ds === 'object' && r.ds !== null) full.display = r.ds;
   if (typeof r.so === 'number') full.standOn = r.so;
   if (typeof r.im === 'object' && r.im !== null) full.impact = r.im;
+  if (typeof r.cm === 'object' && r.cm !== null) full.cme = r.cm;
   if (typeof r.ep === 'string') full.epoch = r.ep;
   if (Array.isArray(r.rl)) full.rails = r.rl.map((x: unknown) => (Array.isArray(x) ? { id: x[0], key: x[1], parent: x[2] } : null));
   if (Array.isArray(r.si)) {

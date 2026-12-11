@@ -6,10 +6,10 @@
  * - 磁気地方時 MLT：地磁気の軸のまわりの、太陽からの経度差（正午 12 時、真夜中 0 時、東へ進むほど遅い時刻）[ESTABLISHED]
  * - オーロラの帯（オーバル）：赤道側の境の地磁気緯度は真夜中 66° − 2 Kp、正午 75° − Kp、その間は cos(2π MLT/24) でつなぐ。
  *   幅は真夜中 5 + 0.8 Kp、正午 2.5 + 0.3 Kp [deg]。Feldstein のオーバルの Kp による広がり（Holzworth & Meng 1975、Starkov 1994）の形を直線で写した値 [APPROXIMATION]
- * - 明るさ：オーバルの中の緑（OI 557.7 nm）の天頂方向の柱の明るさ I₀ = 1.5 × 10^(Kp/4) kR（Kp 0 で 1.5、Kp 9 で 270）。
+ * - 明るさ：オーバルの中の緑（OI 557.7 nm）の天頂方向の柱の明るさ I₀ = 1.2 × 10^(Kp/4.2) kR（Kp 0 で 1.2、Kp 4 で 10、Kp 9 で 165）。
  *   国際明るさ階級 IBC I〜IV（1・10・100・1000 kR）の静穏〜嵐の範囲 [APPROXIMATION]
  * - 高さ：緑は 110 km をピーク（下 σ 8 km・上 σ 35 km）、赤（OI 630.0 nm）は 230 km（下 40・上 80）、青（N₂⁺ 427.8 nm）は 108 km（下 6・上 20）。
- *   赤・青の比は緑の 0.25・0.25。嵐（Kp 5 以上）では赤道側に広い赤い光が足される [APPROXIMATION]
+ *   赤・青の比は緑の 0.15・0.25。嵐（Kp 5 以上）では赤道側に広い赤い光が足される [APPROXIMATION]
  */
 export type V3 = [number, number, number];
 
@@ -71,9 +71,12 @@ export function ovalBoundsDeg(mlt: number, kp: number): { eqDeg: number; poleDeg
   return { eqDeg: eq, poleDeg: eq + width };
 }
 
+/** I₀ = PEAK_KR_K0 × 10^(Kp / PEAK_KR_DECADE) */
+export const PEAK_KR_K0 = 1.2;
+export const PEAK_KR_DECADE = 4.2;
 /** オーバルの中の緑の天頂方向の柱の明るさ [kR] */
 export function peakGreenKr(kp: number): number {
-  return 1.5 * 10 ** (kp / 4);
+  return PEAK_KR_K0 * 10 ** (kp / PEAK_KR_DECADE);
 }
 
 /** 高さの分布（片側ずつのガウス関数）。積分が 1 [1/km] になるように割る */
@@ -85,8 +88,10 @@ export interface EmissionProfile {
 export const PROFILE_GREEN: EmissionProfile = { peakKm: 110, sigmaLowKm: 8, sigmaHighKm: 35 };
 export const PROFILE_RED: EmissionProfile = { peakKm: 230, sigmaLowKm: 40, sigmaHighKm: 80 };
 export const PROFILE_BLUE: EmissionProfile = { peakKm: 108, sigmaLowKm: 6, sigmaHighKm: 20 };
-export const RED_RATIO = 0.25;
+export const RED_RATIO = 0.15;
 export const BLUE_RATIO = 0.25;
+/** 嵐（Kp 5 より上）の赤道側の広い赤い光：オーバルの緑の柱に対する比（Kp 9 で約 10 kR。低緯度の赤いオーロラは数〜数十 kR）[APPROXIMATION] */
+export const STORM_RED_RATIO = 0.06;
 /** 発光を調べる高さの範囲 [km] */
 export const AURORA_BOTTOM_KM = 85;
 export const AURORA_TOP_KM = 450;

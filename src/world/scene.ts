@@ -2,6 +2,7 @@
  * シーン JSON（ADR 0016 §2.5）。単位系は太陽単位（units.ts）：位置 R☉、速度 R☉/t₀、質量 M☉。
  * 読み込み（parseScene）は形式を確かめ、範囲外の値は収め、知らない種類・壊れた要素は捨てる。
  */
+import { CME_RANGES, type CmeSpec } from '../physics/spaceWeather';
 import { clampTelescope, type TelescopeSetup } from '../physics/telescope';
 import { RATE_LOG10_RANGE } from '../core/timeControl';
 import { OBSERVATION_BANDS, TONE_MAPPING_MODES, type ObservationBand, type ToneMappingMode } from '../render/post/postMath';
@@ -48,6 +49,8 @@ export interface SceneDoc {
   site?: StandSite;
   /** 小惑星の大気突入の場面（任意、ADR 0039）：立つ天体の観測者から見る火球 */
   impact?: SceneImpact;
+  /** 宇宙天気（ADR 0048）：打ち出した CME（フレアの流束・速さ・南向きの磁場・半角幅・向きのずれ） */
+  cme?: CmeSpec;
   /** 時刻 0 の日時（任意、UTC の ISO 8601。日時を指定した太陽系、ADR 0040）。表示の日時 = epoch + 世界の時刻 */
   epoch?: string;
   /** 軌道のデータで動く天体（任意、ADR 0042） */
@@ -91,6 +94,22 @@ export const IMPACT_RANGES = {
   strengthPa: [1e4, 1e8],
 } as const;
 const IMPACT_KEYS = ['body', 't0S', 'azimuthDeg', 'distanceKm', 'headingDeg', 'diameterM', 'speedKmS', 'entryAngleDeg', 'densityKgM3', 'strengthPa'] as const;
+
+function parseCme(raw: unknown): CmeSpec | undefined {
+  if (!isRecord(raw)) return undefined;
+  const keys = ['t0S', 'flareFlux', 'v0KmS', 'bsNt', 'halfWidthDeg', 'offsetDeg'] as const;
+  for (const k of keys) if (!finite(raw[k])) return undefined;
+  const r = raw as Record<(typeof keys)[number], number>;
+  const c = (v: number, g: { min: number; max: number }) => Math.max(g.min, Math.min(g.max, v));
+  return {
+    t0S: r.t0S,
+    flareFlux: c(r.flareFlux, CME_RANGES.flareFlux),
+    v0KmS: c(r.v0KmS, CME_RANGES.v0KmS),
+    bsNt: c(r.bsNt, CME_RANGES.bsNt),
+    halfWidthDeg: c(r.halfWidthDeg, CME_RANGES.halfWidthDeg),
+    offsetDeg: c(r.offsetDeg, CME_RANGES.offsetDeg),
+  };
+}
 
 function parseImpact(raw: unknown, seen: Set<number>): SceneImpact | undefined {
   if (!isRecord(raw)) return undefined;
@@ -302,6 +321,8 @@ export function parseScene(raw: unknown): SceneDoc {
   if (site) doc.site = site;
   const impact = parseImpact(raw.impact, seen);
   if (impact) doc.impact = impact;
+  const cme = parseCme(raw.cme);
+  if (cme) doc.cme = cme;
   const epoch = parseEpoch(raw.epoch);
   if (epoch) doc.epoch = epoch;
   const rails = parseRails(raw.rails, doc.bodies);
@@ -327,6 +348,7 @@ export function serializeScene(doc: SceneDoc): Record<string, unknown> {
     ...(doc.standOn !== undefined ? { standOn: doc.standOn } : {}),
     ...(doc.site ? { site: { ...doc.site } } : {}),
     ...(doc.impact ? { impact: { ...doc.impact } } : {}),
+    ...(doc.cme ? { cme: { ...doc.cme } } : {}),
     ...(doc.epoch ? { epoch: doc.epoch } : {}),
     ...(doc.rails ? { rails: doc.rails.map((r) => ({ ...r })) } : {}),
   };
