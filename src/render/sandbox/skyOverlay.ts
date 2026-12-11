@@ -21,9 +21,11 @@ export interface OverlayOptions {
   dsoNames: boolean;
   /** 太陽系の天体などの軌道の線（3D の線、sandboxScene。ユーザーの要望 2026-12-12） */
   orbits: boolean;
+  /** 距離の目盛りの円（3D の線）と、円ごとの値（「1 au」）。宇宙から見るときだけ（ユーザーの要望 2026-12-12） */
+  distanceGrid: boolean;
 }
 
-export const DEFAULT_OVERLAY: OverlayOptions = { compass: true, gridAltAz: false, gridEq: false, bodyNames: true, constellationNames: false, dsoNames: true, orbits: false };
+export const DEFAULT_OVERLAY: OverlayOptions = { compass: true, gridAltAz: false, gridEq: false, bodyNames: true, constellationNames: false, dsoNames: true, orbits: false, distanceGrid: true };
 
 export interface OverlayFrame {
   camera: THREE.PerspectiveCamera;
@@ -31,6 +33,8 @@ export interface OverlayFrame {
   local: { east: readonly number[]; north: readonly number[]; up: readonly number[] } | null;
   /** 天体の名前：向き（カメラから）と名前・色 */
   bodies: readonly { dir: readonly number[]; name: string; color: string }[];
+  /** そのまま出す文字（距離の目盛りの値など）：向き（カメラから）と文字 */
+  marks?: readonly { dir: readonly number[]; text: string }[];
   options: OverlayOptions;
 }
 
@@ -100,7 +104,7 @@ export class SkyOverlay {
     }
     g.clearRect(0, 0, W, H);
     const o = f.options;
-    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames || o.dsoNames;
+    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames || o.dsoNames || (f.marks?.length ?? 0) > 0;
     if (!any) return;
     const cam = f.camera;
     const inv = cam.quaternion.clone().invert();
@@ -228,6 +232,9 @@ export class SkyOverlay {
         label(c.dir, dsoLabelText(c.id, c.ja, c.en, lang), 'rgba(216,180,254,0.85)', 11, 0, 'left', 8);
       }
     }
+
+    // ── 距離の目盛りの値（円の手前側、目盛りの線と同じ青）──
+    for (const m of f.marks ?? []) label(m.dir, m.text, 'rgba(147,180,220,0.85)', 10, -7);
 
     // ── 天体の名前 ──
     if (o.bodyNames) {

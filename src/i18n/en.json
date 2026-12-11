@@ -1927,6 +1927,7 @@
       "km": "{v} km",
       "rsun": "{v} R☉",
       "au": "{v} au",
+      "ly": "{v} ly",
       "msun": "{v} M☉",
       "mearth": "{v} M⊕",
       "rearth": "{v} R⊕",
@@ -2169,6 +2170,7 @@
       "constellationNames": "Constellation names",
       "dsoNames": "Nebula, galaxy & cluster names",
       "orbits": "Orbits",
+      "distanceGrid": "Distance rings",
       "zenith": "Zenith",
       "dir": {
         "N": "N",

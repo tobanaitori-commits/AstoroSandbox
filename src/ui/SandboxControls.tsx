@@ -759,6 +759,7 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
             ['constellationNames', 'ovConstellationNames', false],
             ['dsoNames', 'ovDsoNames', false],
             ['orbits', 'ovOrbits', false],
+            ['distanceGrid', 'ovDistanceGrid', false],
           ] as const
         )
           .filter(([, , groundOnly]) => !groundOnly || !!here)

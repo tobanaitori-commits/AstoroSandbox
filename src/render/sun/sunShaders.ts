@@ -147,6 +147,7 @@ uniform float uRotation;     // 模様の自転角 [rad]
 uniform vec4 uSpots[${SPOT_COUNT}];
 uniform float uSpotStrength;
 uniform float uCut;          // 1：第 1 象限を切り欠く（内部断面）
+uniform float uGranBoost;    // 粒状斑の温度の幅：0 前の弱い幅（俯瞰）、1 観測どおり（光球に立つ視点）
 ${FLARE_UNIFORMS}
 uniform vec4 uFlareSpots[2]; // フレアの活動領域の δ 型の黒点の対（n の座標系）
 in vec3 vObj;
@@ -215,9 +216,14 @@ void main() {
   vec3 cell = sunCells(cp, uTime * 0.9);
   // 温度の幅は観測に合わせる：粒の中心 ≈ 6100 K、間の暗い筋 ≈ 5300 K（可視の連続光でコントラスト ≈ 15〜20 %、
   // DKIST・SST の像）。以前の −300/+150 K では敷石のような薄い網目になり、熱く見えなかった（ユーザーの指摘 2026-12-12）
+  // 俯瞰（セルを実寸より大きく誇張した球）は前の弱い幅のまま（強くすると敷石の球に見えた）。uGranBoost：光球に立つ視点だけ 1
+  float lane0 = smoothstep(0.0, 0.22, cell.y - cell.x);
+  float gran0 = -300.0 * (1.0 - lane0) + 150.0 * lane0 * (1.0 - smoothstep(0.1, 0.9, cell.x)) + 130.0 * (cell.z - 0.5);
   float lane = smoothstep(0.0, 0.32, cell.y - cell.x);
   float dome = 1.0 - smoothstep(0.0, 0.85, cell.x);
-  float gran = -480.0 * (1.0 - lane) + 330.0 * lane * dome - 60.0 + 160.0 * (cell.z - 0.5);
+  float gran1 = -480.0 * (1.0 - lane) + 330.0 * lane * dome - 60.0 + 160.0 * (cell.z - 0.5);
+  float gran = mix(gran0, gran1, uGranBoost);
+  lane = mix(lane0, lane, uGranBoost);
   gran = mix(gran, 0.0, aa);
   float mottle = p1Fbm(q * 3.0 * uFeatureScale + vec3(0.0, uTime * 0.004, 0.0), 4) - 0.5;
   float T = ${f(SOLAR_EFFECTIVE_TEMP_K)} + gran + 120.0 * mottle;

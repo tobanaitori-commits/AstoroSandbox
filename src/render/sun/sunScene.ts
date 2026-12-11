@@ -241,6 +241,7 @@ export class SunScene {
       spots: typeof GLOBAL_SPOTS;
       rotate: boolean;
       cut: boolean;
+      boost?: boolean;
     }) =>
       material(surfaceVertex, photosphereFragment, {
         uSunCenter: { value: opts.center.clone() },
@@ -250,6 +251,7 @@ export class SunScene {
         uSpots: spotUniform(opts.spots),
         uSpotStrength: this.spotStrength,
         uCut: { value: opts.cut ? 1 : 0 },
+        uGranBoost: { value: opts.boost ? 1 : 0 },
         ...this.flareU,
       });
 
@@ -270,7 +272,7 @@ export class SunScene {
     // 光球視点：曲面パッチ・スピキュール・プロミネンス
     mesh(
       buildPatchGeometry(),
-      surface({ center: LOCAL_CENTER, cellScale: 260, featureScale: 5, spots: LOCAL_SPOTS, rotate: false, cut: false }),
+      surface({ center: LOCAL_CENTER, cellScale: 260, featureScale: 5, spots: LOCAL_SPOTS, rotate: false, cut: false, boost: true }),
       this.photosphere,
     );
     this.spicules = this.buildSpiculeMesh(material(spiculeVertex, spiculeFragment, {}, { ...additive, side: THREE.DoubleSide }));

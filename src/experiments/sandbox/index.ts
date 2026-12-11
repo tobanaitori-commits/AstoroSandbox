@@ -60,6 +60,7 @@ import { BEAM_HALF_ANGLE } from '../compact-objects/params';
 import { PRECESSION_RADIUS } from '../kerr-bh/params';
 import { lenseThirringPrecessionRate } from '../../physics/kerr';
 import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
+import { formatGridValue, gridRings } from '../../render/sandbox/distanceGrid';
 import { ORBIT_CAPACITY, SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLayer';
 import { Fireball, SUN_IRRADIANCE_W_M2 } from '../../physics/fireball';
@@ -1583,7 +1584,34 @@ class SandboxExperiment implements ExperimentModule {
             };
           })
       : [];
-    this.overlay.draw({ camera: this.camera, local: this.standLocal, bodies, options: this.overlayOpts });
+    this.overlay.draw({ camera: this.camera, local: this.standLocal, bodies, marks: this.gridMarks(lang), options: this.overlayOpts });
+  }
+
+  /** 距離の目盛りの円の値（円の手前側、カメラに近い所）。目盛りの線を描くとき（宇宙から見る・撮影でない）だけ */
+  private gridMarks(lang: Language): { dir: number[]; text: string }[] {
+    if (!this.overlayOpts.distanceGrid || this.closeId !== null || this.exactId !== null || this.obsCamActive) return [];
+    const c = this.gridCenter();
+    const n = this.planeNormal();
+    // 面の中で中心からカメラへ向かう向き（真上から見るときは画面の下向き）
+    const rel = [this.camPos[0] - c[0], this.camPos[1] - c[1], this.camPos[2] - c[2]];
+    const k = rel[0] * n[0] + rel[1] * n[1] + rel[2] * n[2];
+    let u = [rel[0] - k * n[0], rel[1] - k * n[1], rel[2] - k * n[2]];
+    let ul = Math.hypot(u[0]!, u[1]!, u[2]!);
+    if (ul < 1e-3 * Math.hypot(rel[0]!, rel[1]!, rel[2]!)) {
+      const down = new THREE.Vector3(0, -1, 0).applyQuaternion(this.camera.quaternion);
+      const d = down.x * n[0] + down.y * n[1] + down.z * n[2];
+      u = [down.x - d * n[0], down.y - d * n[1], down.z - d * n[2]];
+      ul = Math.hypot(u[0]!, u[1]!, u[2]!);
+    }
+    if (!(ul > 0)) return [];
+    const key = { km: 'km', rsun: 'rsun', au: 'au', ly: 'ly' } as const;
+    return gridRings(this.scale * GRID_STEP_FRACTION).map((r) => {
+      const p = [c[0] + (r.radius * u[0]!) / ul, c[1] + (r.radius * u[1]!) / ul, c[2] + (r.radius * u[2]!) / ul];
+      return {
+        dir: [p[0]! - this.camPos[0], p[1]! - this.camPos[1], p[2]! - this.camPos[2]],
+        text: translate(lang, `sandbox.units.${key[r.unit]}`, { v: formatGridValue(r.value) }),
+      };
+    });
   }
 
   /**
@@ -2528,7 +2556,7 @@ class SandboxExperiment implements ExperimentModule {
       pixelAngle: this.pixelAngle(),
       exaggerate: this.exaggerate,
       selectedId: capture ? null : this.selectedId,
-      grid: capture ? null : { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
+      grid: capture || !this.overlayOpts.distanceGrid ? null : { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
       comets: this.cometInputs(),
       debris: this.debrisInputs(),
       band: BAND_INDEX[this.band],
@@ -3002,6 +3030,7 @@ class SandboxExperiment implements ExperimentModule {
       ovConstellationNames: this.overlayOpts.constellationNames,
       ovDsoNames: this.overlayOpts.dsoNames,
       ovOrbits: this.overlayOpts.orbits,
+      ovDistanceGrid: this.overlayOpts.distanceGrid,
       siteLon: this.site.lonDeg,
       siteAlt: this.site.altitudeM,
       siteLandscape: this.site.landscape ?? 'plain',

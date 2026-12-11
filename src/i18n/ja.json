@@ -1927,6 +1927,7 @@
       "km": "{v} km",
       "rsun": "{v} R☉",
       "au": "{v} au",
+      "ly": "{v} 光年",
       "msun": "{v} M☉",
       "mearth": "{v} M⊕",
       "rearth": "{v} R⊕",
@@ -2169,6 +2170,7 @@
       "constellationNames": "星座の名前",
       "dsoNames": "星雲・銀河・星団の名前",
       "orbits": "軌道",
+      "distanceGrid": "距離の目盛り",
       "zenith": "天頂",
       "dir": {
         "N": "北",

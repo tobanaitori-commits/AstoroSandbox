@@ -163,7 +163,7 @@ export interface SceneDisplay {
 /** 流星の数の倍率の上限（しし座流星群の 1966 年の大出現は ZHR 約 15 万） */
 export const METEOR_BOOST_MAX = 1000;
 
-export const SCENE_OVERLAY_KEYS = ['compass', 'gridAltAz', 'gridEq', 'bodyNames', 'constellationNames', 'dsoNames', 'orbits'] as const;
+export const SCENE_OVERLAY_KEYS = ['compass', 'gridAltAz', 'gridEq', 'bodyNames', 'constellationNames', 'dsoNames', 'orbits', 'distanceGrid'] as const;
 export type SceneOverlayKey = (typeof SCENE_OVERLAY_KEYS)[number];
 
 /**

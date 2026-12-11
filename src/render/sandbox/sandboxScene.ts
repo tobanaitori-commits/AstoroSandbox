@@ -20,6 +20,7 @@ import {
   debrisFragment,
 } from './sandboxShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
+import { gridRings } from './distanceGrid';
 import { CometLayer, type CometRenderInput } from './cometLayer';
 
 /**
@@ -521,12 +522,8 @@ export class SandboxScene {
       const sn = Math.sin(ang) * rad;
       return [g.center[0] + c * u[0] + sn * v[0], g.center[1] + c * u[1] + sn * v[1], g.center[2] + c * u[2] + sn * v[2]];
     };
-    // 1・2・5 × 10^k の目盛りの円
-    const base = 10 ** Math.floor(Math.log10(g.step));
-    const steps = [1, 2, 5, 10, 20, 50, 100]
-      .map((m) => m * base)
-      .filter((x) => x >= g.step * 0.5)
-      .slice(0, GRID_RINGS);
+    // 表示の単位で 1・2・5 × 10^k の目盛りの円（値は重ね描きで出す、distanceGrid.ts）
+    const steps = gridRings(g.step, GRID_RINGS).map((r) => r.radius);
     for (let ri = 0; ri < GRID_RINGS; ri++) {
       const rad = steps[ri] ?? 0;
       const f = rad > 0 ? 0.8 * (1 - ri / GRID_RINGS) + 0.2 : 0;
