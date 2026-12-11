@@ -3,6 +3,7 @@
  *
  * 行は「種類の組・きっかけ・条件 → 結果」。組の 1 つ目が吸い込む側（absorber）。"*" はどの種類でも。
  * 上から順に調べ、最初に当てはまった行を使う。**表にない組み合わせは uncomputed**（物理として描かず「未計算」と出す）。
+ * tensileStrengthPa・fragments：彗星の潮汐分裂（breakup）の強度と破片の数（6D-4）。
  * maxMassRatio：小さい方の質量 / 大きい方の質量の上限（例：惑星に落ちる小惑星は 10⁻³ まで。月と地球のような巨大衝突は未計算）[APPROXIMATION]。
  * 単位：太陽単位（質量 M☉、長さ R☉）。
  */
@@ -22,6 +23,10 @@ export interface InteractionRule {
   trigger: InteractionTrigger;
   outcome: InteractionOutcome;
   maxMassRatio?: number;
+  /** 分裂（breakup）：核の引張強度 [Pa]（SL9 の既定 30 Pa、cometImpact.ts）[APPROXIMATION] */
+  tensileStrengthPa?: number;
+  /** 分裂（breakup）：破片の数（SL9 の 21 個）[OBSERVED] */
+  fragments?: number;
 }
 
 /** 判定に使う天体の量 */
@@ -66,6 +71,14 @@ export function parseInteractionRules(json: unknown): InteractionRule[] {
     if (o.maxMassRatio !== undefined) {
       if (typeof o.maxMassRatio !== 'number' || !(o.maxMassRatio > 0)) fail(`rules[${i}].maxMassRatio`);
       rule.maxMassRatio = o.maxMassRatio;
+    }
+    if (o.tensileStrengthPa !== undefined) {
+      if (typeof o.tensileStrengthPa !== 'number' || !(o.tensileStrengthPa > 0)) fail(`rules[${i}].tensileStrengthPa`);
+      rule.tensileStrengthPa = o.tensileStrengthPa;
+    }
+    if (o.fragments !== undefined) {
+      if (typeof o.fragments !== 'number' || !Number.isInteger(o.fragments) || o.fragments < 2) fail(`rules[${i}].fragments`);
+      rule.fragments = o.fragments;
     }
     return rule;
   });

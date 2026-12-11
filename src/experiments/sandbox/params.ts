@@ -26,6 +26,9 @@ import totalSolarEclipse from '../../data/scenes/total-solar-eclipse.json';
 import totalLunarEclipse from '../../data/scenes/total-lunar-eclipse.json';
 import meteorGeminids from '../../data/scenes/meteor-geminids.json';
 import asteroidAirburst from '../../data/scenes/asteroid-airburst.json';
+import sl9TidalBreakup from '../../data/scenes/sl9-tidal-breakup.json';
+import cometEarthOrbit from '../../data/scenes/comet-earth-orbit.json';
+import cometSurfaceTail from '../../data/scenes/comet-surface-tail.json';
 import cometHyakutake from '../../data/scenes/comet-hyakutake-1996.json';
 import cometNeowise from '../../data/scenes/comet-neowise-2020.json';
 import cometGreat from '../../data/scenes/comet-great-fictional.json';
@@ -83,6 +86,10 @@ import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem
  *     scripts/genMeteorPreset.ts で作った。流星の数は 10 倍。観測の日付ではない。
  *   - asteroid-airburst（ADR 0039）：チェリャビンスク級（直径 19.5 m・19.16 km/s・突入角 18.3°）の小惑星が、北緯 55.16° の観測者の南 40 km の上空で
  *     最も明るくなる。2 月 15 日ごろの朝（太陽の時角 −40°）、15 秒後に突入。scripts/genImpactPreset.ts で作った。観測の日付・地点の再現ではない。
+ *   - sl9-tidal-breakup（ADR 0044 §5）：comet-showcase の sl9-tidal-breakup。木星と SL9 の核（半径 0.9 km・強度 30 Pa）が放物線軌道で
+ *     近木点 1.35 R_J へ（3 時間前から、ニュートン重力）。近木点の約 34 分前に 21 個に分裂する。scripts/genSl9Preset.ts で作った。
+ *   - comet-earth-orbit・comet-surface-tail（ADR 0044 §5）：comet-showcase の earth-orbit-comet・surface-comet-tail。彗星は近日点距離 0.5 au の
+ *     放物線軌道で近日点の後、日心距離 1 au・0.8 au。地球はネオワイズのときと同じ位置、彗星の向き・時刻は見やすく選んだ。scripts/genCometShowcasePresets.ts で作った。
  *   - comet-great-fictional（ADR 0032）：架空の大彗星。地球の位置はネオワイズと同じ JPL の値、彗星は scripts/genCometPresets.ts の design で置いた放物線軌道
  *   - solar-system（ADR 0040）：開いた時刻（分の単位で切り捨て）の太陽系。太陽・8 惑星・月・ガリレオ衛星・冥王星の位置と速度は
  *     Astronomy Engine の太陽系の重心に対する値、自転軸と自転角は IAU WGCCRE 2015（src/world/solarSystem.ts）。JSON ではなくその場で作る。
@@ -122,6 +129,9 @@ export const SANDBOX_PRESET_IDS = [
   'comet-great-fictional',
   'meteor-geminids',
   'asteroid-airburst',
+  'sl9-tidal-breakup',
+  'comet-earth-orbit',
+  'comet-surface-tail',
   'empty',
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
@@ -129,7 +139,7 @@ export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
 /** 右のパネルのドロップダウンの分類（名前は i18n の sandbox.presetGroups.<id>） */
 export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly SandboxPresetId[] }[] = [
   { id: 'solar', ids: ['solar-system', 'sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'total-lunar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
-  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional', 'meteor-geminids', 'asteroid-airburst'] },
+  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional', 'meteor-geminids', 'asteroid-airburst', 'sl9-tidal-breakup', 'comet-earth-orbit', 'comet-surface-tail'] },
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
     id: 'blackHole',
@@ -171,6 +181,9 @@ const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'total-lunar-eclipse': totalLunarEclipse,
   'meteor-geminids': meteorGeminids,
   'asteroid-airburst': asteroidAirburst,
+  'sl9-tidal-breakup': sl9TidalBreakup,
+  'comet-earth-orbit': cometEarthOrbit,
+  'comet-surface-tail': cometSurfaceTail,
   'comet-hyakutake-1996': cometHyakutake,
   'comet-neowise-2020': cometNeowise,
   'comet-great-fictional': cometGreat,

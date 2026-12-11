@@ -1,0 +1,60 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "class": "planet",
+      "name": "Jupiter",
+      "mass": 0.0009545315720426692,
+      "radius": 0.10276268506540176,
+      "flattening": 0.0649,
+      "rotationHours": 9.925,
+      "ring": 0,
+      "obliquityDeg": 3.1,
+      "spinPhaseDeg": 0,
+      "poleLonDeg": 90,
+      "id": 1,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "class": "comet",
+      "name": "Shoemaker–Levy 9",
+      "radiusKm": 0.9,
+      "absMag": 11,
+      "activityN": 4,
+      "dust": 0.9,
+      "id": 2,
+      "position": [
+        -0.2115217715829992,
+        0,
+        0.43404840122832206
+      ],
+      "velocity": [
+        0.05331897176138939,
+        0,
+        -0.03332965972409851
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": false
+  },
+  "view": {
+    "focus": 1,
+    "distance": 0.9044113842173351,
+    "yawDeg": 0,
+    "elevationDeg": 14
+  },
+  "time": {
+    "log10Rate": 2.7781512503836434
+  }
+}

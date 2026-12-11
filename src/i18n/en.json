@@ -1738,6 +1738,18 @@
         "title": "Asteroid airburst (from the ground)",
         "desc": "A Chelyabinsk-class asteroid (19.5 m, 19 km/s, 18° entry angle, the February 2013 values) flies west-north-west 40 km south of a town on a winter morning. It appears in the east-south-east after 15 s, outshines the Sun at about 30 km altitude as it breaks up, and lights up the town. The path and brightness come from the entry calculation (drag, ablation, pancake fragmentation) and the luminous efficiency of Brown et al. (2002). The smoke trail's shape and colour are illustrative. The shock wave would arrive about 2 minutes later (no sound is played)."
       },
+      "sl9-tidal-breakup": {
+        "title": "Comet Shoemaker–Levy 9 breaks up (from comet-showcase)",
+        "desc": "In July 1992 the nucleus of SL9 (0.9 km radius) grazed Jupiter 23,000 km above the clouds (1.35 R_J) and was split into 21 pieces by Jupiter's tides. With a nucleus strength of 30 Pa (a loose rubble pile), the tidal stress exceeds the strength about 34 minutes before closest approach, 1.7 R_J from Jupiter's centre. The pieces follow the same orbit with slightly different periods; over months the train stretched to hundreds of thousands of km (only tens of km in the few hours of this scene). The two years around the Sun until the July 1994 impacts are not included."
+      },
+      "comet-earth-orbit": {
+        "title": "A comet passing near Earth (from comet-showcase)",
+        "desc": "A comet past perihelion, receding at 1 au from the Sun, seen from 51,000 km from the centre of Earth (the comet is about 4.1 million km away). The blue ion tail is pushed by the solar wind and tilts a few degrees from the anti-solar direction toward the trailing side, and the yellow-white dust tail curves behind the orbit (the same formulas as comet-showcase). The comet's direction and the time were chosen for the view; it is not a real comet."
+      },
+      "comet-surface-tail": {
+        "title": "A comet's tail in the evening sky (from comet-showcase)",
+        "desc": "After sunset, a comet 0.8 au from the Sun (about 50 million km from Earth) stretches its tail across the western sky, seen from the ground at 35° N with a 75° field of view. The tail's direction and curvature use the same formulas as comet-showcase (solar-wind aberration, dust release time and β). The comet's direction and the time were chosen for the view; it is not a real comet."
+      },
       "comet-hyakutake-1996": {
         "title": "Comet Hyakutake (March 1996, from the ground)",
         "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky."
@@ -2044,7 +2056,8 @@
       "star_engulf": "(rule: planet or small body falling into a star, mass ratio up to 2%)",
       "bd_swallow_small": "(rule: small body falling onto a brown dwarf)",
       "planet_impact_small": "(rule: small body hitting a planet, mass ratio up to 0.1%; craters and entry flashes come in 6D-4)",
-      "bh_tidal_disruption": "(rule: torn apart when the tidal radius r_t = 2.44 R (M/m)^(1/3) lies outside the horizon)"
+      "bh_tidal_disruption": "(rule: torn apart when the tidal radius r_t = 2.44 R (M/m)^(1/3) lies outside the horizon)",
+      "comet_tidal_breakup": "(rule: inside the Roche limit, once tidal stress exceeds the nucleus strength of 30 Pa, it splits into 21 equal pieces; the pieces do not attract each other)"
     },
     "radiationReaction": "Gravitational-wave emission (2.5PN)",
     "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c².",

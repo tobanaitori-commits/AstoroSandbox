@@ -604,3 +604,99 @@ describe('nbody-lab tde-swift-j1644 → sandbox bh-tde（ADR 0044 §4）', () =>
     expect(w.streams).toHaveLength(0);
   });
 });
+
+describe('comet-showcase sl9-tidal-breakup → sandbox sl9-tidal-breakup（ADR 0044 §5）', () => {
+  it('分裂の時刻（近木点から）・距離・破片の数が comet-showcase と同じ', async () => {
+    const { parseCometPresets } = await import('../src/experiments/comet-showcase/params');
+    const showcaseJson = (await import('../src/data/presets/comet-showcase.json')).default;
+    const { SL9, JUPITER, sl9BreakupTimeSec } = await import('../src/physics/cometImpact');
+    const { INTERACTION_RULES } = await import('../src/physics/interactionRules');
+    const { KM } = await import('../src/world/units');
+    const pr = parseCometPresets(showcaseJson).presets.find((p) => p.id === 'sl9-tidal-breakup')!.params;
+    // 規則の強度は comet-showcase のプリセットと同じ
+    expect(INTERACTION_RULES.find((r) => r.id === 'comet_tidal_breakup')!.tensileStrengthPa).toBe(pr.sl9StrengthPa);
+    const doc = sandboxPresetScene('sl9-tidal-breakup');
+    const w = new World();
+    w.load(doc);
+    const [jup, comet] = doc.bodies.map((b) => b.spec.id);
+    const RJ = JUPITER.radiusKm * KM;
+    // 近木点の時刻：初めの位置から放物線の時刻（Barker、D = tan(ν/2)）
+    const r0 = Math.hypot(...w.relative(comet, jup)) / RJ;
+    const d0 = Math.sqrt(r0 / SL9.perijoveRj - 1);
+    const unitS = Math.sqrt((2 * (SL9.perijoveRj * JUPITER.radiusKm * 1000) ** 3) / (6.6743e-11 * JUPITER.massKg));
+    const tPeri = (unitS * (d0 + d0 ** 3 / 3)) / T0_SECONDS;
+    w.advance(tPeri + 3600 / T0_SECONDS);
+    expect(w.events).toHaveLength(1);
+    const ev = w.events[0];
+    expect(ev.outcome).toBe('breakup');
+    expect((ev.time - tPeri) * T0_SECONDS).toBeCloseTo(sl9BreakupTimeSec(pr.sl9StrengthPa)!, -1);
+    expect(ev.resultIds).toHaveLength(SL9.fragmentCount);
+    expect(w.bodies.filter((b) => b.spec.class === 'comet')).toHaveLength(SL9.fragmentCount);
+  });
+});
+
+describe('comet-showcase chelyabinsk-airburst → sandbox asteroid-airburst（ADR 0044 §5）', () => {
+  it('突入の計算（爆発の高度・エネルギー）が comet-showcase と同じ', async () => {
+    const { parseCometPresets } = await import('../src/experiments/comet-showcase/params');
+    const showcaseJson = (await import('../src/data/presets/comet-showcase.json')).default;
+    const { simulateEntry, CHELYABINSK } = await import('../src/physics/cometImpact');
+    const { Fireball } = await import('../src/physics/fireball');
+    const pr = parseCometPresets(showcaseJson).presets.find((p) => p.id === 'chelyabinsk-airburst')!.params;
+    const ref = simulateEntry({ entryAngleDeg: pr.entryAngleDeg, tensileStrengthPa: pr.strengthMPa * 1e6 });
+    const doc = sandboxPresetScene('asteroid-airburst');
+    const fb = new Fireball(doc.impact!, 6371);
+    expect(doc.impact!.diameterM).toBe(CHELYABINSK.diameterM);
+    expect(doc.impact!.speedKmS).toBe(CHELYABINSK.speedKmS);
+    expect(doc.impact!.densityKgM3).toBe(CHELYABINSK.densityKgM3);
+    expect(fb.trajectory.peakAltitudeKm).toBeCloseTo(ref.peakAltitudeKm, 9);
+    expect(fb.trajectory.initialEnergyKt).toBeCloseTo(ref.initialEnergyKt, 9);
+    expect(fb.trajectory.depositedKt).toBeCloseTo(ref.depositedKt, 9);
+    expect(fb.trajectory.fragmentation!.altitudeKm).toBeCloseTo(ref.fragmentation!.altitudeKm, 9);
+  });
+});
+
+describe('comet-showcase earth-orbit-comet・surface-comet-tail → sandbox comet-earth-orbit・comet-surface-tail（ADR 0044 §5）', () => {
+  const pairs = [
+    ['earth-orbit-comet', 'comet-earth-orbit'],
+    ['surface-comet-tail', 'comet-surface-tail'],
+  ] as const;
+  for (const [showcaseId, sandboxId] of pairs) {
+    it(`${sandboxId}：日心距離・近日点距離・イオン尾の光行差・塵の尾の曲がりが ${showcaseId} と同じ`, async () => {
+      const { parseCometPresets } = await import('../src/experiments/comet-showcase/params');
+      const showcaseJson = (await import('../src/data/presets/comet-showcase.json')).default;
+      const { cometStateAtDistance, dustSyndyneOffset, ionTailDirectionAberrated, SUN_MU_AU3_DAY2 } = await import('../src/physics/cometImpact');
+      const { syndyne3 } = await import('../src/physics/cometTail');
+      const { AU } = await import('../src/world/units');
+      const pr = parseCometPresets(showcaseJson).presets.find((p) => p.id === showcaseId)!.params;
+      const ref = cometStateAtDistance(pr.sunDistanceAu);
+      const doc = sandboxPresetScene(sandboxId);
+      const sun = doc.bodies.find((b) => b.spec.class === 'star')!;
+      const cm = doc.bodies.find((b) => b.spec.class === 'comet')!;
+      const k = 86400 / T0_SECONDS / AU;
+      const st = {
+        position: [0, 1, 2].map((i) => (cm.position[i] - sun.position[i]) / AU) as [number, number, number],
+        velocity: [0, 1, 2].map((i) => (cm.velocity[i] - sun.velocity[i]) * k) as [number, number, number],
+      };
+      const r = Math.hypot(...st.position);
+      expect(r).toBeCloseTo(pr.sunDistanceAu, 6);
+      // 近日点距離 q = h² / (2μ)（放物線）、近日点を過ぎて遠ざかる
+      const h = Math.hypot(
+        st.position[1] * st.velocity[2] - st.position[2] * st.velocity[1],
+        st.position[2] * st.velocity[0] - st.position[0] * st.velocity[2],
+        st.position[0] * st.velocity[1] - st.position[1] * st.velocity[0],
+      );
+      expect((h * h) / (2 * SUN_MU_AU3_DAY2)).toBeCloseTo(0.5, 4);
+      expect(st.position.reduce((s, x, i) => s + x * st.velocity[i], 0)).toBeGreaterThan(0);
+      const angleFromAntisolar = (pos: readonly number[], d: readonly number[]) =>
+        (Math.acos((pos[0] * d[0] + pos[1] * d[1] + pos[2] * d[2]) / (Math.hypot(pos[0], pos[1], pos[2]) * Math.hypot(d[0], d[1], d[2]))) * 180) / Math.PI;
+      // イオン尾の光行差の角（comet-showcase の ionAberrationDeg と同じ式）
+      expect(angleFromAntisolar(st.position, ionTailDirectionAberrated(st))).toBeCloseTo(angleFromAntisolar(ref.position, ionTailDirectionAberrated(ref)), 3);
+      // 塵の尾（β = プリセットの betaDust、τ = 20 r^1.5 日）：sandbox のケプラー伝播と comet-showcase の RK4 で長さ・曲がりが 0.5% 以内
+      const tau = 20 * pr.sunDistanceAu ** 1.5;
+      const a = syndyne3(st, SUN_MU_AU3_DAY2, pr.betaDust, tau).offset;
+      const b = dustSyndyneOffset(ref, pr.betaDust, tau);
+      expect(Math.hypot(...a) / Math.hypot(...b)).toBeCloseTo(1, 2);
+      expect(Math.abs(angleFromAntisolar(st.position, a) - angleFromAntisolar(ref.position, b))).toBeLessThan(0.2);
+    });
+  }
+});

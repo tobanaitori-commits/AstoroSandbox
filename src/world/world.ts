@@ -19,9 +19,10 @@ import { EditHistory } from '../core/editHistory';
 import { BH_MERGE_SEPARATION_GM, remnantMass, remnantSpin } from '../physics/bhMerger';
 import { contactOutcome, interactionOutcome, type InteractionOutcome } from '../physics/interactionRules';
 import { horizonRadius, makeStream, tidalRadius, type TdeStream } from './tdeStream';
+import { cometBreakupDistance, fragmentLabel, fragmentLayout } from '../physics/cometBreakup';
 import { DormandPrince45Integrator, createState, type NBodyState } from '../physics/nbodyIntegrators';
 import { PostNewtonianGravity } from '../physics/postNewtonian';
-import { MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
+import { BODY_RANGES, MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
 import { J2000_MS, railInRange, railSource, railStateClamped, type RailSource } from './rails';
 import { emptyScene, parseEpoch, type SceneDoc, type Vec3 } from './scene';
 import { C, T0_SECONDS } from './units';
@@ -145,6 +146,12 @@ export class World {
   /** 潮汐破壊の破片の流れ（ADR 0044 §4） */
   private streamList: TdeStream[] = [];
   private nextStreamId = 1;
+  /**
+   * 彗星の分裂でできた破片の組（天体の id → 組の番号、ADR 0044 §5）。同じ組の破片どうしはぶつからず、
+   * 破片は重力を及ぼさない試験粒子（質量は規則・表示には使う）。破片は再び分裂しない [APPROXIMATION]
+   */
+  private fragGroup = new Map<number, number>();
+  private nextFragGroup = 1;
   private nextId = 1;
   private readonly history = new EditHistory<EditState>({ limit: 100, coalesceMs: 800 });
   /** 接触して止まっているとき（編集・元に戻す・巻き戻しで消える） */
@@ -360,7 +367,7 @@ export class World {
     const time = this.s.time;
     this.specs = list.map((b) => b.spec);
     this.derived = this.specs.map(deriveBody);
-    this.s = createState(list.map((b, i) => ({ mass: this.derived[i].mass, position: b.pos, velocity: b.vel })));
+    this.s = createState(list.map((b, i) => ({ mass: this.fragGroup.has(b.spec.id) ? 0 : this.derived[i].mass, position: b.pos, velocity: b.vel })));
     this.s.time = time;
     this.tau = Float64Array.from(list, (b) => b.tau);
     this.railRefs = list.map((b) => b.rail);
@@ -372,13 +379,22 @@ export class World {
         if (this.specs[i].class === 'black_hole' && this.specs[j].class === 'black_hole') {
           d = Math.max(d, (BH_MERGE_SEPARATION_GM * (this.derived[i].mass + this.derived[j].mass)) / (C * C));
         }
-        this.contactDist[i * n + j] = d;
+        const gi = this.fragGroup.get(this.specs[i].id);
+        this.contactDist[i * n + j] = gi !== undefined && gi === this.fragGroup.get(this.specs[j].id) ? 0 : d;
       }
     }
     this.tidalDist = new Float64Array(n * n);
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const res = interactionOutcome('tidal', this.pairBody(i), this.pairBody(j));
+        if (res.outcome === 'breakup') {
+          const host = res.absorber === 0 ? i : j;
+          const cm = host === i ? j : i;
+          if (this.fragGroup.has(this.specs[cm].id) || this.breakupCount(cm, res.rule?.fragments) < 2) continue;
+          const rb = cometBreakupDistance(this.derived[host].mass, this.derived[cm].radius, res.rule?.tensileStrengthPa ?? 30);
+          if (rb > this.contactDist[i * n + j]) this.tidalDist[i * n + j] = rb;
+          continue;
+        }
         if (res.outcome !== 'tidal_disruption') continue;
         const bh = res.absorber === 0 ? i : j;
         const st = bh === i ? j : i;
@@ -806,10 +822,59 @@ export class World {
     this.eventSerial++;
   }
 
+  /** 彗星 i の破片の数（規則の数。核の半径の下限 0.1 km と天体の数の上限で減らす） */
+  private breakupCount(i: number, ruleCount = 21): number {
+    const spec = this.specs[i];
+    if (spec.class !== 'comet') return 0;
+    const bySize = Math.floor((spec.radiusKm / BODY_RANGES.comet.radiusKm.min) ** 3 + 1e-9);
+    return Math.min(ruleCount, bySize, MAX_BODIES - this.s.count + 1);
+  }
+
+  /**
+   * 彗星の潮汐分裂（ADR 0044 §5）：核を同じ体積の破片に分け、主天体の向きの直線の上に核の直径の幅で並べる。
+   * 速度は核と同じ。主天体の質量・速度は変えない（彗星の質量は無視できる）[APPROXIMATION]
+   */
+  private applyBreakup(i: number, j: number): void {
+    const res = interactionOutcome('tidal', this.pairBody(i), this.pairBody(j));
+    const host = res.absorber === 0 ? i : j;
+    const cm = host === i ? j : i;
+    const spec = this.specs[cm];
+    if (spec.class !== 'comet') return;
+    const n = this.breakupCount(cm, res.rule?.fragments);
+    const list = this.capture().bodies;
+    const before = [list[host], list[cm]].map((b) => ({ ...b, pos: [...b.pos] as Vec3, vel: [...b.vel] as Vec3 }));
+    const x = sub(list[cm].pos, list[host].pos);
+    const r = Math.hypot(...x);
+    const u = x.map((c) => c / r) as Vec3;
+    const lay = fragmentLayout(n, this.derived[cm].radius);
+    const group = this.nextFragGroup++;
+    const base = spec.name.trim();
+    const frags: EditBody[] = lay.offsets.map((off, k) => {
+      const id = this.nextId++;
+      this.fragGroup.set(id, group);
+      const label = fragmentLabel(k, n);
+      const fs: BodySpec = {
+        ...spec,
+        id,
+        name: (base ? `${base} ${label}` : label).slice(0, NAME_MAX),
+        radiusKm: spec.radiusKm / Math.cbrt(n),
+        absMag: Math.min(BODY_RANGES.comet.absMag.max, spec.absMag + lay.deltaMag),
+      };
+      const p = list[cm].pos;
+      return { spec: fs, pos: [p[0] - u[0] * off, p[1] - u[1] * off, p[2] - u[2] * off], vel: [...list[cm].vel] as Vec3, tau: list[cm].tau };
+    });
+    const idHost = this.specs[host].id;
+    const idCm = spec.id;
+    this.rebuild([...list.filter((_, k) => k !== cm), ...frags]);
+    this.eventLog.push({ time: this.s.time, outcome: 'breakup', ruleId: res.rule?.id ?? '', ids: [idHost, idCm], resultIds: frags.map((f) => f.spec.id), specs: [before[0].spec, before[1].spec], before });
+    this.eventSerial++;
+  }
+
   /** 吸い込み：小さい方を消し、大きい方に質量（質量を持つ種類だけ）と運動量を足す。位置は大きい方のまま [APPROXIMATION] */
   private applyContactRule(i: number, j: number): void {
     if (this.tidalAt(i, j) > 0) {
-      this.applyTidal(i, j);
+      if (interactionOutcome('tidal', this.pairBody(i), this.pairBody(j)).outcome === 'breakup') this.applyBreakup(i, j);
+      else this.applyTidal(i, j);
       return;
     }
     const res = contactOutcome(this.pairBody(i), this.pairBody(j));
@@ -903,6 +968,7 @@ export class World {
     const ep = doc.epoch ? parseEpoch(doc.epoch) : null;
     this.epochMs = ep ? Date.parse(ep) : J2000_MS;
     const rails = new Map((doc.rails ?? []).map((r) => [r.id, { key: r.key, parent: r.parent }]));
+    this.fragGroup.clear();
     this.rebuild(doc.bodies.map((b) => ({ spec: clampSpec(b.spec), pos: [...b.position], vel: [...b.velocity], tau: 0, rail: rails.get(b.spec.id) })));
     this.s.time = 0;
     this.nextId = Math.max(0, ...doc.bodies.map((b) => b.spec.id)) + 1;

@@ -60,6 +60,28 @@ comet-showcase の 4 種（地球のそばの彗星・地上から見る尾・SL
 - `chelyabinsk-airburst`：既存の `asteroid-airburst`（ADR 0039）を同等性テストで確かめ、宇宙から突入を見る視点を足す。
 - `earth-orbit-comet`・`surface-comet-tail`：sandbox の彗星（ADR 0032）で、同じ太陽距離・β の尾を作る。同等性テスト：尾の向き（反太陽方向とイオン尾の光行差）・塵の尾の曲がり。
 
+**6D-4 で実装したこと（2026-12-11）**
+
+- 規則 `comet_tidal_breakup`（彗星と、BH・恒星・中性子星・白色矮星・褐色矮星・惑星、きっかけ `tidal`、結果 `breakup`、`tensileStrengthPa` 30・`fragments` 21）。
+  分裂する距離は min(流体ロッシュ限界 2.44 (3M/(4πρ_c))^(1/3), 応力が強度に等しい距離 (G M ρ_c R_c²/S)^(1/3))（`src/physics/cometBreakup.ts`、
+  cometImpact.ts の `sl9BreakupTimeSec` と同じ判定）。接触の距離より外のときだけ。
+- 分裂：同じ体積の破片（半径 R_c/N^(1/3)、21 個なら名前は A〜W）を主天体の向きの直線の上に核の直径の幅で並べ、速度は核と同じ。
+  核の中の位置の差が比エネルギーの差になり、列が伸びる（主天体に近い A が最も束縛され先頭）。破片の絶対等級は表面積に比例して H + (5/3) log₁₀ N。
+  破片の数は核の半径の下限 0.1 km と天体の数の上限で減らす。
+- 破片は**試験粒子**（重力を及ぼさない）で、同じ分裂の破片どうしはぶつからず、再び分裂しない [APPROXIMATION]。
+  実際の破片は互いの重力で集まり直す（Asphaug & Benz 1996）が、間隔 数十 m の自己重力は積分の刻みを極端に小さくするので入れない。
+  破片の組は World の中だけに持ち、シーンの JSON・共有 URL には残らない（読み込み直すと破片どうしが接触して「未計算」になり得る）。
+- プリセット：
+  - `sl9-tidal-breakup`（scripts/genSl9Preset.ts）：木星と SL9 の核が放物線で近木点 1.35 R_J へ（3 時間前から、ニュートン重力、太陽なし）。
+    近木点の約 34 分前・1.71 R_J で 21 個に分裂。comet-showcase の破片の列の広がり（`spreadRate`、[ILLUSTRATIVE]）は使わず、
+    列は物理のとおり数時間では数十 km。1994 年の衝突（2 年の太陽のまわりの軌道）は入れない（§5 の「破片の衝突時刻の広がり」は見送り）。
+  - `chelyabinsk-airburst` は既存の `asteroid-airburst` のまま（宇宙から見る視点は足していない）。
+  - `comet-earth-orbit`・`comet-surface-tail`（scripts/genCometShowcasePresets.ts）：近日点距離 0.5 au の放物線で近日点の後、日心距離 1 au・0.8 au。
+    地球はネオワイズのときの位置、彗星の向き・時刻は見やすく選んだ [ILLUSTRATIVE]。sandbox の塵の β は固定の扇なので、β はプリセットの値で式だけ比べる。
+- 同等性テスト（tests/presetEquivalence.test.ts）：SL9 の分裂の時刻（近木点から、10 秒以内）と破片の数、規則の強度 = comet-showcase の sl9StrengthPa。
+  チェリャビンスクの突入（爆発の高度・エネルギー・破砕の高度）が comet-showcase の `simulateEntry` と一致。
+  2 つの彗星の日心距離・近日点距離・イオン尾の光行差の角・塵の尾（β・τ = 20 r^1.5 日）の長さ（1%）と曲がり（0.2°）。
+
 ### 6. 目標シーン：大きな彗星が地球のすぐ近くを通る
 
 - 規則表（彗星が地球のロッシュ限界に入れば `breakup`、破片が大気に入れば `atmospheric_entry`、無理に落とさない）と、
