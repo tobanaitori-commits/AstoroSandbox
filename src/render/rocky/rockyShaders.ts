@@ -21,6 +21,7 @@ import { SKY_BODY_MAX } from '../sandbox/skyBodies';
 import { GLSL_EARTH } from './earthTexture';
 import { GLSL_MOON } from './moonTexture';
 import { GLSL_CLOUD_AMOUNT } from './cloudAmount';
+import { GLSL_CLOUD_WEATHER } from './cloudWeather';
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
@@ -252,7 +253,10 @@ function surface(regime: PlanetRegime): string {
   if (uEarth * uEarthOn > 0.5) ice *= 1.0 - land;
   float water = (1.0 - land) * (1.0 - ice);`
   }
-  float cloud = cloudCover(n) * (1.0 - gSurfaceView);
+  vec3 cwq;
+  float cloudT = cloudCoverW(n, cwq) * (1.0 - gSurfaceView);
+  float veil = gSurfaceView > 0.5 ? 0.0 : cloudVeil(n, cwq);
+  float cloud = 1.0 - (1.0 - cloudT) * (1.0 - veil);
   vec3 nb = n;
   vec3 illum = groundIllum(n, n, uSunDir) * SUN_E * starColor();
   // 雲の影：地表から太陽へ向かう光線が雲の層（高さ CLOUD_H）を通る点の雲の量 [APPROXIMATION]
@@ -270,7 +274,17 @@ function surface(regime: PlanetRegime): string {
   col += at_sunTransmittance(n * 1.00002, uSunDir) * SUN_E * starColor() * glint * water;
   // 雲頂のむら：厚い雲（アルベド約 0.8）と薄い雲・切れ目（下が透ける）[ILLUSTRATIVE の模様]
   float ctex = p1FbmRot(rotY(n, -(uSpin * 1.04 + 0.002 * uTime)) * 7.0 + uSeed.yzx, 4);
-  col = mix(col, vec3(0.8) * illum * (0.82 + 0.3 * ctex) + 0.002, cloud * mix(0.7, 0.96, smoothstep(0.35, 0.65, ctex)));
+  // 雲頂の擬似法線：雲頂の高さ h（厚い雲の量 × むら、最大で約 2 CLOUD_H）の接平面の勾配を画面の微分から解き、太陽の当たり方を変える。
+  // 明暗の境の近くで雲の太陽側が照らされ（大気を斜めに通った赤い光）、反対側が影になる [APPROXIMATION]
+  float hC = cloudT * (0.55 + 0.45 * ctex) * 2.0 * CLOUD_H;
+  vec3 gH = cwTangentGradient(dFdx(n), dFdy(n), dFdx(hC), dFdy(hC));
+  float gl = length(gH);
+  gH *= gl > 0.6 ? 0.6 / gl : 1.0;
+  vec3 nC = normalize(n - gH);
+  vec3 illumC = groundIllum(n, nC, uSunDir) * SUN_E * starColor();
+  // 厚い雲（不透明度 0.8〜1）、その上に巻雲のベール（0.3 まで、下が透ける）
+  col = mix(col, vec3(0.8) * illumC * (0.82 + 0.3 * ctex) + 0.002, cloudT * mix(0.8, 1.0, smoothstep(0.35, 0.65, ctex)));
+  col = mix(col, vec3(0.85) * illum + 0.002, veil);
   ${regime === 'temperate' ? `// 夜の街の明かり（Black Marble、ADR 0041）：雲が光を散らして弱める（厚い雲で約 15% が抜ける）[APPROXIMATION]。
   // 地表に立つときは足もとの地面には出さない（町の明かりは風景「町」が描く）
   if (uEarth * uEarthOn > 0.5 && gSurfaceView < 0.5) col += cityNightDisplay(earthLights(q, -1.0) * SUN_E * (1.0 - 0.85 * cloud), mu0s);` : ''}
@@ -303,18 +317,27 @@ function surface(regime: PlanetRegime): string {
 function cloudGlsl(regime: PlanetRegime): string {
   return /* glsl */ `
 ${GLSL_CLOUD_AMOUNT}
+${GLSL_CLOUD_WEATHER}
 const float CLOUD_H = 0.0016;
-// 雲の量：気候の模様（渦を巻く 2 段の歪み・細かい切れ目・緯度ごとの多さ）を、観測地のまわりだけ雲の量のスライダー（uCloudAmount、既定 0.5 = そのまま）で動かす
-float cloudPattern(vec3 n) {
+// 雲の模様（cloudWeather.ts）：温帯低気圧のねじれ → 帯状の風のずれ（経度を緯度で回す）→ 2 段のドメインワーピング → fBm。
+// 緯度ごとの多さ（熱帯収束帯・亜熱帯の晴れ・嵐の通り道）を足す。veil は巻雲のための歪んだ位置 wq を返す
+float cloudPattern(vec3 n, out vec3 wq) {
   vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
-  vec2 w = vec2(p1FbmRot(cq * 0.9 + uSeed.yzx, 4), p1FbmRot(cq * 0.9 + uSeed.zxy + 5.2, 4)) - 0.5;
-  vec3 wq = cq + vec3(w.x, 0.5 * (w.x + w.y), w.y) * 0.55;
-  float c = p1FbmRot(vec3(wq.x, wq.y * 1.9, wq.z) * 0.55 + uSeed, 6);
-  c += 0.1 * (p1FbmRot(wq * 3.2 + uSeed.zxy, 4) - 0.5);
-  return c + cloudLatitudeBias(asin(clamp(n.y, -1.0, 1.0)));
+  float core;
+  cq = cwCycloneTwist(cq, uSeed.x, core);
+  cq = rotY(cq, cwZonalShear(asin(clamp(cq.y, -1.0, 1.0))));
+  vec3 p = cq * 0.8 + uSeed.yzx;
+  vec2 w1 = vec2(p1FbmRot(p, 3), p1FbmRot(p + 5.2, 3)) - 0.5;
+  vec3 p2 = cq * 1.3 + vec3(w1.x, 0.5 * (w1.x + w1.y), w1.y) * 1.4 + uSeed.zxy;
+  vec2 w2 = vec2(p1FbmRot(p2, 3), p1FbmRot(p2 + 3.1, 3)) - 0.5;
+  wq = cq + vec3(w1.x, 0.5 * (w1.x + w1.y), w1.y) * 0.35 + vec3(w2.y, 0.5 * (w2.x - w2.y), w2.x) * 0.45;
+  float c = p1FbmRot(vec3(wq.x, wq.y * 1.8, wq.z) * 0.6 + uSeed, 6);
+  c += 0.12 * (p1FbmRot(wq * 3.4 + uSeed.zxy, 4) - 0.5);
+  return c + cloudLatitudeBias(asin(clamp(n.y, -1.0, 1.0))) + 0.05 * core;
 }
-float cloudCover(vec3 n) {
-  float pat = cloudPattern(n);
+// 厚い雲（積雲・層積雲・前線の雲）の量：観測地のまわりだけ雲の量のスライダー（uCloudAmount、既定 0.5 = そのまま）で動かす
+float cloudCoverW(vec3 n, out vec3 wq) {
+  float pat = cloudPattern(n, wq);
   ${
     regime === 'temperate'
       ? `// 地球の画像があれば、明るい乾燥地（砂漠：サハラの雲量は 10〜20%）で雲を減らす [APPROXIMATION]
@@ -325,8 +348,18 @@ float cloudCover(vec3 n) {
   }`
       : ''
   }
-  float c = smoothstep(${regime === 'icy' ? '0.56, 0.74' : '0.45, 0.64'}, pat);
+  float c = smoothstep(${regime === 'icy' ? '0.56, 0.74' : '0.5, 0.63'}, pat);
   return cloudAmountLocal(c, rotY(n, -uSpin));
+}
+float cloudCover(vec3 n) {
+  vec3 wq;
+  return cloudCoverW(n, wq);
+}
+// 巻雲のベール（高い薄い雲、不透明度 0.3 まで）：東西に長い筋（ジェット気流に沿う）。厚い雲の多い緯度に多い [ILLUSTRATIVE の模様]
+float cloudVeil(vec3 n, vec3 wq) {
+  float ci = p1FbmRot(vec3(wq.x * 1.4, wq.y * 6.0, wq.z * 1.4) + uSeed.zyx + 2.0, 4);
+  ci += 0.5 * cloudLatitudeBias(asin(clamp(n.y, -1.0, 1.0)));
+  return 0.25 * cloudAmountLocal(smoothstep(0.55, 0.75, ci), rotY(n, -uSpin));
 }
 `;
 }

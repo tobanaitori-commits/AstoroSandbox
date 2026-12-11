@@ -1986,7 +1986,7 @@
       "eyepiece": "Eyepiece focal length",
       "afov": "Eyepiece apparent field",
       "seeing": "Seeing (FWHM of star blur)",
-      "note": "Magnification = focal length ÷ eyepiece; true field ≈ apparent field ÷ magnification. Star images are blurred by diffraction (Airy disc) and atmospheric seeing (diffraction only where there is no atmosphere). When the exit pupil is smaller than the eye pupil (7 mm), the Moon and planets look dimmer. A normal telescope image is upside down and reversed. Ctrl + wheel changes the eyepiece. Baked faint stars (fainter than magnitude 6.5) blur at high magnification, and stars down to the limiting magnitude are not added.",
+      "note": "Magnification = focal length ÷ eyepiece; true field ≈ apparent field ÷ magnification. Star images are blurred by diffraction (Airy disc) and atmospheric seeing (diffraction only where there is no atmosphere). When the exit pupil is smaller than the eye pupil (7 mm), the surface brightness of the Moon and planets drops, but the eye adapts, so the screen brightness is kept (shown in telemetry). A normal telescope image is upside down and reversed. Ctrl + wheel changes the eyepiece. Baked faint stars (fainter than magnitude 6.5) blur at high magnification, and stars down to the limiting magnitude are not added.",
       "overMag": "Too much magnification (over 2 × aperture in mm: the image only gets dimmer and blurrier)",
       "underMag": "Too little magnification (the exit pupil is larger than the eye pupil; some light is lost)",
       "okMag": "Useful magnification"
