@@ -57,8 +57,13 @@ export interface SceneDoc {
   rails?: SceneRail[];
 }
 
-/** シーンの日時として受け付ける範囲（年）。Astronomy Engine（VSOP87）の精度が保てるおよそ ±数千年のうち、使う範囲に絞った */
-export const EPOCH_YEAR_RANGE = { min: 1000, max: 3000 } as const;
+/**
+ * シーンの日時として受け付ける範囲（天文学の年の数え方、0 年 = 紀元前 1 年）。ユーザーの要望（2026-12-11「過去〜未来数千年」）で
+ * 1000〜3000 年から広げた。Astronomy Engine の惑星の位置（VSOP87 の短縮版）はこの範囲で値が出るが、遠いほど精度は落ちる。
+ * ΔT（地球の自転の遅れ、Espenak & Meeus の式）は紀元前 3000 年で約 21 時間あり、その不確かさは数時間：
+ * 地表から見る空の向き（自転の位相）はその分ずれる [APPROXIMATION]
+ */
+export const EPOCH_YEAR_RANGE = { min: -3000, max: 6000 } as const;
 
 /** 日時の文字列 → 正規化した ISO 8601（範囲外・壊れた値は null） */
 export function parseEpoch(v: unknown): string | null {

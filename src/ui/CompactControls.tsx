@@ -12,7 +12,7 @@ import {
   type NumberRange,
 } from '../experiments/compact-objects/params';
 import type { TranslateFn } from '../i18n';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -86,7 +86,6 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
   const earth = s.earthCompare === true;
   const particles = s.ringParticles === true;
   const preset = COMPACT_PRESETS.find((p) => p.id === s.preset);
-  const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
 
   return (
     <Panel title={t('experiments.compactObjects.title')}>
@@ -151,16 +150,12 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
             onChange={(v) => send('magneticTiltDeg', v)}
           />
           <div className="mt-2">
-            <ToggleButton active={grid} onClick={() => send('grid', !grid)}>
-              {onOff(t('compactObjects.grid'), grid)}
-            </ToggleButton>
+            <Checkbox checked={grid} onChange={() => send('grid', !grid)} label={t('compactObjects.grid')} />
           </div>
           <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('compactObjects.gridNote')}</p>
 
           <SubHeading>{t('compactObjects.sound')}</SubHeading>
-          <ToggleButton active={audio} onClick={() => send('audio', !audio)}>
-            {onOff(t('compactObjects.pulseSound'), audio)}
-          </ToggleButton>
+          <Checkbox checked={audio} onChange={() => send('audio', !audio)} label={t('compactObjects.pulseSound')} />
           <ValueSlider
             label={t('compactObjects.volume')}
             range={VOLUME_RANGE}
@@ -176,18 +171,14 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
 
       {view === 'white_dwarf' && (
         <div className="mt-2">
-          <ToggleButton active={earth} onClick={() => send('earthCompare', !earth)}>
-            {onOff(t('compactObjects.earthCompare'), earth)}
-          </ToggleButton>
+          <Checkbox checked={earth} onChange={() => send('earthCompare', !earth)} label={t('compactObjects.earthCompare')} />
           <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('compactObjects.earthNote')}</p>
         </div>
       )}
 
       {view === 'gas_giant' && (
         <div className="mt-2">
-          <ToggleButton active={particles} onClick={() => send('ringParticles', !particles)}>
-            {onOff(t('compactObjects.ringParticles'), particles)}
-          </ToggleButton>
+          <Checkbox checked={particles} onChange={() => send('ringParticles', !particles)} label={t('compactObjects.ringParticles')} />
           <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('compactObjects.ringNote')}</p>
         </div>
       )}

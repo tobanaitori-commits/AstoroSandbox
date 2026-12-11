@@ -56,3 +56,30 @@ export function ToggleButton({
 export function SubHeading({ children }: { children: ReactNode }) {
   return <h3 className="mb-1 mt-3 text-[10px] uppercase tracking-wider text-slate-500 first:mt-0">{children}</h3>;
 }
+
+/**
+ * 入り切りのチェックボックス（ユーザーの指摘 2026-12-11「表示/非表示はチェックボックスにした方が分かりやすい」）。
+ * 選択肢から 1 つを選ぶもの・操作のボタンは ToggleButton のまま
+ */
+export function Checkbox({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  label: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer select-none items-center gap-1.5 rounded px-1 py-0.5 text-xs text-slate-200 hover:bg-slate-800/60 ${
+        disabled ? 'cursor-not-allowed opacity-40' : ''
+      }`}
+    >
+      <input type="checkbox" className="h-3.5 w-3.5 accent-cyan-400" checked={checked} disabled={disabled} onChange={onChange} />
+      <span>{label}</span>
+    </label>
+  );
+}

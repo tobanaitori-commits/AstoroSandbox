@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { EngineTelemetry } from '../core/types';
 import { PROBE_RANGE, SUN_PRESETS, SUN_VIEWS, type SunViewMode } from '../experiments/sun-showcase/params';
 import type { TranslateFn } from '../i18n';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -118,13 +118,9 @@ export function SunControls({
       </div>
 
       <div className="mt-2 flex flex-wrap gap-1">
-        <ToggleButton active={spots} onClick={() => send('spots', !spots)}>
-          {`${t('sunShowcase.spots')}: ${t(spots ? 'hud.on' : 'hud.off')}`}
-        </ToggleButton>
+        <Checkbox checked={spots} onChange={() => send('spots', !spots)} label={t('sunShowcase.spots')} />
         {view === 'overview' && (
-          <ToggleButton active={corona} onClick={() => send('corona', !corona)}>
-            {`${t('sunShowcase.corona')}: ${t(corona ? 'hud.on' : 'hud.off')}`}
-          </ToggleButton>
+          <Checkbox checked={corona} onChange={() => send('corona', !corona)} label={t('sunShowcase.corona')} />
         )}
       </div>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}

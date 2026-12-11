@@ -1640,6 +1640,7 @@
     "title": "Time control",
     "rewoundNotice": "Rewound. This is a tool operation, not a physical process (general relativity has no path from inside a black hole back out). Proper time has also been reset to the saved value.",
     "step": "Step",
+    "stepBack": "Step back",
     "speed": "Speed",
     "auto": "Auto",
     "manual": "Manual",
@@ -1677,9 +1678,13 @@
     },
     "details": "Reference clock & rewind",
     "detailsShort": "More",
+    "rateInputPrefix": "1 s =",
+    "rateInput": "Time per real second",
+    "rateUnit": "Unit",
+    "unitName": { "s": "s", "min": "min", "h": "h", "d": "d", "yr": "yr" },
     "ratePerSecond": "{v} per second",
     "replay": "Restart",
-    "reverse": "Run time backward (into the past)",
+    "reverse": "Play backward (into the past)",
     "forward": "Run time forward again"
   },
   "toolbar": {
@@ -1984,7 +1989,19 @@
       "input": "Date and time (this device's time)",
       "apply": "Solar System at this time",
       "now": "Now",
-      "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Other moons, spacecraft and artificial satellites follow orbit data (JPL Horizons) and exert no gravity; dwarf planets, asteroids and comets start from Horizons states and move by N-body gravity. Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 1000–3000 (moon and small-body data cover about 1600–2400; artificial satellites only near the date the data was made).",
+      "yearAd": "{y}",
+      "yearBc": "{y} BC (year {astro})",
+      "steps": "Step the date",
+      "stepYears": "{n} yr",
+      "stepDays": "{n} d",
+      "part": {
+        "year": "Year (0 or less for BC: 0 = 1 BC)",
+        "yearUnit": "/",
+        "month": "Month",
+        "day": "Day",
+        "time": "Time"
+      },
+      "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Other moons, spacecraft and artificial satellites follow orbit data (JPL Horizons) and exert no gravity; dwarf planets, asteroids and comets start from Horizons states and move by N-body gravity. Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 3001 BC to AD 6000 (years use astronomical numbering, 0 = 1 BC; the Gregorian calendar is used before 1582 too; planet positions lose accuracy far from today, and the uncertainty in Earth's rotation ΔT can shift the sky by a few hours; moon and small-body data cover about 1600–2400; artificial satellites only near the date the data was made).",
       "groups": "Bodies to include",
       "group": {
         "satellites": "Other moons",

@@ -21,7 +21,7 @@ import {
 } from '../physics/wormholeTimeMachine';
 import { ValueSlider } from './CometControls';
 import { formatNumber } from './format';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
 
@@ -197,7 +197,6 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
     separationLy: num(s.separationLy, SEPARATION_RANGE.default),
   };
   const now = num(s.tmYears, 0);
-  const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
   const note = (key: string, vars?: Record<string, string | number>) => (
     <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key, vars)}</p>
   );
@@ -274,9 +273,7 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
             {t(`wormholeLab.sides.${side > 0 ? 'a' : 'b'}`)}
           </ToggleButton>
         ))}
-        <ToggleButton active={s.grid === true} onClick={() => send('grid', s.grid !== true)}>
-          {onOff(t('wormholeLab.grid'), s.grid === true)}
-        </ToggleButton>
+        <Checkbox checked={s.grid === true} onChange={() => send('grid', s.grid !== true)} label={t('wormholeLab.grid')} />
       </div>
       {note('wormholeLab.travelNote')}
       {note('wormholeLab.exoticNote')}

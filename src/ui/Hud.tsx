@@ -29,7 +29,7 @@ import { CompactControls } from './CompactControls';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
 import { KerrControls } from './KerrControls';
 import { NbodyControls } from './NbodyControls';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 import { StellarControls } from './StellarControls';
 import { SunControls } from './SunControls';
 import { SupernovaControls } from './SupernovaControls';
@@ -411,12 +411,8 @@ function BhShowcaseControls({
 
       <SubHeading>{`${t('hud.accretionDisk')} / ${t('hud.showGrid')}`}</SubHeading>
       <div className="flex flex-wrap gap-1">
-        <ToggleButton active={disk} onClick={() => send('disk', !disk)}>
-          {`${t('hud.accretionDisk')}: ${t(disk ? 'hud.on' : 'hud.off')}`}
-        </ToggleButton>
-        <ToggleButton active={grid} onClick={() => send('showGrid', !grid)}>
-          {`${t('hud.showGrid')}: ${t(grid ? 'hud.on' : 'hud.off')}`}
-        </ToggleButton>
+        <Checkbox checked={disk} onChange={() => send('disk', !disk)} label={t('hud.accretionDisk')} />
+        <Checkbox checked={grid} onChange={() => send('showGrid', !grid)} label={t('hud.showGrid')} />
       </div>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
     </Panel>

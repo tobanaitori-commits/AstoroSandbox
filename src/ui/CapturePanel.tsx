@@ -13,7 +13,7 @@ import {
 import type { CaptureSubtitleData, EngineTelemetry } from '../core/types';
 import type { TranslateFn } from '../i18n';
 import { formatValue, translateTelemetryString } from './format';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 /**
  * 撮影モード UI（Milestone 1C, SPEC §9.2）。状態は CaptureController（React の外）にあり、ここでは購読と操作のみ。
@@ -289,12 +289,8 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
           </label>
 
           <div className="mt-2 flex flex-wrap gap-1">
-            <ToggleButton active={s.subtitles} disabled={active} onClick={() => controller.setSettings({ subtitles: !s.subtitles })}>
-              {`${t('capture.subtitles')}: ${t(s.subtitles ? 'hud.on' : 'hud.off')}`}
-            </ToggleButton>
-            <ToggleButton active={s.hideHud} disabled={active} onClick={() => controller.setSettings({ hideHud: !s.hideHud })}>
-              {`${t('capture.hideHud')}: ${t(s.hideHud ? 'hud.on' : 'hud.off')}`}
-            </ToggleButton>
+            <Checkbox checked={s.subtitles} disabled={active} onChange={() => controller.setSettings({ subtitles: !s.subtitles })} label={t('capture.subtitles')} />
+            <Checkbox checked={s.hideHud} disabled={active} onChange={() => controller.setSettings({ hideHud: !s.hideHud })} label={t('capture.hideHud')} />
           </div>
 
           <SubHeading>{t('capture.keyframes')}</SubHeading>

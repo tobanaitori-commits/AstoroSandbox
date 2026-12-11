@@ -13,7 +13,7 @@ import {
 import type { TranslateFn } from '../i18n';
 import { INTEGRATOR_KINDS } from '../physics/nbodyIntegrators';
 import { ValueSlider } from './CometControls';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -31,7 +31,6 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
   const audio = s.audio === true;
   const jet = s.jet !== false;
   const preset = NBODY_PRESETS.find((p) => p.id === s.preset);
-  const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
   const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
 
   return (
@@ -74,9 +73,7 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
 
       {(view === 'binary_bh' || view === 'precession') && (
         <div className="mt-2">
-          <ToggleButton active={onePN} onClick={() => send('onePN', !onePN)}>
-            {onOff(t('nbodyLab.onePN'), onePN)}
-          </ToggleButton>
+          <Checkbox checked={onePN} onChange={() => send('onePN', !onePN)} label={t('nbodyLab.onePN')} />
           {note('nbodyLab.onePNNote')}
         </div>
       )}
@@ -93,9 +90,7 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
             onChange={(v) => send('massRatio', v)}
           />
           <SubHeading>{t('nbodyLab.sound')}</SubHeading>
-          <ToggleButton active={audio} onClick={() => send('audio', !audio)}>
-            {onOff(t('nbodyLab.chirpSound'), audio)}
-          </ToggleButton>
+          <Checkbox checked={audio} onChange={() => send('audio', !audio)} label={t('nbodyLab.chirpSound')} />
           <ValueSlider
             label={t('nbodyLab.volume')}
             range={VOLUME_RANGE}
@@ -149,9 +144,7 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           />
           {note('nbodyLab.penetrationNote')}
           <div className="mt-2">
-            <ToggleButton active={jet} onClick={() => send('jet', !jet)}>
-              {onOff(t('nbodyLab.jet'), jet)}
-            </ToggleButton>
+            <Checkbox checked={jet} onChange={() => send('jet', !jet)} label={t('nbodyLab.jet')} />
           </div>
         </>
       )}

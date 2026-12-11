@@ -10,7 +10,7 @@ import {
 import type { TranslateFn } from '../i18n';
 import { KAMIOKANDE_II_EVENTS } from '../physics/supernova';
 import { ValueSlider } from './CometControls';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -46,7 +46,6 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
   const toneMapping = s.toneMapping === 'scientific' ? 'scientific' : 'cinematic';
   const auto = s.autoTimeScale !== false;
   const preset = SUPERNOVA_PRESETS.find((p) => p.id === s.preset);
-  const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
   const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
 
   return (
@@ -74,9 +73,7 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
 
       <SubHeading>{t('supernovaLab.playback')}</SubHeading>
       <div className="flex flex-wrap gap-1">
-        <ToggleButton active={auto} onClick={() => send('autoTimeScale', !auto)}>
-          {onOff(t('supernovaLab.autoTimeScale'), auto)}
-        </ToggleButton>
+        <Checkbox checked={auto} onChange={() => send('autoTimeScale', !auto)} label={t('supernovaLab.autoTimeScale')} />
       </div>
       <SubHeading>{t('supernovaLab.jump')}</SubHeading>
       <div className="flex flex-wrap gap-1">

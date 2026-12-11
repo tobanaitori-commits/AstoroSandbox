@@ -14,9 +14,11 @@ import { CME_RANGES, flareClass } from '../physics/spaceWeather';
 import { TELESCOPE_RANGES } from '../physics/telescope';
 import { LANDSCAPES, DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
 import { formatNumber } from './format';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 import { CLASS_ICON, bodyLabel, formatLength, formatMass, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
 import { formatDuration } from './TimeControls';
+import { addYearsMs, msFromParts, partsFromMs, type DateParts } from './dateParts';
+import { EPOCH_YEAR_RANGE } from '../world/scene';
 
 type SendFn = (name: string, value?: string | number | boolean | Readonly<Record<string, string | number>>) => void;
 
@@ -54,13 +56,9 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
           <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.spinNote')}</p>
           {/* 降着円盤・ジェット（ADR 0021 §5）：カメラが近づいてレイトレーサーで描くときに見える */}
           <div className="mt-1 flex flex-wrap gap-1">
-            <ToggleButton active={s.disk === 1} onClick={() => set({ disk: s.disk === 1 ? 0 : 1 })}>
-              {`${t('sandbox.params.disk')}: ${t(s.disk === 1 ? 'hud.on' : 'hud.off')}`}
-            </ToggleButton>
+            <Checkbox checked={s.disk === 1} onChange={() => set({ disk: s.disk === 1 ? 0 : 1 })} label={t('sandbox.params.disk')} />
             {s.spin > 0 && (
-              <ToggleButton active={s.jet === 1} onClick={() => set({ jet: s.jet === 1 ? 0 : 1 })}>
-                {`${t('sandbox.params.jet')}: ${t(s.jet === 1 ? 'hud.on' : 'hud.off')}`}
-              </ToggleButton>
+              <Checkbox checked={s.jet === 1} onChange={() => set({ jet: s.jet === 1 ? 0 : 1 })} label={t('sandbox.params.jet')} />
             )}
           </div>
           {s.spin > 0 && s.disk === 1 && (
@@ -161,9 +159,7 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
             onChange={(v) => set({ mass: v })}
           />
           <div className="mt-1 flex flex-wrap gap-1">
-            <ToggleButton active={s.radiusKm === 0} onClick={() => set({ radiusKm: s.radiusKm === 0 ? Math.round(row.radius / KM) : 0 })}>
-              {t('sandbox.params.wdRadiusFromMass')}
-            </ToggleButton>
+            <Checkbox checked={s.radiusKm === 0} onChange={() => set({ radiusKm: s.radiusKm === 0 ? Math.round(row.radius / KM) : 0 })} label={t('sandbox.params.wdRadiusFromMass')} />
           </div>
           {s.radiusKm !== 0 && (
             <ValueSlider
@@ -276,9 +272,7 @@ function BodyEditor({ row, t, send }: { row: SandboxBodyRow; t: TranslateFn; sen
             onChange={(v) => set({ obliquityDeg: v })}
           />
           <div className="mt-1 flex flex-wrap gap-1">
-            <ToggleButton active={s.ring === 1} onClick={() => set({ ring: s.ring === 1 ? 0 : 1 })}>
-              {`${t('sandbox.params.ring')}: ${t(s.ring === 1 ? 'hud.on' : 'hud.off')}`}
-            </ToggleButton>
+            <Checkbox checked={s.ring === 1} onChange={() => set({ ring: s.ring === 1 ? 0 : 1 })} label={t('sandbox.params.ring')} />
           </div>
           <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.params.planetNote')}</p>
         </>
@@ -429,16 +423,12 @@ function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<
       )}
       {mode === 'orbit' && kind === 'schwarzschild' && (
         <div className="mt-1">
-          <ToggleButton active={surface} onClick={() => place('orbit', undefined, false, !surface)}>
-            {`${t('sandbox.observer.surface')}: ${t(surface ? 'hud.on' : 'hud.off')}`}
-          </ToggleButton>
+          <Checkbox checked={surface} onChange={() => place('orbit', undefined, false, !surface)} label={t('sandbox.observer.surface')} />
         </div>
       )}
       {mode === 'fall' && kind === 'schwarzschild' && (
         <div className="mt-1">
-          <ToggleButton active={split} onClick={() => place('fall', undefined, !split)}>
-            {`${t('sandbox.observer.split')}: ${t(split ? 'hud.on' : 'hud.off')}`}
-          </ToggleButton>
+          <Checkbox checked={split} onChange={() => place('fall', undefined, !split)} label={t('sandbox.observer.split')} />
         </div>
       )}
       <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.observer.note')}</p>
@@ -512,64 +502,137 @@ function MeteorPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue
   );
 }
 
-/** ブラウザの地方時の datetime-local の値（YYYY-MM-DDTHH:MM） */
-function localInputValue(ms: number): string {
-  const d = new Date(ms);
-  const p = (x: number, n = 2) => String(x).padStart(n, '0');
-  return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+/** 年の表示：天文学の年の数え方の 0 年以前は「紀元前」（0 年 = 紀元前 1 年） */
+function yearLabel(y: number, t: TranslateFn): string {
+  return y <= 0 ? t('sandbox.date.yearBc', { y: 1 - y, astro: y }) : t('sandbox.date.yearAd', { y });
 }
 
-/** 日時（ADR 0040）：日時のあるシーンは今の日時を出し、日時を選んでその時刻の太陽系にする（ブラウザの地方時で入力） */
+/** 日時の表示（年は紀元前も読めるように自前で組む） */
+function formatDate(ms: number, utc: boolean, t: TranslateFn): string {
+  const p = partsFromMs(ms, utc);
+  const d = new Date(ms);
+  const sec = utc ? d.getUTCSeconds() : d.getSeconds();
+  const z = (x: number) => String(x).padStart(2, '0');
+  return `${yearLabel(p.year, t)} ${z(p.month)}/${z(p.day)} ${z(p.hour)}:${z(p.minute)}:${z(sec)}`;
+}
+
+/** 年を足すボタン（ユーザーの要望 2026-12-11）：押すとすぐその日時にする */
+const DATE_STEPS: readonly { years?: number; days?: number }[] = [
+  { years: -1000 },
+  { years: -100 },
+  { years: -1 },
+  { days: -1 },
+  { days: 1 },
+  { years: 1 },
+  { years: 100 },
+  { years: 1000 },
+];
+
+/**
+ * 日時（ADR 0040）：日時のあるシーンは今の日時を出し、日時を入れてその時刻の太陽系にする（ブラウザの地方時）。
+ * 数千年を行き来できるよう、カレンダーではなく年・月・日・時刻の数で入れる（年は紀元前も、天文学の数え方）
+ */
 function DatePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
   const dateMs = num(s.dateMs);
-  const has = Number.isFinite(dateMs) && dateMs >= 0;
-  const [value, setValue] = useState('');
-  const shown = value || localInputValue(has ? dateMs : Date.now());
+  const has = Number.isFinite(dateMs);
+  const base = has ? dateMs : Date.now();
+  const [edit, setEdit] = useState<DateParts | null>(null);
+  const shown = edit ?? partsFromMs(base, false);
   const apply = (ms: number) => {
     if (Number.isFinite(ms)) send('solarDate', new Date(ms).toISOString());
   };
-  const fmt = (ms: number, utc: boolean) =>
-    new Date(ms).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', ...(utc ? { timeZone: 'UTC' } : {}) });
+  const field = (key: keyof DateParts, min: number, max: number, w: string) => (
+    <input
+      type="number"
+      aria-label={t(`sandbox.date.part.${key}`)}
+      title={t(`sandbox.date.part.${key}`)}
+      className={`${w} rounded border border-slate-600 bg-slate-900 px-1 py-0.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none`}
+      min={min}
+      max={max}
+      step={1}
+      value={shown[key]}
+      onChange={(e) => {
+        const v = Math.round(Number(e.target.value));
+        if (Number.isFinite(v)) setEdit({ ...shown, [key]: v });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') apply(msFromParts(shown, false));
+      }}
+    />
+  );
+  const z = (x: number) => String(x).padStart(2, '0');
   return (
     <>
       <SubHeading>{t('sandbox.date.title')}</SubHeading>
       {has && (
         <div className="text-[11px] text-slate-300">
-          <div>{t('sandbox.date.local', { date: fmt(dateMs, false) })}</div>
-          <div className="text-slate-400">{t('sandbox.date.utc', { date: fmt(dateMs, true) })}</div>
+          <div>{t('sandbox.date.local', { date: formatDate(dateMs, false, t) })}</div>
+          <div className="text-slate-400">{t('sandbox.date.utc', { date: formatDate(dateMs, true, t) })}</div>
         </div>
       )}
-      <div className="mt-1 flex flex-wrap items-center gap-1">
+      <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">
+        {field('year', EPOCH_YEAR_RANGE.min, EPOCH_YEAR_RANGE.max, 'w-16')}
+        <span>{t('sandbox.date.part.yearUnit')}</span>
+        {field('month', 1, 12, 'w-10')}
+        <span>/</span>
+        {field('day', 1, 31, 'w-10')}
         <input
-          type="datetime-local"
-          aria-label={t('sandbox.date.input')}
+          type="time"
+          aria-label={t('sandbox.date.part.time')}
           className="rounded border border-slate-600 bg-slate-900 px-1 py-0.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
-          min="1000-01-01T00:00"
-          max="3000-12-31T23:59"
-          value={shown}
-          onChange={(e) => setValue(e.target.value)}
+          value={`${z(shown.hour)}:${z(shown.minute)}`}
+          onChange={(e) => {
+            const m = /^(\d{2}):(\d{2})/.exec(e.target.value);
+            if (m) setEdit({ ...shown, hour: Number(m[1]), minute: Number(m[2]) });
+          }}
         />
-        <ToggleButton active={false} onClick={() => apply(new Date(shown).getTime())}>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        <ToggleButton
+          active={false}
+          onClick={() => {
+            apply(msFromParts(shown, false));
+            setEdit(null);
+          }}
+        >
           {t('sandbox.date.apply')}
         </ToggleButton>
         <ToggleButton
           active={false}
           onClick={() => {
-            setValue('');
+            setEdit(null);
             apply(Date.now());
           }}
         >
           {t('sandbox.date.now')}
         </ToggleButton>
+        {shown.year <= 0 && <span className="text-[11px] text-slate-400">{yearLabel(shown.year, t)}</span>}
       </div>
+      {has && (
+        <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label={t('sandbox.date.steps')}>
+          {DATE_STEPS.map((st) => {
+            const label = st.years !== undefined ? t('sandbox.date.stepYears', { n: (st.years > 0 ? '+' : '−') + Math.abs(st.years) }) : t('sandbox.date.stepDays', { n: (st.days! > 0 ? '+' : '−') + Math.abs(st.days!) });
+            return (
+              <ToggleButton
+                key={label}
+                active={false}
+                onClick={() => {
+                  setEdit(null);
+                  apply(st.years !== undefined ? addYearsMs(dateMs, st.years, false) : dateMs + st.days! * 86400000);
+                }}
+              >
+                {label}
+              </ToggleButton>
+            );
+          })}
+        </div>
+      )}
       {has && (
         <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label={t('sandbox.date.groups')}>
           {(['satellites', 'small', 'comets', 'probes', 'artificial'] as const).map((k) => {
             const on = String(s.solarGroups ?? '').split(',').includes(k);
             return (
-              <ToggleButton key={k} active={on} onClick={() => send('solarGroup', `${k}:${on ? 0 : 1}`)}>
-                {t(`sandbox.date.group.${k}`)}
-              </ToggleButton>
+              <Checkbox key={k} checked={on} onChange={() => send('solarGroup', `${k}:${on ? 0 : 1}`)} label={t(`sandbox.date.group.${k}`)} />
             );
           })}
         </div>
@@ -592,13 +655,9 @@ function TelescopePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryVa
     <>
       <SubHeading>{t('sandbox.telescope.title')}</SubHeading>
       <div className="flex flex-wrap gap-1">
-        <ToggleButton active={on} onClick={() => set('on', !on)}>
-          {t(on ? 'sandbox.telescope.off' : 'sandbox.telescope.on')}
-        </ToggleButton>
+        <Checkbox checked={on} onChange={() => set('on', !on)} label={t('sandbox.telescope.on')} />
         {on && (
-          <ToggleButton active={s.scopeErect === true} onClick={() => set('erect', s.scopeErect !== true)}>
-            {t('sandbox.telescope.erect')}
-          </ToggleButton>
+          <Checkbox checked={s.scopeErect === true} onChange={() => set('erect', s.scopeErect !== true)} label={t('sandbox.telescope.erect')} />
         )}
       </div>
       {on && (
@@ -696,9 +755,7 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
         )
           .filter(([, , groundOnly]) => !groundOnly || !!here)
           .map(([key, tel]) => (
-            <ToggleButton key={key} active={s[tel] === true} onClick={() => send('overlay', { [key]: s[tel] !== true ? 1 : 0 })}>
-              {t(`sandbox.overlay.${key}`)}
-            </ToggleButton>
+            <Checkbox key={key} checked={s[tel] === true} onChange={() => send('overlay', { [key]: s[tel] !== true ? 1 : 0 })} label={t(`sandbox.overlay.${key}`)} />
           ))}
       </div>
       {here && (
@@ -774,7 +831,6 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
   const selected = num(s.selectedId);
   const focus = num(s.focusId);
   const row = rows.find((r) => r.id === selected);
-  const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
   const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
 
   return (
@@ -886,19 +942,13 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       <SceneFile code={typeof s.sceneCode === 'string' ? s.sceneCode : ''} error={s.sceneError === true} t={t} send={send} />
 
       <SubHeading>{t('sandbox.gravity')}</SubHeading>
-      <ToggleButton active={s.onePN !== false} onClick={() => send('onePN', s.onePN === false)}>
-        {onOff(t('sandbox.onePN'), s.onePN !== false)}
-      </ToggleButton>
+      <Checkbox checked={s.onePN !== false} onChange={() => send('onePN', s.onePN === false)} label={t('sandbox.onePN')} />
       {note('sandbox.onePNNote')}
-      <ToggleButton active={s.radiationReaction === true} onClick={() => send('radiationReaction', s.radiationReaction !== true)}>
-        {onOff(t('sandbox.radiationReaction'), s.radiationReaction === true)}
-      </ToggleButton>
+      <Checkbox checked={s.radiationReaction === true} onChange={() => send('radiationReaction', s.radiationReaction !== true)} label={t('sandbox.radiationReaction')} />
       {note('sandbox.radiationReactionNote')}
       {(s.gwPair === true || s.gwAudio === true) && (
         <>
-          <ToggleButton active={s.gwAudio === true} onClick={() => send('gwAudio', s.gwAudio !== true)}>
-            {onOff(t('sandbox.gwAudio'), s.gwAudio === true)}
-          </ToggleButton>
+          <Checkbox checked={s.gwAudio === true} onChange={() => send('gwAudio', s.gwAudio !== true)} label={t('sandbox.gwAudio')} />
           {note('sandbox.gwAudioNote')}
         </>
       )}
@@ -914,29 +964,17 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       {note('sandbox.planeNote')}
 
       <SubHeading>{t('sandbox.display')}</SubHeading>
-      <ToggleButton active={s.exaggerate === true} onClick={() => send('exaggerate', s.exaggerate !== true)}>
-        {onOff(t('sandbox.exaggerate'), s.exaggerate === true)}
-      </ToggleButton>
+      <Checkbox checked={s.exaggerate === true} onChange={() => send('exaggerate', s.exaggerate !== true)} label={t('sandbox.exaggerate')} />
       {note('sandbox.exaggerateNote')}
       {/* 波長・トーンマップ・格子（シーンの display、ADR 0021 §7） */}
-      <ToggleButton active={s.grid === true} onClick={() => send('grid', s.grid !== true)}>
-        {onOff(t('sandbox.gridExact'), s.grid === true)}
-      </ToggleButton>
+      <Checkbox checked={s.grid === true} onChange={() => send('grid', s.grid !== true)} label={t('sandbox.gridExact')} />
       {note('sandbox.gridExactNote')}
-      <ToggleButton active={s.earthCompare === true} onClick={() => send('earthCompare', s.earthCompare !== true)}>
-        {onOff(t('sandbox.earthCompare'), s.earthCompare === true)}
-      </ToggleButton>
+      <Checkbox checked={s.earthCompare === true} onChange={() => send('earthCompare', s.earthCompare !== true)} label={t('sandbox.earthCompare')} />
       {/* 太陽の近接描画（ADR 0025） */}
       <div className="mt-1 flex flex-wrap gap-1">
-        <ToggleButton active={s.spots !== false} onClick={() => send('spots', s.spots === false)}>
-          {onOff(t('sandbox.spots'), s.spots !== false)}
-        </ToggleButton>
-        <ToggleButton active={s.corona !== false} onClick={() => send('corona', s.corona === false)}>
-          {onOff(t('sandbox.corona'), s.corona !== false)}
-        </ToggleButton>
-        <ToggleButton active={s.starInterior === true} onClick={() => send('starInterior', s.starInterior !== true)}>
-          {onOff(t('sandbox.starInterior'), s.starInterior === true)}
-        </ToggleButton>
+        <Checkbox checked={s.spots !== false} onChange={() => send('spots', s.spots === false)} label={t('sandbox.spots')} />
+        <Checkbox checked={s.corona !== false} onChange={() => send('corona', s.corona === false)} label={t('sandbox.corona')} />
+        <Checkbox checked={s.starInterior === true} onChange={() => send('starInterior', s.starInterior !== true)} label={t('sandbox.starInterior')} />
       </div>
       {s.starInterior === true && (
         <ValueSlider
@@ -969,9 +1007,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         <>
           <SubHeading>{t('sandbox.aurora.title')}</SubHeading>
           <div className="flex flex-wrap gap-1">
-            <ToggleButton active={num(s.auroraKp) >= 0} onClick={() => send('auroraKp', num(s.auroraKp) >= 0 ? -1 : KP_RANGE.default)}>
-              {t(num(s.auroraKp) >= 0 ? 'sandbox.aurora.on' : 'sandbox.aurora.off')}
-            </ToggleButton>
+            <Checkbox checked={num(s.auroraKp) >= 0} onChange={() => send('auroraKp', num(s.auroraKp) >= 0 ? -1 : KP_RANGE.default)} label={t('sandbox.aurora.on')} />
           </div>
           {num(s.auroraKp) >= 0 && (
             <ValueSlider

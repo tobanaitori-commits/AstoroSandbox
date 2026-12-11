@@ -6,6 +6,7 @@ import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmo
 import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
 import { DEFAULT_OVERLAY, SkyOverlay, type OverlayOptions } from '../../render/sandbox/skyOverlay';
 import { translate, type Language } from '../../i18n';
+import { orbitUp } from '../../core/cameraRig';
 import { dragRotateScale, panTarget, zoomAboutCursor } from '../../core/cameraZoom';
 import * as THREE from 'three';
 import type { CameraKeyframe } from '../../core/cameraPath';
@@ -478,6 +479,9 @@ class SandboxExperiment implements ExperimentModule {
    * 観測者のカメラでは rig.distance を視野角 [deg] に読み替える（ホイールで視野角、bh-showcase・kerr-bh と同じ）。
    * 自由なカメラへ戻るときは、観測者のいた距離から見る。
    */
+  /** 地表に立つ前の宇宙のカメラの向き（戻ったときに元に戻す） */
+  private orbitAngles: { yaw: number; pitch: number } | null = null;
+
   private syncObserverCamera(ctx: EngineContext): void {
     const rig = ctx.cameraRig;
     // 観測者・光球に立つ（ADR 0025）ではホイールで視野角
@@ -490,7 +494,15 @@ class SandboxExperiment implements ExperimentModule {
       rig.setLimits(DISTANCE_LIMITS.min, DISTANCE_LIMITS.max);
       rig.distance = Math.max(DISTANCE_LIMITS.min, Math.min(DISTANCE_LIMITS.max, this.scale));
       this.obsCamActive = false;
+      if (this.orbitAngles) {
+        rig.yaw = this.orbitAngles.yaw;
+        rig.pitch = this.orbitAngles.pitch;
+        this.orbitAngles = null;
+      }
     }
+    // 宇宙のオービットカメラだけ極を越えて回せる（立つ視点・観測者ではピッチが仰角）
+    rig.freePitch = !this.obsCamActive;
+    if (!rig.freePitch && Math.abs(rig.pitch) > Math.PI / 2) rig.pitch = Math.sign(rig.pitch) * (Math.PI / 2 - 1e-3);
     if (this.obsCamActive) this.fovDeg = rig.distance;
   }
 
@@ -569,6 +581,7 @@ class SandboxExperiment implements ExperimentModule {
     rig.setLimits(DISTANCE_LIMITS.min, DISTANCE_LIMITS.max);
     rig.distance = Math.min(DISTANCE_LIMITS.max, Math.max(DISTANCE_LIMITS.min, this.viewDistance));
     this.obsCamActive = false;
+    this.orbitAngles = null;
     rig.yaw = THREE.MathUtils.degToRad(this.viewYawDeg);
     rig.pitch = THREE.MathUtils.degToRad(this.viewElevationDeg);
     this.camYaw = rig.yaw;
@@ -969,7 +982,14 @@ class SandboxExperiment implements ExperimentModule {
         this.landing = null;
         // 光球に立つ（ADR 0025 §2.2）・岩石惑星の地表に立つ（ADR 0027 V4）：天体の ID、−1 で降りる
         const b = typeof v === 'number' ? this.world.body(v) : undefined;
+        const wasStanding = this.standBody() !== null;
         this.standOn = b && standKindOf(b.spec) !== null ? v as number : null;
+        if (!wasStanding && this.standOn !== null && !this.obsCamActive) {
+          // 宇宙から地表・光球に立つ：宇宙のカメラの向きを覚えておき、視線は地平線を少し見上げる向きから
+          // （ピッチをそのまま仰角に使うと、宇宙で見下ろしていた向きのまま地面を向いた。ユーザーの指摘 2026-12-11）。降下（ADR 0052）はこの後で真下に向け直す
+          this.orbitAngles = { yaw: ctx.cameraRig.yaw, pitch: ctx.cameraRig.pitch };
+          ctx.cameraRig.pitch = SandboxExperiment.DESCENT_END_PITCH;
+        }
         if (this.standOn !== null && this.observer) this.setObserver(null);
         this.syncObserverCamera(ctx);
         this.post?.resetHistory();
@@ -1384,7 +1404,11 @@ class SandboxExperiment implements ExperimentModule {
     const fwd = aberrationCameraForward(look ? look.fwd : [t[0] - this.camPos[0], t[1] - this.camPos[1], t[2] - this.camPos[2]], this.observerVelocity(), C);
     cam.position.set(0, 0, 0);
     if (look) cam.up.set(look.up[0], look.up[1], look.up[2]);
-    else cam.up.set(0, 1, 0);
+    else if (this.rigRef) {
+      // 極を越えて回せるオービットカメラ（orbitUp）
+      const u = orbitUp(this.rigRef.yaw, this.rigRef.pitch);
+      cam.up.set(u[0], u[1], u[2]);
+    } else cam.up.set(0, 1, 0);
     cam.lookAt(fwd[0], fwd[1], fwd[2]);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
@@ -2927,7 +2951,7 @@ class SandboxExperiment implements ExperimentModule {
       siteLat: this.site.latDeg,
       meteorInfo: this.standBody() ? this.meteorInfo : '',
       meteorBoost: this.meteorBoost,
-      dateMs: this.currentDateMs() ?? -1,
+      dateMs: this.currentDateMs() ?? Number.NaN,
       solarGroups: SOLAR_GROUP_KEYS.filter((k) => this.solarGroups[k] !== false).join(','),
       ovCompass: this.overlayOpts.compass,
       ovGridAltAz: this.overlayOpts.gridAltAz,

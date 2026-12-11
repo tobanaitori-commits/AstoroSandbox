@@ -3,6 +3,7 @@ import { RATE_LOG10_RANGE, type TimeAction } from '../core/timeControl';
 import type { TimeTelemetry } from '../core/types';
 import type { TranslateFn } from '../i18n';
 import { formatNumber } from './format';
+import { RATE_UNITS, rateFromInput, rateToInput, type RateUnit } from './rateUnits';
 import { SubHeading, ToggleButton } from './primitives';
 
 /**
@@ -31,6 +32,62 @@ export function formatDuration(sec: number, t: TranslateFn): string {
     if (a >= size || size === 1e-6) return t(key, { v: formatNumber(sec / size) });
   }
   return t('time.units.s', { v: formatNumber(sec) });
+}
+
+/**
+ * 手動の速さを数と単位で入れる（ユーザーの要望 2026-12-11「時間の進め方を y/d/m/s 単位で調整したい」）：「1 秒で [値] [単位]」。
+ * つまみと同じ範囲（RATE_LOG10_RANGE）に収める。入れている途中はつまみの値で上書きしない
+ */
+function RateInput({ sec, t, onRate }: { sec: number; t: TranslateFn; onRate: (sec: number) => void }) {
+  const cur = rateToInput(sec);
+  const [edit, setEdit] = useState<{ value: string; unit: RateUnit } | null>(null);
+  const value = edit?.value ?? String(cur.value);
+  const unit = edit?.unit ?? cur.unit;
+  const commit = (v: string, u: RateUnit) => {
+    const r = rateFromInput(Number(v), u);
+    if (r !== null) onRate(Math.min(10 ** RATE_LOG10_RANGE.max, Math.max(10 ** RATE_LOG10_RANGE.min, r)));
+  };
+  const cls = 'rounded border border-slate-600 bg-slate-900 px-1 py-0.5 text-[11px] text-slate-100 focus:border-sky-400 focus:outline-none';
+  return (
+    <span className="flex items-center gap-1 whitespace-nowrap text-[11px] text-slate-400">
+      {t('time.rateInputPrefix')}
+      <input
+        type="number"
+        min={0}
+        step="any"
+        aria-label={t('time.rateInput')}
+        className={`${cls} w-16`}
+        value={value}
+        onChange={(e) => setEdit({ value: e.target.value, unit })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commit(value, unit);
+            setEdit(null);
+          }
+        }}
+        onBlur={() => {
+          if (edit) commit(value, unit);
+          setEdit(null);
+        }}
+      />
+      <select
+        aria-label={t('time.rateUnit')}
+        className={cls}
+        value={unit}
+        onChange={(e) => {
+          const u = e.target.value as RateUnit;
+          commit(value, u);
+          setEdit(null);
+        }}
+      >
+        {RATE_UNITS.map((u) => (
+          <option key={u.key} value={u.key}>
+            {t(`time.unitName.${u.key}`)}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
 }
 
 const DOCK_BUTTON =
@@ -133,37 +190,95 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
         aria-label={t('time.title')}
         className="flex items-center gap-1.5 rounded-md border border-slate-700/70 bg-slate-950/85 px-2 py-1.5 shadow-lg backdrop-blur-sm"
       >
-        {time.reverse !== undefined && (
-          <button
-            type="button"
-            className={dockButtonClass(time.reverse)}
-            onClick={() => dispatch({ kind: 'direction', reverse: !time.reverse })}
-            title={t(time.reverse ? 'time.forward' : 'time.reverse')}
-            aria-label={t(time.reverse ? 'time.forward' : 'time.reverse')}
-            aria-pressed={time.reverse}
-          >
-            ◀◀
-          </button>
+        {time.reverse !== undefined ? (
+          // 戻る・進むを左右対称に（ユーザーの指摘 2026-12-11）：1 コマ戻る・逆再生・一時停止・再生・1 コマ進む
+          <>
+            <button
+              type="button"
+              className={dockButtonClass(false)}
+              disabled={!time.paused}
+              onClick={() => {
+                dispatch({ kind: 'direction', reverse: true });
+                dispatch({ kind: 'step' });
+              }}
+              title={t('time.stepBack')}
+              aria-label={t('time.stepBack')}
+            >
+              ❘◀
+            </button>
+            <button
+              type="button"
+              className={dockButtonClass(!time.paused && time.reverse)}
+              onClick={() => {
+                dispatch({ kind: 'direction', reverse: true });
+                dispatch({ kind: 'play' });
+              }}
+              title={t('time.reverse')}
+              aria-label={t('time.reverse')}
+              aria-pressed={!time.paused && time.reverse}
+            >
+              ◀
+            </button>
+            <button
+              type="button"
+              className={dockButtonClass(time.paused)}
+              onClick={() => dispatch({ kind: 'pause' })}
+              title={`${t('hud.pause')} (Space)`}
+              aria-label={t('hud.pause')}
+              aria-pressed={time.paused}
+            >
+              ❚❚
+            </button>
+            <button
+              type="button"
+              className={dockButtonClass(!time.paused && !time.reverse)}
+              onClick={() => {
+                dispatch({ kind: 'direction', reverse: false });
+                dispatch({ kind: 'play' });
+              }}
+              title={`${t('hud.play')} (Space)`}
+              aria-label={t('hud.play')}
+              aria-pressed={!time.paused && !time.reverse}
+            >
+              ▶
+            </button>
+            <button
+              type="button"
+              className={dockButtonClass(false)}
+              disabled={!time.paused}
+              onClick={() => {
+                dispatch({ kind: 'direction', reverse: false });
+                dispatch({ kind: 'step' });
+              }}
+              title={`${t('time.step')} (→)`}
+              aria-label={t('time.step')}
+            >
+              ▶❘
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={dockButtonClass(!time.paused)}
+              onClick={() => dispatch({ kind: 'toggle' })}
+              title={`${t(time.paused ? 'hud.play' : 'hud.pause')} (Space)`}
+              aria-label={t(time.paused ? 'hud.play' : 'hud.pause')}
+            >
+              {time.paused ? '▶' : '❚❚'}
+            </button>
+            <button
+              type="button"
+              className={dockButtonClass(false)}
+              disabled={!time.paused}
+              onClick={() => dispatch({ kind: 'step' })}
+              title={`${t('time.step')} (→)`}
+              aria-label={t('time.step')}
+            >
+              ▶❘
+            </button>
+          </>
         )}
-        <button
-          type="button"
-          className={dockButtonClass(!time.paused)}
-          onClick={() => dispatch({ kind: 'toggle' })}
-          title={`${t(time.paused ? 'hud.play' : 'hud.pause')} (Space)`}
-          aria-label={t(time.paused ? 'hud.play' : 'hud.pause')}
-        >
-          {time.paused ? '▶' : '❚❚'}
-        </button>
-        <button
-          type="button"
-          className={dockButtonClass(false)}
-          disabled={!time.paused}
-          onClick={() => dispatch({ kind: 'step' })}
-          title={`${t('time.step')} (→)`}
-          aria-label={t('time.step')}
-        >
-          ▶❘
-        </button>
         {time.replay && (
           <button
             type="button"
@@ -202,11 +317,13 @@ export function TransportDock({ time, t, dispatch }: { time: TimeTelemetry; t: T
               onKeyUp={() => setDrag(null)}
               onBlur={() => setDrag(null)}
             />
-            <span className="whitespace-nowrap text-[11px] text-slate-400">
-              {t('time.ratePerSecond', {
-                v: formatDuration(manual ? 10 ** shown : time.referenceSecondsPerRealSecond, t),
-              })}
-            </span>
+            {manual ? (
+              <RateInput sec={10 ** shown} t={t} onRate={(sec) => dispatch({ kind: 'rate', log10Rate: Math.log10(sec) })} />
+            ) : (
+              <span className="whitespace-nowrap text-[11px] text-slate-400">
+                {t('time.ratePerSecond', { v: formatDuration(time.referenceSecondsPerRealSecond, t) })}
+              </span>
+            )}
             <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
             <button
               type="button"

@@ -4,7 +4,7 @@ import { logSliderToRadius, radiusToLogSlider } from '../experiments/bh-showcase
 import { KERR_OBSERVER_MODES, KERR_PRESETS, TILT_RANGE, orbitRadiusRange } from '../experiments/kerr-bh/params';
 import type { TranslateFn } from '../i18n';
 import { KERR_SPIN_MAX } from '../physics/kerr';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 const SLIDER_STEPS = 1000;
 const MASSES = ['stellar', 'sgrA', 'supermassive'] as const;
@@ -134,12 +134,8 @@ export function KerrControls({
       />
 
       <div className="mt-2 flex flex-wrap gap-1">
-        <ToggleButton active={disk} onClick={() => send('disk', !disk)}>
-          {`${t('hud.accretionDisk')}: ${t(disk ? 'hud.on' : 'hud.off')}`}
-        </ToggleButton>
-        <ToggleButton active={jet} onClick={() => send('jet', !jet)}>
-          {`${t('kerrBh.jet')}: ${t(jet ? 'hud.on' : 'hud.off')}`}
-        </ToggleButton>
+        <Checkbox checked={disk} onChange={() => send('disk', !disk)} label={t('hud.accretionDisk')} />
+        <Checkbox checked={jet} onChange={() => send('jet', !jet)} label={t('kerrBh.jet')} />
       </div>
       {jet && spin === 0 && <p className="mt-1 text-[11px] leading-snug text-amber-300">{t('kerrBh.jetNeedsSpin')}</p>}
 

@@ -12,7 +12,7 @@ import {
   type NumberRange,
 } from '../experiments/comet-showcase/params';
 import type { TranslateFn } from '../i18n';
-import { Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -82,7 +82,6 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
   const auto = s.autoTimeScale !== false;
   const roche = s.rocheGuide !== false;
   const preset = COMET_PRESETS.find((p) => p.id === s.preset);
-  const onOff = (label: string, on: boolean) => `${label}: ${t(on ? 'hud.on' : 'hud.off')}`;
   const timed = view === 'sl9' || view === 'chelyabinsk';
   const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
 
@@ -114,9 +113,7 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
         <>
           <SubHeading>{t('cometShowcase.playback')}</SubHeading>
           <div className="flex flex-wrap gap-1">
-            <ToggleButton active={auto} onClick={() => send('autoTimeScale', !auto)}>
-              {onOff(t('cometShowcase.autoTimeScale'), auto)}
-            </ToggleButton>
+            <Checkbox checked={auto} onChange={() => send('autoTimeScale', !auto)} label={t('cometShowcase.autoTimeScale')} />
           </div>
           {note('cometShowcase.autoTimeScaleNote')}
         </>
@@ -161,9 +158,7 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           />
           {note('cometShowcase.sl9StrengthNote')}
           <div className="mt-2">
-            <ToggleButton active={roche} onClick={() => send('rocheGuide', !roche)}>
-              {onOff(t('cometShowcase.rocheGuide'), roche)}
-            </ToggleButton>
+            <Checkbox checked={roche} onChange={() => send('rocheGuide', !roche)} label={t('cometShowcase.rocheGuide')} />
           </div>
         </>
       )}
