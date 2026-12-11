@@ -12,7 +12,7 @@ export interface TreeInput {
   parentId: number | null;
 }
 
-export type TreeGroupKey = 'stars' | 'planets' | 'moons' | 'small' | 'comets' | 'probes';
+export type TreeGroupKey = 'stars' | 'planets' | 'moons' | 'dwarfs' | 'small' | 'comets' | 'probes';
 
 export interface TreeNode {
   id: number;
@@ -20,14 +20,19 @@ export interface TreeNode {
 }
 
 export const PLANET_MIN_MASS = 1e-7;
-const ORDER: TreeGroupKey[] = ['stars', 'planets', 'moons', 'small', 'comets', 'probes'];
+/**
+ * 準惑星と小惑星の境 3×10⁻¹⁰ M☉（≈ 6×10²⁰ kg）：静水圧平衡の目安で、IAU の準惑星（ケレス 4.7×10⁻¹⁰ 以上、冥王星・エリスなど）と
+ * いちばん重い小惑星（ベスタ 1.3×10⁻¹⁰・パラス 1.0×10⁻¹⁰）のあいだ [ILLUSTRATIVE]（ユーザーの指摘 2026-12-12）
+ */
+export const DWARF_MIN_MASS = 3e-10;
+const ORDER: TreeGroupKey[] = ['stars', 'planets', 'moons', 'dwarfs', 'small', 'comets', 'probes'];
 
 function groupOf(child: TreeInput, parent: TreeInput): TreeGroupKey {
   if (child.cls === 'probe') return 'probes';
   if (child.cls === 'comet') return 'comets';
   if (child.cls === 'planet') {
     if (parent.cls === 'planet') return 'moons';
-    return child.mass >= PLANET_MIN_MASS ? 'planets' : 'small';
+    return child.mass >= PLANET_MIN_MASS ? 'planets' : child.mass >= DWARF_MIN_MASS ? 'dwarfs' : 'small';
   }
   return 'stars';
 }

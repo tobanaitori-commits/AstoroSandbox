@@ -175,9 +175,20 @@ export function useSandboxInteraction(engine: CoreEngine | null, tel: EngineTele
 
     // ダブルクリック（同じ天体を 400 ms 以内に 2 回）でその天体に降りる（ADR 0035）
     let lastClick: { id: number; at: number } | null = null;
+    let hovered = -1;
     const off = engine.onCanvasPointer((ev) => {
       if (!ref.current.enabled) return;
+      if (ev.kind === 'leave') {
+        if (hovered !== -1) send('hover', (hovered = -1));
+        return;
+      }
       const info = engine.pick(ev.clientX, ev.clientY);
+      if (ev.kind === 'hover') {
+        // カーソルの下の天体を強調（ユーザーの要望 2026-12-12）。変わったときだけ送る
+        const id = info?.target?.kind === 'body' ? info.target.index : -1;
+        if (id !== hovered) send('hover', (hovered = id));
+        return;
+      }
       if (ev.kind === 'menu') {
         if (info) openMenu(ev.clientX, ev.clientY, info);
       } else {

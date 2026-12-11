@@ -875,6 +875,10 @@ function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; 
       else next.add(id);
       return next;
     });
+  // 子孫を含めた ID（組・惑星の入り切り）
+  const allIds = (n: TreeNode): number[] => [n.id, ...n.groups.flatMap((g) => g.nodes.flatMap(allIds))];
+  const setShown = (ids: number[], on: boolean) => send('hide', { ids: ids.join(','), on: on ? 1 : 0 });
+  const hover = (id: number) => send('hover', id);
   const item = (n: TreeNode, depth: number): ReactNode => {
     const r = byId.get(n.id);
     if (!r) return null;
@@ -884,7 +888,7 @@ function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; 
     const isOpen = open.has(r.id);
     return (
       <li key={r.id}>
-        <div className="flex items-center" style={{ paddingLeft: `${depth * 0.6}rem` }}>
+        <div className="flex items-center" style={{ paddingLeft: `${depth * 0.6}rem` }} onMouseEnter={() => hover(r.id)} onMouseLeave={() => hover(-1)}>
           <button
             type="button"
             aria-label={nested ? t(isOpen ? 'sandbox.tree.collapse' : 'sandbox.tree.expand') : undefined}
@@ -894,13 +898,21 @@ function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; 
           >
             {nested ? (isOpen ? '▾' : '▸') : '·'}
           </button>
+          <input
+            type="checkbox"
+            className="mr-1 h-3 w-3 shrink-0 accent-cyan-500"
+            checked={!r.hidden}
+            aria-label={t('sandbox.tree.show', { name: bodyLabel(r.spec, t) })}
+            title={t('sandbox.tree.showHint')}
+            onChange={() => setShown(nested ? allIds(n) : [r.id], r.hidden)}
+          />
           <button
             type="button"
             title={t('sandbox.tree.dblHint')}
             onClick={() => send('select', r.id)}
             onDoubleClick={() => send('zoomTo', r.id)}
             className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-0.5 text-left text-xs ${
-              r.id === selected ? 'bg-cyan-900/50 text-cyan-100' : 'text-slate-200 hover:bg-slate-800/70'
+              r.id === selected ? 'bg-cyan-900/50 text-cyan-100' : r.hidden ? 'text-slate-500 hover:bg-slate-800/70' : 'text-slate-200 hover:bg-slate-800/70'
             }`}
           >
             <span className="truncate">
@@ -916,6 +928,17 @@ function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; 
             {n.groups.map((g) => (
               <details key={g.key} open={g.key !== 'small' && g.key !== 'comets' && g.key !== 'probes'}>
                 <summary className="cursor-pointer select-none py-0.5 text-[11px] text-slate-400">
+                  <input
+                    type="checkbox"
+                    className="mr-1 h-3 w-3 align-middle accent-cyan-500"
+                    checked={g.nodes.some((c) => !byId.get(c.id)?.hidden)}
+                    aria-label={t('sandbox.tree.show', { name: t(`sandbox.tree.groups.${g.key}`) })}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => {
+                      const ids = g.nodes.flatMap(allIds);
+                      setShown(ids, !g.nodes.some((c) => !byId.get(c.id)?.hidden));
+                    }}
+                  />
                   {t(`sandbox.tree.groups.${g.key}`)} <span className="text-slate-500">({g.nodes.length})</span>
                 </summary>
                 <ul className="space-y-0.5">{g.nodes.map((c) => item(c, 1))}</ul>

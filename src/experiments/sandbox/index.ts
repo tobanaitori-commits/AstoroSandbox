@@ -304,6 +304,10 @@ class SandboxExperiment implements ExperimentModule {
   private overlayOpts: OverlayOptions = { ...DEFAULT_OVERLAY };
   /** 自動導入（ADR 0056）：目標・状態・最後に自分で合わせた視線（手で動かしたら止める） */
   private gotoTarget: GotoTarget | null = null;
+  /** 一覧で隠した天体（描かない・名前を出さない・選べない。重力の計算は続ける。シーンには残さない） */
+  private hidden = new Set<number>();
+  /** カーソルの下の天体（一覧・画面）：輪の印と明るい軌道で強調 */
+  private hoverId: number | null = null;
   private gotoState: 'slewing' | 'tracking' | 'below' | null = null;
   private gotoLastSet: { yaw: number; pitch: number } | null = null;
   /** 地表に立つ地点の東・北・上（重ね描きの方位と地平座標の線） */
@@ -908,6 +912,24 @@ class SandboxExperiment implements ExperimentModule {
         for (const key of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (typeof rec[key] === 'number') this.overlayOpts[key] = rec[key] !== 0;
         return;
       }
+      case 'hide': {
+        // 一覧のチェック：value { ids: '1,2,3', on: 1（見せる）| 0（隠す） }
+        if (!rec || typeof rec.ids !== 'string') return;
+        const ids = rec.ids.split(',').map(Number).filter((x) => Number.isInteger(x));
+        for (const id of ids) {
+          if (Number(rec.on) !== 0) this.hidden.delete(id);
+          else this.hidden.add(id);
+        }
+        if (this.selectedId !== null && this.hidden.has(this.selectedId)) this.selectedId = null;
+        this.post?.resetHistory();
+        return;
+      }
+      case 'hover': {
+        // 一覧・画面でカーソルの下の天体（強調）。−1 で外す
+        const id = idOf(v);
+        this.hoverId = id !== null && id >= 0 ? id : null;
+        return;
+      }
       case 'goto': {
         // 自動導入（ADR 0056）。value：'body:3'・'star:Sirius'・'dso:M42'、止めるのは 'off'
         this.gotoTarget = typeof v === 'string' ? parseGotoTarget(v) : null;
@@ -1503,7 +1525,8 @@ class SandboxExperiment implements ExperimentModule {
     // 位置は光時間の分だけ前（見える位置、ADR 0042）
     const shown = this.world.bodies.filter((b) => this.world.inRailRange(b.spec.id));
     const orbits = this.overlayOpts.orbits ? this.orbitLines(shown.map((b) => b.spec.id)) : null;
-    return shown.map((b, i) => ({
+    // 隠した天体（一覧のチェック）は描かない。軌道の親は隠した天体も含めて決める
+    return shown.flatMap((b, i) => (this.hidden.has(b.spec.id) ? [] : [{
       id: b.spec.id,
       cls: b.spec.class,
       pos: this.seenPos(b.spec.id),
@@ -1511,7 +1534,8 @@ class SandboxExperiment implements ExperimentModule {
       teffK: b.derived.teffK,
       trail: this.trails.get(b.spec.id) ?? [],
       orbit: orbits?.[i] ?? [],
-    }));
+      highlight: b.spec.id === this.hoverId,
+    }]));
   }
 
   /**
@@ -1607,7 +1631,7 @@ class SandboxExperiment implements ExperimentModule {
     const color: Partial<Record<string, string>> = { star: '#fde68a', planet: '#93c5fd', comet: '#a7f3d0', black_hole: '#e9d5ff', neutron_star: '#bae6fd', white_dwarf: '#e0f2fe' };
     const bodies = this.overlayOpts.bodyNames
       ? this.world.bodies
-          .filter((b) => b.spec.id !== standId && this.world.inRailRange(b.spec.id))
+          .filter((b) => b.spec.id !== standId && this.world.inRailRange(b.spec.id) && !this.hidden.has(b.spec.id))
           // 重い天体から（名前が重なれば重い方を出す）
           .slice()
           .sort((a, b) => b.derived.mass - a.derived.mass)
@@ -2312,7 +2336,7 @@ class SandboxExperiment implements ExperimentModule {
     // 軌道の線は背景のキューブマップに焼かない（地表から見ると角ばった青い線が空に出た。ユーザーの指摘 2026-12-12）
     const bodies = this.renderBodies()
       .filter((b) => b.id !== skip && !drawnBySky.has(b.id))
-      .map((b) => (b.orbit ? { ...b, orbit: undefined } : b));
+      .map((b) => (b.orbit || b.highlight ? { ...b, orbit: undefined, highlight: false } : b));
     raster.update({
       bodies,
       camPos: this.camPos,
@@ -2890,9 +2914,20 @@ class SandboxExperiment implements ExperimentModule {
     const dir = this.rayDir(ndcX, ndcY);
     this.lastPickRay = { origin: [...this.camPos] as Float64Vec3, dir: [...dir] as Vec3 };
     const pa = this.pixelAngle();
-    // 天体：見えている大きさ（最小 PICK_MIN_PX）の球と光線の交わり。いちばん手前
-    let best: { id: number; t: number } | null = null;
+    // 天体：見えている大きさ（最小 PICK_MIN_PX）の球と光線の交わり。候補が重なるときの順（ユーザーの指摘 2026-12-12：
+    // 地球をダブルクリックしたのに月・人工衛星が選ばれた）：① 実際の円盤の中（いちばん手前）② 見やすく広げた円盤の中（重い方）
+    // ③ 円盤の外の拾う幅の中（円盤の縁に近い方、3 画素以内なら重い方）
+    let best: { id: number; t: number; rank: number; outPx: number; mass: number } | null = null;
+    const better = (c: NonNullable<typeof best>, o: typeof best) => {
+      if (!o) return true;
+      if (c.rank !== o.rank) return c.rank < o.rank;
+      if (c.rank === 0) return c.t < o.t;
+      if (c.rank === 1) return c.mass > o.mass || (c.mass === o.mass && c.t < o.t);
+      if (Math.abs(c.outPx - o.outPx) > 3) return c.outPx < o.outPx;
+      return c.mass > o.mass;
+    };
     for (const b of this.world.bodies) {
+      if (this.hidden.has(b.spec.id) || !this.world.inRailRange(b.spec.id)) continue;
       const p = this.world.position(b.spec.id);
       const rel: Vec3 = [p[0] - this.camPos[0], p[1] - this.camPos[1], p[2] - this.camPos[2]];
       const dist = len(rel);
@@ -2901,7 +2936,17 @@ class SandboxExperiment implements ExperimentModule {
       const shown = this.exaggerate && b.spec.class !== 'probe' ? Math.max(b.derived.radius, 4 * pa * dist) : b.derived.radius;
       const rPick = Math.max(shown, PICK_MIN_PX * pa * dist);
       const miss2 = Math.max(0, dist * dist - along * along);
-      if (miss2 <= rPick * rPick && (!best || along < best.t)) best = { id: b.spec.id, t: along };
+      if (miss2 > rPick * rPick) continue;
+      const miss = Math.sqrt(miss2);
+      const px = Math.max(pa * dist, 1e-300);
+      const c = {
+        id: b.spec.id,
+        t: along,
+        rank: miss <= b.derived.radius ? 0 : miss <= shown ? 1 : 2,
+        outPx: (miss - shown) / px,
+        mass: b.derived.mass,
+      };
+      if (better(c, best)) best = c;
     }
     const normal = this.planeNormal();
     const hit = best ? { kind: 'body', index: best.id } : null;
@@ -3175,6 +3220,7 @@ class SandboxExperiment implements ExperimentModule {
     // 一覧の木の親（影響圏の入れ子、orbitPath.ts）
     const parents = choosePrimaries(bodies.map((b) => ({ mass: b.derived.mass, pos: w.position(b.spec.id) as [number, number, number] })));
     bodies.forEach((b, i) => {
+      state[`b${i}Hidden`] = this.hidden.has(b.spec.id);
       state[`b${i}ParentId`] = (parents[i] ?? -1) >= 0 ? bodies[parents[i]!]!.spec.id : -1;
       const id = b.spec.id;
       const v = w.velocity(id);

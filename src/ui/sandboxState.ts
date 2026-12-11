@@ -25,6 +25,8 @@ export interface SandboxBodyRow {
   rateMinus1: number;
   /** 一覧の木の親（影響圏の入れ子）。なければ null */
   parentId: number | null;
+  /** 一覧のチェックで隠している */
+  hidden: boolean;
 }
 
 const num = (v: TelemetryValue | undefined): number => (typeof v === 'number' ? v : Number.NaN);
@@ -58,6 +60,7 @@ export function readSandboxBodies(s: Record<string, TelemetryValue>): SandboxBod
       tauS: num(s[`b${i}TauS`]),
       rateMinus1: num(s[`b${i}RateMinus1`]),
       parentId: num(s[`b${i}ParentId`]) >= 0 ? num(s[`b${i}ParentId`]) : null,
+      hidden: s[`b${i}Hidden`] === true,
     });
   }
   return rows;

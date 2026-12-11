@@ -10,7 +10,8 @@ describe('天体の一覧の木（ユーザーの要望 2026-12-12）', () => {
     row(3, 'planet', 3.7e-8, 2), // 月
     row(4, 'planet', 9.5e-4, 1), // 木星
     row(5, 'planet', 4.5e-8, 4), // イオ
-    row(6, 'planet', 6.6e-9, 1), // 冥王星（準惑星）
+    row(6, 'planet', 7.35e-9, 1), // 冥王星（準惑星）
+    row(10, 'planet', 1.3e-10, 1), // ベスタ（小惑星）
     row(7, 'comet', 1e-16, 1),
     row(8, 'probe', 0, 1),
     row(9, 'probe', 0, 2), // ISS
@@ -18,7 +19,7 @@ describe('天体の一覧の木（ユーザーの要望 2026-12-12）', () => {
   const tree = buildBodyTree(rows);
   it('親のない天体が根、子は種類の組に分かれる', () => {
     expect(tree.map((n) => n.id)).toEqual([1]);
-    expect(tree[0]!.groups.map((g) => g.key)).toEqual(['planets', 'small', 'comets', 'probes']);
+    expect(tree[0]!.groups.map((g) => g.key)).toEqual(['planets', 'dwarfs', 'small', 'comets', 'probes']);
     expect(tree[0]!.groups[0]!.nodes.map((n) => n.id)).toEqual([2, 4]);
   });
   it('惑星の子は衛星・探査機の順に並ぶ', () => {

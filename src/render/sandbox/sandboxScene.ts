@@ -43,6 +43,8 @@ export interface SandboxRenderBody {
   trail: readonly number[];
   /** 軌道の線（親の天体のまわりの接触軌道、ワールド座標の xyz。ユーザーの要望 2026-12-12）。なければ空 */
   orbit?: readonly number[];
+  /** カーソルの下（一覧・画面）：黄色の輪と 3 倍明るい軌道（ユーザーの要望 2026-12-12） */
+  highlight?: boolean;
 }
 
 export interface SandboxFrame {
@@ -388,6 +390,7 @@ export class SandboxScene {
         const oc = slot.orbitU.uColor.value as THREE.Color;
         // 距離の目盛り（青）と見分けられるよう、軌道は種類ごとの暖かい色で少し明るく（ユーザーの指摘 2026-12-12）
         oc.copy(ORBIT_COLOR[b.cls] ?? ORBIT_COLOR.planet!);
+        if (b.highlight) oc.multiplyScalar(3);
       }
       const k = this.toView(b.pos, s.camPos, s.scale, tmp);
       const dist = tmp.length();
@@ -463,6 +466,7 @@ export class SandboxScene {
       ru.uInner.value = 1 - (1.6 * pxWorld) / ringR;
       ru.uFill.value = 0;
       if (selected) (ru.uColor.value as THREE.Color).setRGB(1.4, 1.4, 1.4);
+      else if (b.highlight) (ru.uColor.value as THREE.Color).setRGB(1.5, 1.25, 0.35);
       else if (s.markers !== false && (b.cls === 'black_hole' || b.cls === 'probe' || small)) {
         const rc = ru.uColor.value as THREE.Color;
         if (b.teffK !== null && b.cls !== 'probe') rc.copy(chroma(b.teffK));

@@ -24,7 +24,8 @@ import {
 
 /** キャンバスのクリック（選択）と右クリック（メニュー）。HUD が受け取り、engine.pick で点を解釈する（ADR 0014） */
 export interface CanvasPointerEvent {
-  kind: 'click' | 'menu';
+  /** hover：ボタンを押していない移動（約 15 Hz に間引く）。leave：キャンバスの外へ */
+  kind: 'click' | 'menu' | 'hover' | 'leave';
   clientX: number;
   clientY: number;
 }
@@ -632,8 +633,16 @@ export class CoreEngine {
       lastY = downY = e.clientY;
       c.setPointerCapture(e.pointerId);
     };
+    let lastHover = 0;
     const move = (e: PointerEvent) => {
-      if (!dragging) return;
+      if (!dragging) {
+        const now = performance.now();
+        if (e.pointerType === 'mouse' && now - lastHover > 66 && this.canvasListeners.size > 0 && !this.offlineActive) {
+          lastHover = now;
+          this.emitCanvasPointer({ kind: 'hover', clientX: e.clientX, clientY: e.clientY });
+        }
+        return;
+      }
       if (Math.hypot(e.clientX - downX, e.clientY - downY) >= 3) moved = true;
       if (grabbing) {
         const ndc = this.toNdc(e.clientX, e.clientY, true);
@@ -681,7 +690,10 @@ export class CoreEngine {
     c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', wheel, { passive: false });
     c.addEventListener('contextmenu', menu);
+    const leave = (e: PointerEvent) => this.emitCanvasPointer({ kind: 'leave', clientX: e.clientX, clientY: e.clientY });
+    c.addEventListener('pointerleave', leave);
     this.cleanupFns.push(() => {
+      c.removeEventListener('pointerleave', leave);
       c.removeEventListener('pointerdown', down);
       c.removeEventListener('pointermove', move);
       c.removeEventListener('pointerup', up);

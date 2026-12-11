@@ -228,7 +228,7 @@ export function useClockInteraction(
     };
 
     const off = engine.onCanvasPointer((ev) => {
-      if (!ref.current.enabled) return;
+      if (!ref.current.enabled || ev.kind === 'hover' || ev.kind === 'leave') return;
       const info = engine.pick(ev.clientX, ev.clientY);
       if (ev.kind === 'menu') {
         if (info) openMenu(ev.clientX, ev.clientY, info);

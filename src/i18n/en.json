@@ -1723,6 +1723,8 @@
       "spaceNote": "Available when standing on a body (Stand on the ground)."
     },
     "tree": {
+      "show": "Show {name}",
+      "showHint": "Unchecking only hides it (gravity is still computed)",
       "collapse": "Collapse",
       "expand": "Expand",
       "dblHint": "Click: select / Double-click: fly to it",
@@ -1730,7 +1732,8 @@
         "stars": "Stars etc.",
         "planets": "Planets",
         "moons": "Moons",
-        "small": "Dwarf planets & asteroids",
+        "dwarfs": "Dwarf planets",
+        "small": "Asteroids",
         "comets": "Comets",
         "probes": "Probes & satellites"
       }
