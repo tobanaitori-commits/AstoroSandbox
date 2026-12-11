@@ -64,6 +64,7 @@ import { METEOR_MAX, MeteorField, SPORADIC_CONE_RAD, SPORADIC_ZHR, type MeteorDr
 import { GM_SUN_KM3_S2, METEOR_STREAMS, entrySpeed, fromSandbox, streamEncounter, toSandbox, zenithAttraction } from '../../physics/meteorShower';
 import { GAUSS_K, ION_SCALE_KM, cometModel, type CometModel } from '../../physics/cometTail';
 import { tailView } from '../../physics/tailPerspective';
+import { clampTelescope, defaultTelescope, psfSigmaPx, telescopeView, type TelescopeSetup, type TelescopeView } from '../../physics/telescope';
 import { AU_KM } from '../../physics/cometImpact';
 import { entrySummary } from '../../physics/atmosphericEntry';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
@@ -144,6 +145,8 @@ import { DragSession } from './drag';
  */
 
 const FOV_DEG = DEFAULT_SCENE_CAMERA.fovDeg;
+/** 望遠鏡の視野の円の半径（画面の縦の半分 = 1） */
+const SCOPE_CIRCLE = 0.96;
 const NEAR = 1e-3;
 const FAR = 1e5;
 /** カメラの距離の範囲 [R☉]（中性子星の近く 〜 数千 au） */
@@ -319,6 +322,10 @@ class SandboxExperiment implements ExperimentModule {
   private camPos: Float64Vec3 = [0, 0, 0];
   private scale = 1;
   private heightPx = 1;
+  /** 望遠鏡（ADR 0046）：入り切り・光学・正立（false なら倒立像） */
+  private scopeOn = false;
+  private scopeSetup: TelescopeSetup = defaultTelescope();
+  private scopeErect = false;
   /** ホイール・平行移動（ADR 0031）で触るカメラのリグ（step で受け取る） */
   private rigRef: EngineContext['cameraRig'] | null = null;
   private motion = 0;
@@ -379,6 +386,10 @@ class SandboxExperiment implements ExperimentModule {
     this.starInterior = doc.display?.starInterior ?? false;
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
+    const tel = doc.display?.telescope;
+    this.scopeOn = tel !== undefined;
+    this.scopeSetup = tel ? clampTelescope(tel) : defaultTelescope();
+    this.scopeErect = tel?.erect === true;
     this.meteorBoost = doc.display?.meteorBoost ?? 1;
     this.impact = doc.impact ? { ...doc.impact } : null;
     this.epochMs = doc.epoch ? Date.parse(doc.epoch) : null;
@@ -807,6 +818,15 @@ class SandboxExperiment implements ExperimentModule {
         for (const key of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (typeof rec[key] === 'number') this.overlayOpts[key] = rec[key] !== 0;
         return;
       }
+      case 'telescope': {
+        // 望遠鏡（ADR 0046）。value：{ on?（1／0）, erect?（1／0）, apertureMm?, focalMm?, eyepieceMm?, afovDeg?, seeingArcsec? }
+        if (!rec) return;
+        if (typeof rec.on === 'number' || typeof rec.on === 'boolean') this.scopeOn = Number(rec.on) !== 0;
+        if (typeof rec.erect === 'number' || typeof rec.erect === 'boolean') this.scopeErect = Number(rec.erect) !== 0;
+        this.scopeSetup = clampTelescope(rec as Partial<TelescopeSetup>, this.scopeSetup);
+        this.post?.resetHistory();
+        return;
+      }
       case 'siteLat':
       case 'siteLon':
       case 'siteAlt': {
@@ -1208,6 +1228,12 @@ class SandboxExperiment implements ExperimentModule {
     if (!rig) return false;
     const f = Math.exp(deltaY * 0.0015);
     if (mods.ctrl) {
+      // 望遠鏡のときは接眼レンズの焦点距離を変える（倍率が変わる）
+      if (this.scopeOn) {
+        this.scopeSetup = clampTelescope({ eyepieceMm: this.scopeSetup.eyepieceMm * f }, this.scopeSetup);
+        this.post?.resetHistory();
+        return true;
+      }
       if (this.obsCamActive) return false;
       this.fovDeg = Math.max(VIEW_FOV_RANGE.min, Math.min(VIEW_FOV_RANGE.max, this.fovDeg * f));
       this.post?.resetHistory();
@@ -1254,7 +1280,9 @@ class SandboxExperiment implements ExperimentModule {
 
   private updateCamera(aspect: number, look: { fwd: Float64Vec3; up: Float64Vec3 } | null = this.look): void {
     const cam = this.camera;
-    const half = Math.tan(THREE.MathUtils.degToRad(this.fovDeg) / 2);
+    // 望遠鏡：画面の縦に視野の円（半径 SCOPE_CIRCLE）が実視野になるよう
+    const fovDeg = this.scopeOn ? this.scopeView().trueFovDeg / SCOPE_CIRCLE : this.fovDeg;
+    const half = Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2);
     cam.aspect = aspect;
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.min(1, aspect)));
     const t = this.target();
@@ -2013,6 +2041,41 @@ class SandboxExperiment implements ExperimentModule {
     post.bloomThreshold = 1.0;
     post.bloomKnee = 0.6;
     post.vignette = sun ? 0.25 : 0.18;
+    // 望遠鏡（ADR 0046）：星の像のぼかし・視野の円・倒立像
+    if (this.scopeOn) {
+      const v = this.scopeView();
+      post.scope = { sigmaPx: psfSigmaPx(v.psfFwhmArcsec, v.trueFovDeg / SCOPE_CIRCLE, this.heightPx), radius: SCOPE_CIRCLE, flip: !this.scopeErect };
+      // 面の明るさ（射出瞳 / 7 mm）² は露出に掛けない：目は暗さに順応する（月は 300 倍でも眩しい）。テレメトリに出すだけ
+      post.vignette = 0;
+    } else post.scope = null;
+  }
+
+  /** 望遠鏡の見え方。シーイングは大気のある天体の地表に立つときだけ */
+  private scopeView(): TelescopeView {
+    const stand = this.standBody();
+    let atmo = false;
+    if (stand?.kind === 'rocky') {
+      const b = this.world.body(stand.id);
+      if (b) atmo = closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.climate.regime !== 'airless';
+    }
+    return telescopeView(this.scopeSetup, atmo);
+  }
+
+  /** 望遠鏡のテレメトリ（ADR 0046） */
+  private scopeValues(): Record<string, TelemetryValue> {
+    if (!this.scopeOn) return {};
+    const v = this.scopeView();
+    return {
+      sbScopeMag: v.magnification,
+      sbScopeTfovArcmin: v.trueFovDeg * 60,
+      sbScopeExitPupilMm: v.exitPupilMm,
+      sbScopeRayleighArcsec: v.rayleighArcsec,
+      sbScopePsfArcsec: v.psfFwhmArcsec,
+      sbScopeArcsecPerPx: (v.trueFovDeg / SCOPE_CIRCLE) * 3600 / Math.max(this.heightPx, 1),
+      sbScopeSurface: v.surfaceBrightness,
+      sbScopeLimitMag: v.limitingMag,
+      sbScopeUseful: v.magnification > v.maxUsefulMag ? '@sandbox.telescope.overMag' : v.magnification < v.minUsefulMag ? '@sandbox.telescope.underMag' : '@sandbox.telescope.okMag',
+    };
   }
 
   /** 描画する天体と道具（撮影では選択の ◆ と格子を描かない、ADR 0018 §2.3） */
@@ -2315,6 +2378,7 @@ class SandboxExperiment implements ExperimentModule {
     }
     // 雲の量・空の重ね書きは、ほかの表示が既定のままでも保存する（以前は雲の量だけ変えたシーンで消えていた）
     if (this.cloudAmount !== CLOUD_AMOUNT_DEFAULT) (doc.display ??= {}).cloudAmount = this.cloudAmount;
+    if (this.scopeOn) (doc.display ??= {}).telescope = { ...this.scopeSetup, erect: this.scopeErect };
     if (this.meteorBoost !== 1) (doc.display ??= {}).meteorBoost = this.meteorBoost;
     const ov: NonNullable<SceneDisplay['overlay']> = {};
     for (const k of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (this.overlayOpts[k] !== DEFAULT_OVERLAY[k]) ov[k] = this.overlayOpts[k];
@@ -2391,6 +2455,10 @@ class SandboxExperiment implements ExperimentModule {
     if (w.streams.length > 0) badges.push({ elementKey: 'badges.sbTde', badge: 'APPROXIMATION' });
     if (w.events.some((e) => e.outcome === 'atmospheric_entry')) badges.push({ elementKey: 'badges.sbEntry', badge: 'APPROXIMATION' });
     if (w.events.some((e) => e.outcome === 'breakup')) badges.push({ elementKey: 'badges.sbBreakup', badge: 'APPROXIMATION' });
+    if (this.scopeOn) {
+      badges.push({ elementKey: 'badges.sbTelescopeOptics', badge: 'ESTABLISHED' });
+      badges.push({ elementKey: 'badges.sbTelescopePsf', badge: 'APPROXIMATION' });
+    }
     if (w.gravityRadiationReaction) badges.push({ elementKey: 'badges.sbRadiationReaction', badge: 'APPROXIMATION' });
     if (this.gwAudio.enabled) badges.push({ elementKey: 'badges.nbChirpSound', badge: 'ILLUSTRATIVE' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
@@ -2408,6 +2476,13 @@ class SandboxExperiment implements ExperimentModule {
       onePN: w.gravityOnePN,
       radiationReaction: w.gravityRadiationReaction,
       gwAudio: this.gwAudio.enabled,
+      scopeOn: this.scopeOn,
+      scopeErect: this.scopeErect,
+      scopeAperture: this.scopeSetup.apertureMm,
+      scopeFocal: this.scopeSetup.focalMm,
+      scopeEyepiece: this.scopeSetup.eyepieceMm,
+      scopeAfov: this.scopeSetup.afovDeg,
+      scopeSeeing: this.scopeSetup.seeingArcsec,
       gwPair: this.gwPair() !== null,
       selectedId: this.selectedId ?? -1,
       focusId: this.focusId ?? -1,
@@ -2495,6 +2570,7 @@ class SandboxExperiment implements ExperimentModule {
         ...this.gwValues(),
         ...this.tdeValues(),
         ...this.cometValues(),
+        ...this.scopeValues(),
       },
       badges,
       state,

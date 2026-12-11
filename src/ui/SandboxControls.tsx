@@ -9,6 +9,7 @@ import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '
 import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from '../world/units';
 import { ValueSlider } from './CometControls';
 import { GAS_GIANT_MIN_MASS } from '../render/sandbox/closeRouting';
+import { TELESCOPE_RANGES } from '../physics/telescope';
 import { LANDSCAPES, DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
 import { formatNumber } from './format';
 import { Panel, SubHeading, ToggleButton } from './primitives';
@@ -578,6 +579,41 @@ function DatePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>
 const smallNote = (t: TranslateFn, key: string) => <p className="mt-1 text-[10px] leading-snug text-slate-500">{t(key)}</p>;
 
 /**
+ * 望遠鏡（ADR 0046）：口径・焦点距離・接眼レンズ・見かけ視野・シーイング・正立。倍率・実視野などはテレメトリに
+ */
+function TelescopePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const on = s.scopeOn === true;
+  const R = TELESCOPE_RANGES;
+  // 入り切り・正立は 1／0 で送る
+  const set = (key: string, v: number | boolean) => send('telescope', { [key]: typeof v === 'boolean' ? (v ? 1 : 0) : v });
+  return (
+    <>
+      <SubHeading>{t('sandbox.telescope.title')}</SubHeading>
+      <div className="flex flex-wrap gap-1">
+        <ToggleButton active={on} onClick={() => set('on', !on)}>
+          {t(on ? 'sandbox.telescope.off' : 'sandbox.telescope.on')}
+        </ToggleButton>
+        {on && (
+          <ToggleButton active={s.scopeErect === true} onClick={() => set('erect', s.scopeErect !== true)}>
+            {t('sandbox.telescope.erect')}
+          </ToggleButton>
+        )}
+      </div>
+      {on && (
+        <>
+          <ValueSlider label={t('sandbox.telescope.aperture')} range={R.apertureMm} value={s.scopeAperture} step={1} digits={0} log format={(v) => `${v} mm`} onChange={(v) => set('apertureMm', v)} />
+          <ValueSlider label={t('sandbox.telescope.focal')} range={R.focalMm} value={s.scopeFocal} step={1} digits={0} log format={(v) => `${v} mm`} onChange={(v) => set('focalMm', v)} />
+          <ValueSlider label={t('sandbox.telescope.eyepiece')} range={R.eyepieceMm} value={s.scopeEyepiece} step={0.1} digits={1} log format={(v) => `${v} mm`} onChange={(v) => set('eyepieceMm', v)} />
+          <ValueSlider label={t('sandbox.telescope.afov')} range={R.afovDeg} value={s.scopeAfov} step={1} digits={0} format={(v) => `${v}°`} onChange={(v) => set('afovDeg', v)} />
+          <ValueSlider label={t('sandbox.telescope.seeing')} range={R.seeingArcsec} value={s.scopeSeeing} step={0.1} digits={1} format={(v) => `${v}″`} onChange={(v) => set('seeingArcsec', v)} />
+        </>
+      )}
+      <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.telescope.note')}</p>
+    </>
+  );
+}
+
+/**
  * 視点（ADR 0033）：宇宙から見るか、天体の上に立つか。立つときは天体・緯度・経度・高度を選ぶ。
  * 岩石惑星（衛星も同じ種類）と太陽に似た恒星に立てる
  */
@@ -732,6 +768,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       <DatePanel s={s} t={t} send={send} />
 
       <ViewpointPanel rows={rows} s={s} t={t} send={send} />
+      <TelescopePanel s={s} t={t} send={send} />
 
       <SubHeading>{t('sandbox.bodies')}</SubHeading>
       {rows.length === 0 ? (

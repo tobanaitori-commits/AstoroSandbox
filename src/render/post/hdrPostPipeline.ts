@@ -241,6 +241,8 @@ uniform float uVignette;
 uniform float uDecodeLdr;
 uniform float uFrame;
 uniform int uBand;
+// 望遠鏡（ADR 0046）：(入り, 視野の円の半径（画面の縦の半分 = 1）, 縦横比, 倒立像)
+uniform vec4 uScope;
 
 // ACES Filmic（S. Hill のフィット。GLSL の mat3 は列優先なので転置して記述）。src/render/post/postMath.ts と同一。
 const mat3 ACES_IN = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
@@ -310,15 +312,22 @@ vec3 tentBloom(vec2 uv) {
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 void main() {
-  vec3 hdr = texture(uScene, vUv).rgb;
+  // 望遠鏡の倒立像（180° 回す）
+  vec2 suv = uScope.x > 0.5 && uScope.w > 0.5 ? 1.0 - vUv : vUv;
+  vec3 hdr = texture(uScene, suv).rgb;
   if (uDecodeLdr > 0.5) hdr = hdr / max(1.0 - hdr, vec3(1e-3));
   vec3 c = hdr;
-  if (uBloomStrength > 0.0) c += tentBloom(vUv) * uBloomStrength;
+  if (uBloomStrength > 0.0) c += tentBloom(suv) * uBloomStrength;
   float expo = uExposure;
   if (uAutoExposure > 0.5) expo *= aeFactor(texelFetch(uAdapt, ivec2(0), 0).r, uExposureEv);
   c *= expo;
   vec2 cv = vUv - 0.5;
   c *= mix(1.0, smoothstep(0.95, 0.15, length(cv * vec2(1.25, 1.0))), uVignette);
+  // 接眼レンズの視野の円（外は視野絞りで黒）。縁は 2 画素ほどでぼかす
+  if (uScope.x > 0.5) {
+    float rr = length(cv * vec2(uScope.z, 1.0)) * 2.0;
+    c *= 1.0 - smoothstep(uScope.y - 2.0 * uBloomTexel.y, uScope.y, rr);
+  }
   vec3 o;
   if (uBand == 0) {
     o = srgb(toneMap(c));
@@ -330,6 +339,30 @@ void main() {
   float n = ign(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0)) + ign(gl_FragCoord.yx * 1.37 + 17.0 + 3.17 * mod(uFrame, 64.0)) - 1.0;
   o += n / 255.0;
   fragColor = vec4(o, 1.0);
+}
+`;
+
+/**
+ * 望遠鏡の星の像（ADR 0046）：回折とシーイングの像をガウス関数（σ [px]）で近似して 1 方向にぼかす（縦と横の 2 回）[APPROXIMATION]
+ */
+const scopeBlurFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uSrc;
+uniform vec2 uStep;
+uniform float uSigma;
+void main() {
+  float R = ceil(3.0 * uSigma);
+  float k = -0.5 / (uSigma * uSigma);
+  vec3 acc = vec3(0.0);
+  float ws = 0.0;
+  for (int i = -64; i <= 64; i++) {
+    float x = float(i);
+    if (abs(x) > R) continue;
+    float w = exp(k * x * x);
+    acc += texture(uSrc, vUv + x * uStep).rgb * w;
+    ws += w;
+  }
+  fragColor = vec4(acc / ws, 1.0);
 }
 `;
 
@@ -358,6 +391,13 @@ export class HdrPostPipeline {
   band = 0;
   /** トーンマッピング（映像 ACES Filmic ／ 科学 Khronos PBR Neutral） */
   toneMapping: ToneMappingMode = 'cinematic';
+  /**
+   * 望遠鏡（ADR 0046）：星の像の σ [px]（回折とシーイング）、視野の円の半径（画面の縦の半分 = 1）、倒立像。null なら使わない。
+   * ぼかしは float のバッファがあるときだけ
+   */
+  scope: { sigmaPx: number; radius: number; flip: boolean } | null = null;
+  private scopeTargets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null = null;
+  private readonly scopeMat: THREE.ShaderMaterial;
 
   private readonly history: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null;
   private down: THREE.WebGLRenderTarget[] = [];
@@ -450,7 +490,9 @@ export class HdrPostPipeline {
       uFrame: { value: 0 },
       uBand: { value: 0 },
       uToneMap: { value: 0 },
+      uScope: { value: new THREE.Vector4() },
     });
+    this.scopeMat = makeMaterial(scopeBlurFrag, { uSrc: { value: null }, uStep: { value: new THREE.Vector2() }, uSigma: { value: 1 } });
     this.meterMat = makeMaterial(meterFrag, { uSrc: { value: null }, uBase: { value: 1 }, uDecodeLdr: { value: 0 } });
     this.adaptMat = makeMaterial(adaptFrag, { uMeter: { value: null }, uPrev: { value: null }, uDt: { value: 0 }, uReset: { value: 1 } });
     if (this.supportsFloat) {
@@ -637,6 +679,35 @@ export class HdrPostPipeline {
       this.adaptValid = false;
     }
 
+    // 1'') 望遠鏡の星の像のぼかし（縦・横の 2 回、σ は 21 px まで：3σ が 64 タップに収まる）
+    const sc = this.scope;
+    if (sc && sc.sigmaPx > 0.3 && this.supportsFloat) {
+      if (!this.scopeTargets || this.scopeTargets[0].width !== this.width || this.scopeTargets[0].height !== this.height) {
+        this.scopeTargets?.forEach((t) => t.dispose());
+        const make = () =>
+          new THREE.WebGLRenderTarget(this.width, this.height, {
+            type: this.rtType,
+            format: THREE.RGBAFormat,
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            depthBuffer: false,
+            generateMipmaps: false,
+            wrapS: THREE.ClampToEdgeWrapping,
+            wrapT: THREE.ClampToEdgeWrapping,
+          });
+        this.scopeTargets = [make(), make()];
+      }
+      const su = this.scopeMat.uniforms;
+      su.uSigma.value = Math.min(sc.sigmaPx, 21);
+      su.uSrc.value = resolved;
+      (su.uStep.value as THREE.Vector2).set(1 / this.width, 0);
+      this.pass(renderer, this.scopeMat, this.scopeTargets[0]);
+      su.uSrc.value = this.scopeTargets[0].texture;
+      (su.uStep.value as THREE.Vector2).set(0, 1 / this.height);
+      this.pass(renderer, this.scopeMat, this.scopeTargets[1]);
+      resolved = this.scopeTargets[1].texture;
+    }
+
     // 2) ブルーム
     const levels = this.bloomLevels;
     if (levels > 0 && this.down.length === levels) {
@@ -687,6 +758,7 @@ export class HdrPostPipeline {
     cu.uBand.value = this.band;
     cu.uToneMap.value = TONE_MAPPING_INDEX[this.toneMapping];
     cu.uFrame.value = ditherFrame;
+    (cu.uScope.value as THREE.Vector4).set(sc ? 1 : 0, sc ? sc.radius : 1, this.width / Math.max(this.height, 1), sc?.flip ? 1 : 0);
     this.pass(renderer, this.compositeMat, target);
   }
 
@@ -695,6 +767,8 @@ export class HdrPostPipeline {
     this.history?.forEach((t) => t.dispose());
     this.accum?.forEach((t) => t.dispose());
     this.accum = null;
+    this.scopeTargets?.forEach((t) => t.dispose());
+    this.scopeMat.dispose();
     for (const t of [...this.down, ...this.up]) t.dispose();
     this.quad.geometry.dispose();
     this.meter?.dispose();

@@ -1169,6 +1169,8 @@
     "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move",
     "sbRadiationReaction": "Radiation reaction is 2.5PN (same dissipation as Peters). Black holes merge at 5 GM/c²; remnant mass (4.8%×(4η)² radiated) and spin (Buonanno et al. 2008) are fits to numerical relativity, no recoil kick",
     "sbTde": "TDE debris are test particles on Kepler orbits around the black hole (frozen-in energy spread Δε = GMR/r_p², fallback ∝ t^(−5/3)); debris brightness and colour are illustrative",
+    "sbTelescopeOptics": "Telescope optics: magnification = F/f_e, exit pupil = D/M, diffraction resolution 1.22 λ/D (λ = 550 nm)",
+    "sbTelescopePsf": "Star images are a Gaussian whose FWHM is the quadrature sum of diffraction and seeing (no Airy rings). True field ≈ apparent field ÷ magnification; limiting magnitude 2.7 + 5 log D is empirical",
     "sbEntry": "Atmospheric entry: relative speed and angle when reaching the surface (the difference from the top of the atmosphere is ignored). For Earth-like atmospheres only, the burst altitude uses the same entry model as comet-showcase (exponential atmosphere, drag, ablation, pancake fragmentation). Strength: 10⁴ Pa for comets, 1.5 MPa otherwise. The impactor is absorbed by the planet (mass and momentum conserved)",
     "sbBreakup": "Comet tidal breakup: inside the Roche limit, once tidal stress exceeds the 30 Pa strength, the nucleus splits into 21 equal pieces. The pieces are test particles with no gravity and do not collide with each other (in reality they re-accrete under their own gravity)"
   },
@@ -1454,6 +1456,15 @@
     "sbCometElongationDeg": "Elongation of the comet's head (angle from the Sun) [°]",
     "sbCometTailDeg": "Apparent length of the ion tail [°]",
     "sbCometTipAntisolarDeg": "Tail tip to the anti-solar point [°] (long tails appear to converge there)",
+    "sbScopeMag": "Telescope: magnification [×]",
+    "sbScopeTfovArcmin": "Telescope: true field [′]",
+    "sbScopeExitPupilMm": "Telescope: exit pupil [mm]",
+    "sbScopeRayleighArcsec": "Telescope: resolution 1.22 λ/D [″]",
+    "sbScopePsfArcsec": "Telescope: star image FWHM (diffraction and seeing) [″]",
+    "sbScopeArcsecPerPx": "Telescope: angle per pixel [″]",
+    "sbScopeSurface": "Telescope: surface brightness (naked eye = 1)",
+    "sbScopeLimitMag": "Telescope: limiting magnitude (rough)",
+    "sbScopeUseful": "Telescope: magnification check",
     "sbTdeFallbackDays": "TDE: first debris return t_fb [days]",
     "sbTdeSincePeriDays": "TDE: time since periapsis [days]",
     "sbTdeRateMsunYr": "TDE: fallback rate [M☉/yr]"
@@ -1964,6 +1975,21 @@
       "sea": "Sea",
       "mountain": "Mountaintop",
       "town": "Town"
+    },
+    "telescope": {
+      "title": "Telescope",
+      "on": "Look through a telescope",
+      "off": "Stop using the telescope",
+      "erect": "Erect image (prism)",
+      "aperture": "Aperture",
+      "focal": "Focal length",
+      "eyepiece": "Eyepiece focal length",
+      "afov": "Eyepiece apparent field",
+      "seeing": "Seeing (FWHM of star blur)",
+      "note": "Magnification = focal length ÷ eyepiece; true field ≈ apparent field ÷ magnification. Star images are blurred by diffraction (Airy disc) and atmospheric seeing (diffraction only where there is no atmosphere). When the exit pupil is smaller than the eye pupil (7 mm), the Moon and planets look dimmer. A normal telescope image is upside down and reversed. Ctrl + wheel changes the eyepiece. Baked faint stars (fainter than magnitude 6.5) blur at high magnification, and stars down to the limiting magnitude are not added.",
+      "overMag": "Too much magnification (over 2 × aperture in mm: the image only gets dimmer and blurrier)",
+      "underMag": "Too little magnification (the exit pupil is larger than the eye pupil; some light is lost)",
+      "okMag": "Useful magnification"
     },
     "viewpoint": {
       "title": "Viewpoint",

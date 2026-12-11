@@ -2,6 +2,7 @@
  * シーン JSON（ADR 0016 §2.5）。単位系は太陽単位（units.ts）：位置 R☉、速度 R☉/t₀、質量 M☉。
  * 読み込み（parseScene）は形式を確かめ、範囲外の値は収め、知らない種類・壊れた要素は捨てる。
  */
+import { clampTelescope, type TelescopeSetup } from '../physics/telescope';
 import { RATE_LOG10_RANGE } from '../core/timeControl';
 import { OBSERVATION_BANDS, TONE_MAPPING_MODES, type ObservationBand, type ToneMappingMode } from '../render/post/postMath';
 import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
@@ -129,6 +130,8 @@ export interface SceneDisplay {
   meteorBoost?: number;
   /** 空の重ね書き（ADR 0033 追記）：方位・地平座標の線・赤道座標の線・天体の名前・星座の名前。書いていない項目は既定 */
   overlay?: Partial<Record<SceneOverlayKey, boolean>>;
+  /** 望遠鏡をのぞく（ADR 0046）：書いてあれば望遠鏡のまま開く。erect は正立像 */
+  telescope?: TelescopeSetup & { erect: boolean };
 }
 
 /** 流星の数の倍率の上限（しし座流星群の 1966 年の大出現は ZHR 約 15 万） */
@@ -268,7 +271,8 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay, meteorBoost } = raw.display;
+    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay, meteorBoost, telescope } = raw.display;
+    if (isRecord(telescope)) d.telescope = { ...clampTelescope(telescope as Partial<TelescopeSetup>), erect: telescope.erect === true };
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
     if (typeof grid === 'boolean') d.grid = grid;
