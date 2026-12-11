@@ -5,7 +5,7 @@ import { BH_MERGE_SEPARATION_GM, circularStrain, petersMergeTime } from '../../p
 import { choosePrimaries, orbitPolyline } from '../../physics/orbitPath';
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
 import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
-import { DEFAULT_OVERLAY, SkyOverlay, type OverlayOptions } from '../../render/sandbox/skyOverlay';
+import { DEFAULT_OVERLAY, SkyOverlay, type OverlayFrame, type OverlayOptions } from '../../render/sandbox/skyOverlay';
 import { translate, type Language } from '../../i18n';
 import { orbitUp } from '../../core/cameraRig';
 import { dragRotateScale, panTarget, zoomAboutCursor } from '../../core/cameraZoom';
@@ -61,6 +61,8 @@ import { PRECESSION_RADIUS } from '../kerr-bh/params';
 import { lenseThirringPrecessionRate } from '../../physics/kerr';
 import { compactness, equatorialSurfaceSpeed, pulsarBeamFlux } from '../../physics/neutronStar';
 import { formatGridValue, gridRings } from '../../render/sandbox/distanceGrid';
+import { altAzOf, formatDec, formatRa, raDecOf, sandboxDirFromRaDec, slewStep, SLEW_RATE } from '../../world/pointing';
+import { gotoFixedName, gotoFixedTarget, gotoTargetKey, parseGotoTarget, type GotoTarget } from '../../world/gotoTargets';
 import { ORBIT_CAPACITY, SandboxScene, type SandboxRenderBody } from '../../render/sandbox/sandboxScene';
 import { MAX_COMETS, type CometRenderInput } from '../../render/sandbox/cometLayer';
 import { Fireball, SUN_IRRADIANCE_W_M2 } from '../../physics/fireball';
@@ -300,6 +302,10 @@ class SandboxExperiment implements ExperimentModule {
   /** 空の重ね描き（方位・経緯線・名前、ADR 0033） */
   private overlay: SkyOverlay | null = null;
   private overlayOpts: OverlayOptions = { ...DEFAULT_OVERLAY };
+  /** 自動導入（ADR 0056）：目標・状態・最後に自分で合わせた視線（手で動かしたら止める） */
+  private gotoTarget: GotoTarget | null = null;
+  private gotoState: 'slewing' | 'tracking' | 'below' | null = null;
+  private gotoLastSet: { yaw: number; pitch: number } | null = null;
   /** 地表に立つ地点の東・北・上（重ね描きの方位と地平座標の線） */
   private standLocal: { east: readonly number[]; north: readonly number[]; up: readonly number[] } | null = null;
   /** 地表に立つ地点（ADR 0033） */
@@ -902,6 +908,13 @@ class SandboxExperiment implements ExperimentModule {
         for (const key of Object.keys(DEFAULT_OVERLAY) as (keyof OverlayOptions)[]) if (typeof rec[key] === 'number') this.overlayOpts[key] = rec[key] !== 0;
         return;
       }
+      case 'goto': {
+        // 自動導入（ADR 0056）。value：'body:3'・'star:Sirius'・'dso:M42'、止めるのは 'off'
+        this.gotoTarget = typeof v === 'string' ? parseGotoTarget(v) : null;
+        this.gotoState = null;
+        this.gotoLastSet = null;
+        return;
+      }
       case 'telescope': {
         // 望遠鏡（ADR 0046・0050）。value：{ on?（1／0）, erect?（1／0）, apertureMm?, focalMm?, eyepieceMm?, afovDeg?, seeingArcsec?, obstruction?, vaneMm? }
         if (!rec) return;
@@ -1303,6 +1316,7 @@ class SandboxExperiment implements ExperimentModule {
         this.camPos = [bp[0] + pose.pos[0], bp[1] + pose.pos[1], bp[2] + pose.pos[2]];
         this.standLocal = { east: pose.east, north: pose.north, up: pose.up };
         this.scale = stand.radius;
+        this.applyGoto(ctx, dt);
         // 真下を見下ろしても画面の上向きが決まる（降下の引き継ぎ、ADR 0052）
         look = standLookBasis(ctx.cameraRig.yaw, ctx.cameraRig.pitch, pose.east, pose.north, pose.up);
       } else if (stand) {
@@ -1313,6 +1327,7 @@ class SandboxExperiment implements ExperimentModule {
         this.camPos = [sp[0] + pose.pos[0], sp[1] + pose.pos[1], sp[2] + pose.pos[2]];
         this.standLocal = { east: pose.east, north: pose.north, up: pose.up };
         this.scale = stand.radius;
+        this.applyGoto(ctx, dt);
         look = standLookBasis(ctx.cameraRig.yaw, ctx.cameraRig.pitch, pose.east, pose.north, pose.up);
       }
     }
@@ -1605,7 +1620,101 @@ class SandboxExperiment implements ExperimentModule {
             };
           })
       : [];
-    this.overlay.draw({ camera: this.camera, local: this.standLocal, bodies, marks: this.gridMarks(lang), options: this.overlayOpts });
+    this.overlay.draw({ camera: this.camera, local: this.standLocal, bodies, marks: this.gridMarks(lang), options: this.overlayOpts, pointing: this.pointingReadout(lang) });
+  }
+
+  // ── 自動導入と向きの読み（ADR 0056）────────────────────────
+
+  /** 目標の向き（カメラから、ワールド）。見つからなければ null */
+  private gotoDir(t: GotoTarget): number[] | null {
+    if (t.kind === 'body') {
+      if (!this.world.body(t.id) || t.id === this.standOn) return null;
+      const p = this.seenPos(t.id);
+      return [p[0] - this.camPos[0], p[1] - this.camPos[1], p[2] - this.camPos[2]];
+    }
+    const fixed = gotoFixedTarget(t);
+    return fixed ? sandboxDirFromRaDec(fixed.raDeg, fixed.decDeg) : null;
+  }
+
+  /**
+   * 地表・光球に立っているとき、視線（rig の yaw = 方位・pitch = 高度）を目標へ 6°/s で回し、着いたら追い続ける（日周運動・天体の動き）。
+   * 手で動かしたら止める。地平線の下なら待つ
+   */
+  private applyGoto(ctx: EngineContext, dtReal: number): void {
+    const t = this.gotoTarget;
+    const L = this.standLocal;
+    if (!t || !L) return;
+    const rig = ctx.cameraRig;
+    const last = this.gotoLastSet;
+    if (last && (Math.abs(rig.yaw - last.yaw) > 1e-9 || Math.abs(rig.pitch - last.pitch) > 1e-9)) {
+      this.gotoTarget = null;
+      this.gotoState = null;
+      this.gotoLastSet = null;
+      return;
+    }
+    const dir = this.gotoDir(t);
+    if (!dir) {
+      this.gotoTarget = null;
+      this.gotoState = null;
+      return;
+    }
+    const aa = altAzOf(dir, L);
+    if (aa.alt < -0.5 * (Math.PI / 180)) {
+      this.gotoState = 'below';
+      this.gotoLastSet = { yaw: rig.yaw, pitch: rig.pitch };
+      return;
+    }
+    const step = slewStep({ yaw: rig.yaw, pitch: rig.pitch }, { yaw: aa.az, pitch: aa.alt }, this.gotoState === 'tracking' ? Math.PI : SLEW_RATE * Math.max(dtReal, 1e-3));
+    rig.yaw = step.yaw;
+    rig.pitch = step.pitch;
+    this.gotoState = this.gotoState === 'tracking' || step.arrived ? 'tracking' : 'slewing';
+    if (step.arrived) this.post?.resetHistory();
+    this.gotoLastSet = { yaw: rig.yaw, pitch: rig.pitch };
+  }
+
+  /** テレメトリ：視線の方位・高度・赤経・赤緯 [deg] と導入の目標・状態 */
+  private pointingState(): Record<string, TelemetryValue> {
+    const out: Record<string, TelemetryValue> = { gotoTarget: this.gotoTarget ? gotoTargetKey(this.gotoTarget) : '', gotoState: this.gotoState ?? '' };
+    const L = this.standLocal;
+    const f = this.look?.fwd;
+    if (!L || !f) return out;
+    const aa = altAzOf(f, L);
+    const rd = raDecOf(f);
+    const DEG = 180 / Math.PI;
+    return { ...out, pointAz: aa.az * DEG, pointAlt: aa.alt * DEG, pointRa: rd.ra * DEG, pointDec: rd.dec * DEG };
+  }
+
+  /** 画面の左上の向きの読み（地表・光球に立つときだけ）と、目標の印 */
+  private pointingReadout(lang: Language): OverlayFrame['pointing'] {
+    const L = this.standLocal;
+    const f = this.look?.fwd;
+    if (!L || !f) return undefined;
+    const aa = altAzOf(f, L);
+    const rd = raDecOf(f);
+    const DEG = 180 / Math.PI;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+    const dirName = translate(lang, `sandbox.overlay.dir.${dirs[Math.round((aa.az * DEG) / 45) % 8]}`);
+    const lines = [
+      translate(lang, 'sandbox.goto.readAltAz', { az: (aa.az * DEG).toFixed(1), dir: dirName, alt: (aa.alt * DEG).toFixed(1) }),
+      translate(lang, 'sandbox.goto.readRaDec', { ra: formatRa(rd.ra), dec: formatDec(rd.dec) }),
+    ];
+    let target: { dir: number[]; label: string } | undefined;
+    const t = this.gotoTarget;
+    if (t) {
+      const name = this.gotoName(t, lang);
+      lines.push(translate(lang, `sandbox.goto.state.${this.gotoState ?? 'slewing'}`, { name }));
+      const d = this.gotoDir(t);
+      if (d) target = { dir: d, label: name };
+    }
+    return { lines, target };
+  }
+
+  private gotoName(t: GotoTarget, lang: Language): string {
+    if (t.kind === 'body') {
+      const b = this.world.body(t.id);
+      return b ? (b.spec.name ? b.spec.name : `${translate(lang, `sandbox.classes.${b.spec.class}`)} ${b.spec.id}`) : '';
+    }
+    return gotoFixedName(t, lang);
   }
 
   /** 距離の目盛りの円の値（円の手前側、カメラに近い所）。目盛りの線を描くとき（宇宙から見る・撮影でない）だけ */
@@ -3052,6 +3161,7 @@ class SandboxExperiment implements ExperimentModule {
       ovDsoNames: this.overlayOpts.dsoNames,
       ovOrbits: this.overlayOpts.orbits,
       ovDistanceGrid: this.overlayOpts.distanceGrid,
+      ...this.pointingState(),
       siteLon: this.site.lonDeg,
       siteAlt: this.site.altitudeM,
       siteLandscape: this.site.landscape ?? 'plain',

@@ -35,6 +35,8 @@ export interface OverlayFrame {
   bodies: readonly { dir: readonly number[]; name: string; color: string }[];
   /** そのまま出す文字（距離の目盛りの値など）：向き（カメラから）と文字 */
   marks?: readonly { dir: readonly number[]; text: string }[];
+  /** 地表・光球に立つとき：画面の左上の向きの読み（方位・高度・赤経・赤緯・導入の状態）と、導入の目標の印（ADR 0056） */
+  pointing?: { lines: readonly string[]; target?: { dir: readonly number[]; label: string } };
   options: OverlayOptions;
 }
 
@@ -106,7 +108,7 @@ export class SkyOverlay {
     }
     g.clearRect(0, 0, W, H);
     const o = f.options;
-    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames || o.dsoNames || (f.marks?.length ?? 0) > 0;
+    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames || o.dsoNames || (f.marks?.length ?? 0) > 0 || !!f.pointing;
     if (!any) return;
     const cam = f.camera;
     const inv = cam.quaternion.clone().invert();
@@ -233,6 +235,45 @@ export class SkyOverlay {
         g.strokeRect(s[0] - r, s[1] - r, 2 * r, 2 * r);
         label(c.dir, dsoLabelText(c.id, c.ja, c.en, lang), 'rgba(216,180,254,0.85)', 11, 0, 'left', 8);
       }
+    }
+
+    // ── 導入の目標の印（四隅のかぎ）と、左上の向きの読み（ADR 0056）──
+    const pt = f.pointing;
+    if (pt?.target) {
+      const s = proj(pt.target.dir);
+      if (s && s[0] > -20 && s[0] < W + 20 && s[1] > -20 && s[1] < H + 20) {
+        const r = 14 * dpr;
+        const k = 6 * dpr;
+        g.strokeStyle = 'rgba(134,239,172,0.9)';
+        g.lineWidth = 1.5 * dpr;
+        g.beginPath();
+        for (const [sx, sy] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ] as const) {
+          g.moveTo(s[0] + sx * r, s[1] + sy * (r - k));
+          g.lineTo(s[0] + sx * r, s[1] + sy * r);
+          g.lineTo(s[0] + sx * (r - k), s[1] + sy * r);
+        }
+        g.stroke();
+        label(pt.target.dir, pt.target.label, 'rgba(134,239,172,0.95)', 12, 0, 'left', 20);
+      }
+    }
+    if (pt && pt.lines.length > 0) {
+      g.font = `${Math.round(12 * dpr)}px system-ui, sans-serif`;
+      g.textAlign = 'left';
+      g.textBaseline = 'top';
+      pt.lines.forEach((line, i) => {
+        const x = 14 * dpr;
+        const y = (64 + i * 17) * dpr;
+        g.lineWidth = 3 * dpr;
+        g.strokeStyle = 'rgba(0,0,0,0.75)';
+        g.strokeText(line, x, y);
+        g.fillStyle = i < 2 ? 'rgba(226,232,240,0.9)' : 'rgba(134,239,172,0.95)';
+        g.fillText(line, x, y);
+      });
     }
 
     // ── 距離の目盛りの値（円の手前側、目盛りの線と同じ青）──

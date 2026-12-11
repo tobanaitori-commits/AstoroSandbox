@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { buildBodyTree, type TreeNode } from './bodyTree';
+import { GOTO_DSOS, GOTO_STARS, gotoFixedName, starName } from '../world/gotoTargets';
+import { formatDec, formatRa } from '../world/pointing';
 import type { EngineTelemetry, TelemetryValue } from '../core/types';
 import { BANDS, TONE_MAPS } from '../experiments/bh-showcase/params';
 import { PLACE_PLANES, SANDBOX_PRESET_GROUPS, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params';
-import type { TranslateFn } from '../i18n';
+import type { Language, TranslateFn } from '../i18n';
 import { BODY_RANGES, STAR_INITIAL_MASSES, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
 import { decodeSceneCode, sceneToText } from '../world/sceneCode';
 import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '../world/observer';
@@ -776,7 +778,6 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
   const R = STAND_SITE_RANGES;
   return (
     <>
-      <SubHeading>{t('sandbox.viewpoint.title')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         <ToggleButton active={!here} onClick={() => send('standOn', -1)}>
           {t('sandbox.viewpoint.space')}
@@ -1051,6 +1052,75 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
   );
 }
 
+/** 自動導入（ADR 0056）：目標を選んで向ける。地表・光球に立つときだけ */
+function GotoPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const standing = num(s.standOn) >= 0;
+  const active = typeof s.gotoTarget === 'string' ? s.gotoTarget : '';
+  const [pick, setPick] = useState('');
+  const lang = (document.documentElement.lang === 'en' ? 'en' : 'ja') as Language;
+  const chosen = pick || active;
+  return (
+    <>
+      <SubHeading>{t('sandbox.goto.title')}</SubHeading>
+      {!standing ? (
+        <p className="text-[11px] leading-snug text-slate-400">{t('sandbox.goto.spaceNote')}</p>
+      ) : (
+        <>
+          <select
+            aria-label={t('sandbox.goto.target')}
+            className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+            value={chosen}
+            onChange={(e) => setPick(e.target.value)}
+          >
+            <option value="" disabled>
+              {t('sandbox.goto.none')}
+            </option>
+            <optgroup label={t('sandbox.goto.groupBodies')}>
+              {rows
+                .filter((r) => r.id !== num(s.standOn))
+                .map((r) => (
+                  <option key={r.id} value={`body:${r.id}`}>
+                    {CLASS_ICON[r.spec.class]} {bodyLabel(r.spec, t)}
+                  </option>
+                ))}
+            </optgroup>
+            <optgroup label={t('sandbox.goto.groupStars')}>
+              {GOTO_STARS.map((x) => (
+                <option key={x.name} value={`star:${x.name}`}>
+                  {starName(x.name, lang)}（{x.mag.toFixed(1)}）
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label={t('sandbox.goto.groupDsos')}>
+              {GOTO_DSOS.map((x) => (
+                <option key={x.id} value={`dso:${x.id}`}>
+                  {gotoFixedName({ kind: 'dso', id: x.id }, lang)}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          <div className="mt-1 flex flex-wrap gap-1">
+            <ToggleButton active={active !== '' && active === chosen} onClick={() => chosen && send('goto', chosen)}>
+              {t('sandbox.goto.go')}
+            </ToggleButton>
+            <ToggleButton active={false} onClick={() => send('goto', 'off')}>
+              {t('sandbox.goto.stop')}
+            </ToggleButton>
+          </div>
+          {typeof s.pointAz === 'number' && (
+            <p className="font-mono-num mt-1 text-[11px] leading-snug text-slate-300">
+              {t('sandbox.goto.readAltAzShort', { az: num(s.pointAz).toFixed(1), alt: num(s.pointAlt).toFixed(1) })}
+              <br />
+              {t('sandbox.goto.readRaDec', { ra: formatRa((num(s.pointRa) * Math.PI) / 180), dec: formatDec((num(s.pointDec) * Math.PI) / 180) })}
+            </p>
+          )}
+          <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.goto.note')}</p>
+        </>
+      )}
+    </>
+  );
+}
+
 /** 右のパネルの「視点」タブ：宇宙から見る・地上に立つ（地点・風景・流星）と望遠鏡 */
 export function SandboxViewTab({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
@@ -1058,6 +1128,7 @@ export function SandboxViewTab({ tel, t, send }: { tel: EngineTelemetry; t: Tran
   return (
     <Panel title={t('hud.side.tabs.view')}>
       <ViewpointPanel rows={rows} s={s} t={t} send={send} />
+      <GotoPanel rows={rows} s={s} t={t} send={send} />
       <TelescopePanel s={s} t={t} send={send} />
     </Panel>
   );
