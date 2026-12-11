@@ -6,7 +6,7 @@ import { skyFragment, skyVertex } from '../sun/sunShaders';
 import { atmosphereUniforms, eclipseOnlyUniforms } from '../atmosphere/atmosphereTextures';
 import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
 import { AURORA_TOP_KM } from '../../physics/aurora';
-import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex } from './rockyShaders';
+import { REGIME_ATMOSPHERE, regimeHasSurfaceClouds, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex, type SurfacePass } from './rockyShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 import { earthUniforms, loadEarthImages } from './earthTexture';
 import { loadMoonImages, moonUniforms } from './moonTexture';
@@ -135,16 +135,18 @@ export class RockyScene {
   };
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
   /** 地表に立つときの全天（区分ごと、最初に使うときに作る） */
-  private readonly surfaces = new Map<PlanetRegime, THREE.Mesh>();
+  private readonly surfaces = new Map<PlanetRegime, THREE.Group>();
   private surfaceOn = false;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
+  private readonly encodeLdr: boolean;
   private regime: PlanetRegime | null = null;
 
   constructor(noise: THREE.Data3DTexture, blackbody: THREE.DataTexture, skyCube: THREE.CubeTexture, skyCubeLdr: boolean, encodeLdr: boolean) {
     this.shared.uNoise.value = noise;
     this.shared.uBlackbody.value = blackbody;
     this.shared.uEncodeLdr.value = encodeLdr ? 1 : 0;
+    this.encodeLdr = encodeLdr;
     this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
     // 実在の星表（ADR 0028）。this.sky を広げるマテリアルへ一緒に渡す
     Object.assign(this.sky, skyCatalogUniforms);
@@ -195,24 +197,46 @@ export class RockyScene {
     return g;
   }
 
-  /** 地表に立つときの全天の球（skyDome と同じく天体の座標系へ回す） */
-  surfaceDome(regime: PlanetRegime): THREE.Mesh {
-    let m = this.surfaces.get(regime);
-    if (m) return m;
+  /**
+   * 地表に立つときの全天の球（skyDome と同じく天体の座標系へ回す）。地面・空・雲を別のプログラムにして
+   * 並列にコンパイルさせる（ADR 0054）。出力を LDR に符号化するときは雲を後から重ねられないので 1 本
+   */
+  surfaceDome(regime: PlanetRegime): THREE.Group {
+    let grp = this.surfaces.get(regime);
+    if (grp) return grp;
+    grp = new THREE.Group();
     const atmo = REGIME_ATMOSPHERE[regime];
     const luts = atmo ? atmosphereUniforms(atmo) : eclipseOnlyUniforms();
-    m = this.mesh(
-      new THREE.SphereGeometry(50, 64, 48),
-      this.material(rockySurfaceVertex, rockySurfaceFragment(regime), { ...this.body, ...luts, ...this.sky, uPixelAngle: this.pixelAngle }, {
-        side: THREE.BackSide,
-        depthTest: false,
-        depthWrite: false,
-      }),
-      this.scene,
-      -10,
-    );
-    this.surfaces.set(regime, m);
-    return m;
+    const geom = new THREE.SphereGeometry(50, 64, 48);
+    const passes: SurfacePass[] = this.encodeLdr ? ['all'] : regimeHasSurfaceClouds(regime) ? ['ground', 'sky', 'clouds'] : ['ground', 'sky'];
+    for (const pass of passes) {
+      const clouds = pass === 'clouds';
+      this.mesh(
+        geom,
+        this.material(rockySurfaceVertex, rockySurfaceFragment(regime, pass), { ...this.body, ...luts, ...this.sky, uPixelAngle: this.pixelAngle }, {
+          side: THREE.BackSide,
+          depthTest: false,
+          depthWrite: false,
+          // 雲：色 = 下の色 × 透過率（雲のアルファ）+ 雲の光。アルファ（TAA の反応マスク）は下のまま
+          ...(clouds
+            ? {
+                transparent: true,
+                blending: THREE.CustomBlending,
+                blendEquation: THREE.AddEquation,
+                blendSrc: THREE.OneFactor,
+                blendDst: THREE.SrcAlphaFactor,
+                blendSrcAlpha: THREE.ZeroFactor,
+                blendDstAlpha: THREE.OneFactor,
+              }
+            : {}),
+        }),
+        grp,
+        clouds ? -9 : -10,
+      );
+    }
+    this.scene.add(grp);
+    this.surfaces.set(regime, grp);
+    return grp;
   }
 
   /**

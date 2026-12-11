@@ -821,10 +821,35 @@ const SURFACE_CLOUDS = /* glsl */ `
       col = uBand == 0 ? withC : mix(col, bandMix(withC, vec4(0.5, 0.55, 0.0, 1.0)), ca);
     }`;
 
-export function rockySurfaceFragment(regime: PlanetRegime): string {
+/**
+ * 地表の空を描く分け方（ADR 0054）。D3D（ANGLE → FXC）はプログラム 1 本を 1 つのスレッドでコンパイルするので、
+ * 地面・空・雲を別のプログラムにすると Chrome が並列にコンパイルできる。
+ *   'all'    ：1 本で全部（出力を LDR に符号化するとき。雲を後から重ねる合成ができないため）
+ *   'ground' ：地面の画素だけ（空の画素は捨てる）
+ *   'sky'    ：空の画素だけ（地面の画素は捨てる）
+ *   'clouds' ：雲だけ。合成で前の 2 本の上に重ねる：色 = 下の色 × 透過率 + 雲の光（surfaceCloudBlend）
+ */
+export type SurfacePass = 'all' | 'ground' | 'sky' | 'clouds';
+const SURFACE_PASS_CODE: Record<SurfacePass, number> = { all: 0, ground: 1, sky: 2, clouds: 3 };
+
+/** その区分に雲の層があるか（雲のプログラムを作るか） */
+export function regimeHasSurfaceClouds(regime: PlanetRegime): boolean {
+  return regime === 'temperate' || regime === 'icy';
+}
+
+export function rockySurfaceFragment(regime: PlanetRegime, pass: SurfacePass = 'all'): string {
   const atmo = REGIME_ATMOSPHERE[regime];
   return /* glsl */ `
 #define AERIAL_DEFERRED
+#define SF_PASS ${SURFACE_PASS_CODE[pass]}
+// 地面の画素か：分けたプログラムでは定数にして、もう一方の枝をコンパイルしない
+#if SF_PASS == 1
+#define SF_GROUND(g) true
+#elif SF_PASS == 2
+#define SF_GROUND(g) false
+#else
+#define SF_GROUND(g) (g)
+#endif
 ${fragmentPrelude(regime)}
 ${GLSL_SKYFIELD}
 uniform float uPixelAngle;
@@ -835,7 +860,7 @@ uniform float uRadiusKm;
 uniform float uFrame;
 // 地上の風景（ADR 0034）：0 平原・1 海・2 山頂・3 町
 uniform float uLandscape;
-${regime === 'temperate' || regime === 'icy' ? SURFACE_CLOUDS_GLSL : ''}
+${regimeHasSurfaceClouds(regime) ? SURFACE_CLOUDS_GLSL : ''}
 in vec3 vDir;
 in vec3 vBody;
 flat in vec3 vM0;
@@ -1436,9 +1461,31 @@ void main() {
   gEyeGain = eyeGain;
   gSurfaceView = 1.0;
   bool ground = onSphere || feat != 0;
+#if SF_PASS == 3
+  // 雲のプログラム：地上から見上げる空と、雲底より上から見下ろす地面（ADR 0052）。重ね方は surfaceCloudBlend
+${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BASE) || uBand == 4) discard;
+  float ca;
+  vec3 cl = surfaceClouds(ro, rd, east, north, vec3(0.0), ca);
+  if (ca <= 0.0) discard;
+  if (uBand == 0) {
+    fragColor = vec4(cl, 1.0 - ca);
+  } else {
+    // 可視以外の帯域：mix(下, bandMix(下 × T + 雲), ca)。下の色は無彩色（bandMix の後）なので
+    // 下 × (1 − ca + ca g T) + ca bandMix(雲) と同じ
+    vec4 gn = vec4(0.5, 0.55, 0.0, 1.0);
+    float gg = uBand == 1 ? gn.x : uBand == 2 ? gn.y : gn.z;
+    fragColor = vec4(ca * bandMix(cl, gn), 1.0 - ca + ca * gg * (1.0 - ca));
+  }
+` : '  discard;'}
+#else
+#if SF_PASS == 1
+  if (!ground) discard;
+#elif SF_PASS == 2
+  if (ground) discard;
+#endif
   vec3 wp = ro;
   vec4 gains = vec4(0.0);
-  if (ground) {
+  if (SF_GROUND(ground)) {
     // 地面：球との交点、地平線の丘（地平線までの距離の点で塗る）、風景の建物・山並み（その距離の点）
     float t = feat == 1 ? sqrt(max(r * r - 1.0, 0.0)) : feat >= 2 ? tF : max(g.x, 0.0);
     vec3 n = normalize(ro + rd * t);
@@ -1512,7 +1559,7 @@ void main() {
   float scA = 0.0;
   float scB = max(top.y, 0.0);
   int scW = 2;
-  if (ground) {
+  if (SF_GROUND(ground)) {
     scA = max(top.x, 0.0);
     scB = length(wp - ro);
     scW = 1;
@@ -1520,7 +1567,7 @@ void main() {
   vec3 ins = at_scatter(ro, rd, scA, scB, uSunDir, uAtmoSteps, scW, tv);`
       : ''
   }
-  if (ground) {
+  if (SF_GROUND(ground)) {
     ${atmo ? 'col = col * tv + ins * SUN_E * AT_PI * starColor();' : ''}
     if (uBand == 4) col = vec3(infrared(max(T, 0.25 * uTss)));
     col = bandMix(col, gains) * eyeGain;
@@ -1621,10 +1668,13 @@ void main() {
     }` : ''}
   }
   // 雲（地上から見上げる空、降りる途中に雲底より上から見下ろす地面も、ADR 0052）
-  ${regime === 'temperate' || regime === 'icy' ? `if (!(onSphere || feat != 0) || uEyeH * uRadiusKm > CL_BASE) {${SURFACE_CLOUDS}
-  }` : ''}
+  ${regimeHasSurfaceClouds(regime) ? `#if SF_PASS == 0
+  if (!(onSphere || feat != 0) || uEyeH * uRadiusKm > CL_BASE) {${SURFACE_CLOUDS}
+  }
+#endif` : ''}
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);
   fragColor = vec4(col, 1.0 - gReact);
+#endif
 }
 `;
 }
