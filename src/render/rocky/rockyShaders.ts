@@ -662,6 +662,77 @@ vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float 
   vec3 insa = at_scatter(ro, rd, 0.0, tSum / wSum, uSunDir, max(uAtmoSteps / 2, 4), 2, tva);
   return col * T + (L * tva + insa * SUN_E * AT_PI * starColor() * cloudA) * gEyeGain;
 }
+
+// ── 薄明光線・反薄明光線（ADR 0045、crepuscular.ts と同じ式）──────────────
+// 雲の影の中の空気は太陽の光を散乱しない。視線に沿って、雲の透過率 V で弱まった分の単散乱を空から引く。
+// 影は太陽に平行な柱なので、太陽の方では太陽へ、反対の空では反太陽点へ収束して見える。
+const float CREP_DIST = 150.0;
+// 点 Q から太陽へ進む光線が雲の層を通る最初の区間 [a, b]（なければ a ≥ b）
+vec2 crepCloudSegment(vec3 Q, float rB, float rT) {
+  vec2 tt = at_sphere(Q, uSunDir, rT);
+  if (tt.x > tt.y || tt.y <= 0.0) return vec2(1.0, 0.0);
+  float a = max(tt.x, 0.0);
+  float b = tt.y;
+  vec2 tb = at_sphere(Q, uSunDir, rB);
+  if (tb.x < tb.y) {
+    if (tb.x <= a && tb.y > a) a = tb.y;
+    else if (tb.x > a) b = min(b, tb.x);
+  }
+  return vec2(a, b);
+}
+// 点 Q から太陽への雲の透過率（描いている雲だけ：観測者から CL_MAXDIST の外は surfaceClouds と同じく薄れる）
+float crepCloudVis(vec3 Q, vec3 ro, vec3 east, vec3 north) {
+  float Rkm = uRadiusKm;
+  vec2 seg = crepCloudSegment(Q, 1.0 + CL_BASE / Rkm, 1.0 + CL_TOP / Rkm);
+  if (seg.y <= seg.x) return 1.0;
+  float b = min(seg.y, seg.x + 40.0 / Rkm);
+  float cover = cloudCover(normalize(Q + uSunDir * 0.5 * (seg.x + b)));
+  float sum = 0.0;
+  for (int k = 0; k < 3; k++) {
+    vec3 P = Q + uSunDir * mix(seg.x, b, (float(k) + 0.5) / 3.0);
+    vec3 off = (P - ro) * Rkm;
+    vec3 lp = vec3(dot(off, east), dot(off, north), (length(P) - 1.0) * Rkm);
+    sum += clDensity(lp, cover, false) * (1.0 - smoothstep(0.6, 1.0, length(lp.xy) / CL_MAXDIST));
+  }
+  return exp(-CL_SIGMA * sum * (b - seg.x) * Rkm / 3.0);
+}
+// 雲の影で空から欠ける光（太陽の放射照度 1、at_scatter の単散乱の項と同じ）。tMax は大気の上端まで
+vec3 crepuscularLoss(vec3 ro, vec3 rd, vec3 east, vec3 north, float tMax) {
+  if (uCloudAmount <= 0.0) return vec3(0.0);
+  float Rkm = uRadiusKm;
+  float L = min(tMax, CREP_DIST / Rkm);
+  float mu = dot(rd, uSunDir);
+  float pR = at_rayleighPhase(mu);
+  float pM = at_miePhase(mu);
+  int N = clamp(uAtmoSteps * 2, 16, 32);
+  float jit = fract(interleavedGradientNoise(gl_FragCoord.xy + 17.0) + 0.61803399 * mod(uFrame, 64.0));
+  vec3 od = vec3(0.0);
+  vec3 loss = vec3(0.0);
+  for (int i = 0; i < 32; i++) {
+    if (i >= N) break;
+    float u0 = float(i) / float(N);
+    float u1 = float(i + 1) / float(N);
+    float u = (float(i) + jit) / float(N);
+    float t = L * u * u;
+    float dt = L * (u1 * u1 - u0 * u0);
+    vec3 p = ro + rd * t;
+    float r = length(p);
+    float alt = (r - 1.0) * Rkm;
+    vec3 d = at_density(max(r - 1.0, 0.0));
+    vec3 ext = at_extinction(d) * dt;
+    // 太陽が十分高い所では、雲頂より上の空気に影は落ちない
+    bool can = alt < CL_TOP || dot(p, uSunDir) / r < 0.1;
+    if (can) {
+      float vis = crepCloudVis(p, ro, east, north);
+      if (vis < 0.999) {
+        vec3 tView = exp(-(od + 0.5 * ext));
+        loss += tView * at_sunTransmittance(p, uSunDir) * (AT_BR * d.x * pR + vec3(AT_BM_S * d.y * pM)) * (1.0 - vis) * dt;
+      }
+    }
+    od += ext;
+  }
+  return loss;
+}
 `;
 
 const SURFACE_CLOUDS = /* glsl */ `
@@ -1187,6 +1258,8 @@ void main() {
       atmo
         ? `vec2 top = at_sphere(ro, rd, AT_TOP);
     vec3 ins = at_scatter(ro, rd, 0.0, max(top.y, 0.0), uSunDir, uAtmoSteps, 2, tv);
+    ${regime === 'temperate' || regime === 'icy' ? `// 薄明光線・反薄明光線（ADR 0045）：雲の影の中の空気の分を引く
+    if (uBand != 4) ins = max(ins - crepuscularLoss(ro, rd, east, north, max(top.y, 0.0)), vec3(0.0));` : ''}
     col = ins * SUN_E * AT_PI * starColor();
     // 太陽のまわりの光暈（塵・水滴の前方への回折、K E / θ²、ADR 0042 追記）。見えている円盤の割合で弱まるので、部分日食では
     // 隠れ残った光がコロナより明るく、皆既の直前に初めてコロナが勝つ。tv は視線の透過率（太陽の近くでは太陽への透過率とほぼ同じ）
