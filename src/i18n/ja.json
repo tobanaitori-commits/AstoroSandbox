@@ -30,6 +30,7 @@
       "unknown": "種類が不明"
     },
     "telemetry": "テレメトリ",
+    "perfSummary": "性能（FPS {fps}）",
     "fps": "FPS",
     "frameTime": "フレーム時間 [ms]",
     "cpuTime": "CPU 時間/フレーム [ms]",
@@ -80,6 +81,9 @@
       "resize": "ドラッグでパネルの幅を変える（ダブルクリックで元の幅）",
       "tabs": {
         "experiment": "実験",
+        "bodies": "天体",
+        "view": "視点",
+        "info": "情報",
         "display": "表示",
         "capture": "撮影",
         "credits": "クレジット"
@@ -1562,6 +1566,7 @@
     },
     "sandbox": {
       "title": "サンドボックス：天体と時計を自由に置く",
+      "displayTitle": "サンドボックスの表示",
       "units": "長さ R☉ = 6.957×10⁵ km ／ 質量 M☉ ／ 時間 t₀ = √(R☉³/GM☉) ≈ 1593 s（G = 1, c ≈ 686.4）／ 慣性系、y が上"
     }
   },
@@ -2163,6 +2168,7 @@
       "lookFrom": "{axis} の側から見る"
     },
     "overlay": {
+      "title": "重ね描き",
       "compass": "方位",
       "gridAltAz": "地平座標の線",
       "gridEq": "赤道座標の線",

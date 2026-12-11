@@ -16,7 +16,7 @@ import { isCaptureActive, type CaptureController } from '../core/captureControll
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
 import { BhClocksControls, ClocksSpacetimeDiagram, ClocksTable } from './BhClocksControls';
 import { useClockInteraction } from './clocksMenu';
-import { AxisGizmo, DateDock, SandboxBanners, SandboxControls, SandboxTable } from './SandboxControls';
+import { AxisGizmo, DateDock, SandboxBanners, SandboxBodiesTab, SandboxDisplayTab, SandboxTable, SandboxViewTab } from './SandboxControls';
 import { useSandboxInteraction } from './sandboxMenu';
 import { BODY_CLASSES, MAX_BODIES } from '../world/bodies';
 import { TransportDock } from './TimeControls';
@@ -90,7 +90,6 @@ const EXPERIMENT_I18N: Record<ExperimentId, string> = {
   'phase0-spike': 'experiments.phase0Spike',
 };
 /** 左の列の幅（rem）。ツールバーと時間制御の帯はこの右から置く */
-const LEFT_COL_REM = 24;
 
 const SPIKE_MODES = ['A', 'B', 'C', 'scale'] as const;
 const QUALITIES: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
@@ -190,32 +189,65 @@ const EMPHASIZED_KEYS = new Set([
   'stEarthStatus',
 ]);
 
-function TelemetryPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
-  const entries = Object.entries(tel.experiment.values).filter(([k]) => k !== 'spikeMode');
+/** 性能（FPS・描画の解像度・ループの頻度）。「表示」タブで、畳んだ状態から開く */
+function PerfPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
   return (
-    <Panel title={t('hud.telemetry')} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="space-y-0.5">
-        <Row label={t('hud.fps')} value={formatNumber(Math.round(tel.fps))} emphasize />
-        <Row label={t('hud.frameTime')} value={tel.frameTimeMs.toFixed(2)} />
-        <Row label={t('hud.cpuTime')} value={tel.cpuTimeMs.toFixed(2)} />
-        <Row label={t('hud.renderScale')} value={`${tel.renderScale.toFixed(2)}x`} />
-        <Row label={t('hud.resolution')} value={`${tel.drawingBufferWidth} × ${tel.drawingBufferHeight}`} />
-      </div>
-      <div className="mt-2 space-y-0.5 border-t border-slate-800 pt-2">
-        <Row label={t('hud.physicsHz')} value={tel.physicsHz.toFixed(1)} emphasize />
-        <Row label={t('hud.publishHz')} value={tel.publishHz.toFixed(1)} />
-        <Row label={t('hud.reactHz')} value={tel.reactHz.toFixed(1)} emphasize />
-        <p className="pt-1 text-[10px] leading-snug text-slate-500">{t('hud.separationNote')}</p>
-      </div>
-      {entries.length > 0 && (
-        <div className="mt-2 space-y-0.5 border-t border-slate-800 pt-2">
-          <h3 className="mb-1 text-[10px] uppercase tracking-wider text-slate-500">{t('hud.experimentValues')}</h3>
-          {entries.map(([k, v]) => (
-            <Row key={k} label={t(`telemetry.${k}`)} value={experimentValueText(k, v, t)} emphasize={EMPHASIZED_KEYS.has(k)} />
-          ))}
+    <Panel title={t('hud.telemetry')}>
+      <details>
+        <summary className="cursor-pointer text-[11px] text-slate-400">
+          {t('hud.perfSummary', { fps: formatNumber(Math.round(tel.fps)) })}
+        </summary>
+        <div className="mt-1 space-y-0.5">
+          <Row label={t('hud.fps')} value={formatNumber(Math.round(tel.fps))} emphasize />
+          <Row label={t('hud.frameTime')} value={tel.frameTimeMs.toFixed(2)} />
+          <Row label={t('hud.cpuTime')} value={tel.cpuTimeMs.toFixed(2)} />
+          <Row label={t('hud.renderScale')} value={`${tel.renderScale.toFixed(2)}x`} />
+          <Row label={t('hud.resolution')} value={`${tel.drawingBufferWidth} × ${tel.drawingBufferHeight}`} />
         </div>
-      )}
+        <div className="mt-2 space-y-0.5 border-t border-slate-800 pt-2">
+          <Row label={t('hud.physicsHz')} value={tel.physicsHz.toFixed(1)} emphasize />
+          <Row label={t('hud.publishHz')} value={tel.publishHz.toFixed(1)} />
+          <Row label={t('hud.reactHz')} value={tel.reactHz.toFixed(1)} emphasize />
+          <p className="pt-1 text-[10px] leading-snug text-slate-500">{t('hud.separationNote')}</p>
+        </div>
+      </details>
     </Panel>
+  );
+}
+
+/** 実験の計測値（脱出速度・恒星の年齢など）。実験（サンドボックスは「天体」）タブの最後に */
+function ExperimentValuesPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
+  const entries = Object.entries(tel.experiment.values).filter(([k]) => k !== 'spikeMode');
+  if (entries.length === 0) return null;
+  return (
+    <Panel title={t('hud.experimentValues')}>
+      <div className="space-y-0.5">
+        {entries.map(([k, v]) => (
+          <Row key={k} label={t(`telemetry.${k}`)} value={experimentValueText(k, v, t)} emphasize={EMPHASIZED_KEYS.has(k)} />
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+/** 「情報」タブ：実験の説明・単位系・信頼度バッジ（元は左の列）とクレジット */
+function InfoPanel({ tel, t, i18nBase }: { tel: EngineTelemetry; t: TranslateFn; i18nBase: string }) {
+  return (
+    <>
+      <Panel title={t(`${i18nBase}.title`)}>
+        <p className="text-[10px] text-slate-500 font-mono-num">{t(`${i18nBase}.units`)}</p>
+        <SubHeading>{t('hud.badges')}</SubHeading>
+        <ul className="space-y-1">
+          {tel.experiment.badges.map((b) => (
+            <li key={b.elementKey} className="flex items-start gap-2 text-xs">
+              <BadgeChip badge={b.badge} t={t} />
+              <span className="text-slate-300">{t(b.elementKey)}</span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <CreditsPanel t={t} />
+    </>
   );
 }
 
@@ -645,8 +677,6 @@ export function Hud({
     <StellarControls tel={tel} t={t} send={send} />
   ) : activeId === 'wormhole-lab' ? (
     <WormholeControls tel={tel} t={t} send={send} />
-  ) : activeId === 'sandbox' ? (
-    <SandboxControls tel={tel} t={t} send={send} />
   ) : (
     <BhShowcaseControls tel={tel} t={t} send={send} edit={edit} />
   );
@@ -716,21 +746,84 @@ export function Hud({
     </Panel>
   );
 
-  const tabs: SideTab[] = [
-    { id: 'experiment', label: t('hud.side.tabs.experiment'), content: experimentControls },
-    { id: 'display', label: t('hud.side.tabs.display'), content: displayControls },
-    ...(capture
-      ? [{ id: 'capture', label: t('hud.side.tabs.capture'), content: <CapturePanel controller={capture} tel={tel} t={t} /> }]
-      : []),
-    { id: 'credits', label: t('hud.side.tabs.credits'), content: <CreditsPanel t={t} /> },
-  ];
+  const i18nBase = EXPERIMENT_I18N[activeId as ExperimentId] ?? 'experiments.bhShowcase';
+  const clockCount = Number(tel.experiment.state?.clocksCount) || 0;
+  // 左の列はなくし（ユーザーの要望 2026-12-12）、中身は右のパネルのタブへ：説明・バッジ → 情報、計測値 → 実験（天体）、性能 → 表示
+  const clocksPanels = (
+    <>
+      {(activeId === 'bh-showcase' || sandboxActive) && <ClocksTable tel={tel} t={t} />}
+      {sandboxActive && <SandboxTable tel={tel} t={t} send={send} />}
+      {((activeId === 'bh-showcase' && bhView === 'clocks') || ((activeId === 'bh-showcase' || sandboxActive) && clockCount > 0)) && (
+        <Panel title={t('bhShowcase.clocks.diagram')}>
+          <ClocksSpacetimeDiagram tel={tel} t={t} />
+        </Panel>
+      )}
+    </>
+  );
+  const captureTab: SideTab[] = capture
+    ? [{ id: 'capture', label: t('hud.side.tabs.capture'), content: <CapturePanel controller={capture} tel={tel} t={t} /> }]
+    : [];
+  const infoTab: SideTab = { id: 'info', label: t('hud.side.tabs.info'), content: <InfoPanel tel={tel} t={t} i18nBase={i18nBase} /> };
+  const perf = <PerfPanel tel={tel} t={t} />;
+  const tabs: SideTab[] = sandboxActive
+    ? [
+        {
+          id: 'bodies',
+          label: t('hud.side.tabs.bodies'),
+          content: (
+            <div className="flex flex-col gap-2">
+              <SandboxBodiesTab tel={tel} t={t} send={send} />
+              {clocksPanels}
+              <ExperimentValuesPanel tel={tel} t={t} />
+            </div>
+          ),
+        },
+        { id: 'view', label: t('hud.side.tabs.view'), content: <SandboxViewTab tel={tel} t={t} send={send} /> },
+        {
+          id: 'display',
+          label: t('hud.side.tabs.display'),
+          content: (
+            <div className="flex flex-col gap-2">
+              <SandboxDisplayTab tel={tel} t={t} send={send} />
+              {displayControls}
+              {perf}
+            </div>
+          ),
+        },
+        ...captureTab,
+        infoTab,
+      ]
+    : [
+        {
+          id: 'experiment',
+          label: t('hud.side.tabs.experiment'),
+          content: (
+            <div className="flex flex-col gap-2">
+              {experimentControls}
+              {clocksPanels}
+              <ExperimentValuesPanel tel={tel} t={t} />
+            </div>
+          ),
+        },
+        {
+          id: 'display',
+          label: t('hud.side.tabs.display'),
+          content: (
+            <div className="flex flex-col gap-2">
+              {displayControls}
+              {perf}
+            </div>
+          ),
+        },
+        ...captureTab,
+        infoTab,
+      ];
 
   // ツールバーの ▾ メニュー
   const experimentMenu = (): MenuItem[] => [
     { header: t('hud.experiment') },
     ...EXPERIMENT_IDS.map((id) => ({ label: t(EXPERIMENT_LABEL[id]), checked: id === activeId, action: () => onSelectExperiment(id) })),
   ];
-  const clockCount = Number(tel.experiment.state?.clocksCount) || 0;
   const addMenu =
     activeId === 'bh-showcase'
       ? (): MenuItem[] => [
@@ -769,44 +862,13 @@ export function Hud({
   const editState = tel.experiment.edit;
 
   const side = sideLayout.occupied;
-  const leftInset = `calc(${LEFT_COL_REM}rem + 1.5rem)`;
-  const centerStyle = { left: leftInset, right: side + 12 };
-  const i18nBase = EXPERIMENT_I18N[activeId as ExperimentId] ?? 'experiments.bhShowcase';
+  const centerStyle = { left: 12, right: side + 12 };
 
   return (
     <div className="pointer-events-none absolute inset-0 text-slate-200">
       {overlays}
 
-      {/* 左の列：解説（実験・単位系・信頼度）、計測（テレメトリ）、実験ごとのグラフ（ADR 0015） */}
-      <div
-        className="pointer-events-none absolute bottom-3 left-3 top-3 flex flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5"
-        style={{ width: `${LEFT_COL_REM}rem` }}
-      >
-        <Panel title={t(`${i18nBase}.title`)} className="shrink-0">
-          <p className="text-[10px] text-slate-500 font-mono-num">{t(`${i18nBase}.units`)}</p>
-          <details className="mt-2" open>
-            <summary className="cursor-pointer text-[10px] uppercase tracking-wider text-slate-500">{t('hud.badges')}</summary>
-            <ul className="mt-1 max-h-[24vh] space-y-1 overflow-y-auto">
-              {tel.experiment.badges.map((b) => (
-                <li key={b.elementKey} className="flex items-start gap-2 text-xs">
-                  <BadgeChip badge={b.badge} t={t} />
-                  <span className="text-slate-300">{t(b.elementKey)}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </Panel>
-        {(activeId === 'bh-showcase' || sandboxActive) && <ClocksTable tel={tel} t={t} />}
-        {sandboxActive && <SandboxTable tel={tel} t={t} send={send} />}
-        {((activeId === 'bh-showcase' && bhView === 'clocks') || ((activeId === 'bh-showcase' || sandboxActive) && clockCount > 0)) && (
-          <Panel title={t('bhShowcase.clocks.diagram')} className="shrink-0">
-            <ClocksSpacetimeDiagram tel={tel} t={t} />
-          </Panel>
-        )}
-        <TelemetryPanel tel={tel} t={t} />
-      </div>
-
-      {/* 上：ツールバー（左の列と右のパネルのあいだの真ん中） */}
+      {/* 上：ツールバー（画面の左端と右のパネルのあいだの真ん中） */}
       <div className="pointer-events-none absolute top-3 flex flex-col items-center gap-2" style={centerStyle}>
         <Toolbar
           t={t}
@@ -840,7 +902,7 @@ export function Hud({
         </div>
       )}
 
-      {/* 下：時間制御の帯（左の列と右のパネルのあいだの真ん中） */}
+      {/* 下：時間制御の帯（画面の左端と右のパネルのあいだの真ん中） */}
       {tel.experiment.time && (
         <div className="pointer-events-none absolute bottom-3 flex justify-center" style={centerStyle}>
           <TransportDock

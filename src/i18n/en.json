@@ -30,6 +30,7 @@
       "unknown": "unknown type"
     },
     "telemetry": "Telemetry",
+    "perfSummary": "Performance (FPS {fps})",
     "fps": "FPS",
     "frameTime": "Frame time [ms]",
     "cpuTime": "CPU time / frame [ms]",
@@ -80,6 +81,9 @@
       "resize": "Drag to resize the panel (double-click to reset)",
       "tabs": {
         "experiment": "Experiment",
+        "bodies": "Bodies",
+        "view": "View",
+        "info": "Info",
         "display": "Display",
         "capture": "Capture",
         "credits": "Credits"
@@ -1562,6 +1566,7 @@
     },
     "sandbox": {
       "title": "Sandbox: place bodies and clocks freely",
+      "displayTitle": "Sandbox display",
       "units": "Length R☉ = 6.957×10⁵ km / mass M☉ / time t₀ = √(R☉³/GM☉) ≈ 1593 s (G = 1, c ≈ 686.4) / inertial frame, y up"
     }
   },
@@ -2163,6 +2168,7 @@
       "lookFrom": "View from the {axis} side"
     },
     "overlay": {
+      "title": "Overlays",
       "compass": "Compass",
       "gridAltAz": "Alt-az grid",
       "gridEq": "Equatorial grid",

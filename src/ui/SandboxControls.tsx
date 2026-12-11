@@ -719,6 +719,34 @@ function SpaceWeatherPanel({ s, t, send }: { s: Readonly<Record<string, Telemetr
  * 視点（ADR 0033）：宇宙から見るか、天体の上に立つか。立つときは天体・緯度・経度・高度を選ぶ。
  * 岩石惑星（衛星も同じ種類）と太陽に似た恒星に立てる
  */
+/** 重ね描き（名前・線・目盛り）の入り切り。方位・地平座標の線は地表に立つときだけ */
+function OverlayPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const here = num(s.standOn) >= 0;
+  return (
+    <>
+      <SubHeading>{t('sandbox.overlay.title')}</SubHeading>
+      <div className="mt-2 flex flex-wrap gap-1">
+        {(
+          [
+            ['compass', 'ovCompass', true],
+            ['gridAltAz', 'ovGridAltAz', true],
+            ['gridEq', 'ovGridEq', false],
+            ['bodyNames', 'ovBodyNames', false],
+            ['constellationNames', 'ovConstellationNames', false],
+            ['dsoNames', 'ovDsoNames', false],
+            ['orbits', 'ovOrbits', false],
+            ['distanceGrid', 'ovDistanceGrid', false],
+          ] as const
+        )
+          .filter(([, , groundOnly]) => !groundOnly || here)
+          .map(([key, tel]) => (
+            <Checkbox key={key} checked={s[tel] === true} onChange={() => send('overlay', { [key]: s[tel] !== true ? 1 : 0 })} label={t(`sandbox.overlay.${key}`)} />
+          ))}
+      </div>
+    </>
+  );
+}
+
 function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
   const standable = rows.filter((r) => standKind(r) !== null);
   const on = num(s.standOn);
@@ -749,24 +777,6 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
         </ToggleButton>
       </div>
       {standable.length === 0 && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('sandbox.viewpoint.noStandable')}</p>}
-      <div className="mt-2 flex flex-wrap gap-1">
-        {(
-          [
-            ['compass', 'ovCompass', true],
-            ['gridAltAz', 'ovGridAltAz', true],
-            ['gridEq', 'ovGridEq', false],
-            ['bodyNames', 'ovBodyNames', false],
-            ['constellationNames', 'ovConstellationNames', false],
-            ['dsoNames', 'ovDsoNames', false],
-            ['orbits', 'ovOrbits', false],
-            ['distanceGrid', 'ovDistanceGrid', false],
-          ] as const
-        )
-          .filter(([, , groundOnly]) => !groundOnly || !!here)
-          .map(([key, tel]) => (
-            <Checkbox key={key} checked={s[tel] === true} onChange={() => send('overlay', { [key]: s[tel] !== true ? 1 : 0 })} label={t(`sandbox.overlay.${key}`)} />
-          ))}
-      </div>
       {here && (
         <>
           <label className="mt-2 block text-[11px] text-slate-400">
@@ -834,16 +844,17 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
   );
 }
 
-export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+/** 右のパネルの「天体」タブ：プリセット・天体の一覧と選んだ天体・場面・重力・置く面・宇宙天気 */
+export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
+  const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
   const rows = readSandboxBodies(s);
   const selected = num(s.selectedId);
   const focus = num(s.focusId);
   const row = rows.find((r) => r.id === selected);
-  const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
 
   return (
-    <Panel title={t('experiments.sandbox.title')}>
+    <Panel title={t('hud.side.tabs.bodies')}>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <select
         aria-label={t('hud.presets')}
@@ -868,10 +879,6 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       </select>
       {typeof s.preset === 'string' && s.preset !== '' && note(`sandbox.presets.${s.preset}.desc`)}
       <SolarGroupsPanel s={s} t={t} send={send} />
-
-      <ViewpointPanel rows={rows} s={s} t={t} send={send} />
-      <TelescopePanel s={s} t={t} send={send} />
-      {s.swAvailable === true && <SpaceWeatherPanel s={s} t={t} send={send} />}
 
       <SubHeading>{t('sandbox.bodies')}</SubHeading>
       {rows.length === 0 ? (
@@ -972,6 +979,31 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       </div>
       {note('sandbox.planeNote')}
 
+      {s.swAvailable === true && <SpaceWeatherPanel s={s} t={t} send={send} />}
+    </Panel>
+  );
+}
+
+/** 右のパネルの「視点」タブ：宇宙から見る・地上に立つ（地点・風景・流星）と望遠鏡 */
+export function SandboxViewTab({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+  const s = tel.experiment.state ?? {};
+  const rows = readSandboxBodies(s);
+  return (
+    <Panel title={t('hud.side.tabs.view')}>
+      <ViewpointPanel rows={rows} s={s} t={t} send={send} />
+      <TelescopePanel s={s} t={t} send={send} />
+    </Panel>
+  );
+}
+
+/** 右のパネルの「表示」タブ（サンドボックスの分）：重ね描き・見やすく・太陽・雲・オーロラ・波長・トーンマップ */
+export function SandboxDisplayTab({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+  const s = tel.experiment.state ?? {};
+  const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
+
+  return (
+    <Panel title={t('experiments.sandbox.displayTitle')}>
+      <OverlayPanel s={s} t={t} send={send} />
       <SubHeading>{t('sandbox.display')}</SubHeading>
       <Checkbox checked={s.exaggerate === true} onChange={() => send('exaggerate', s.exaggerate !== true)} label={t('sandbox.exaggerate')} />
       {note('sandbox.exaggerateNote')}
@@ -1052,7 +1084,7 @@ export function SandboxControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
   );
 }
 
-/** 左の列：天体と時計の表（固有時間と時計の進み） */
+/** 「天体」タブ：天体と時計の表（固有時間と時計の進み） */
 export function SandboxTable({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
   const rows = readSandboxBodies(s);
