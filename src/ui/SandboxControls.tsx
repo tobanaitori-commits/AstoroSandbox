@@ -581,7 +581,7 @@ function DatePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>
 const smallNote = (t: TranslateFn, key: string) => <p className="mt-1 text-[10px] leading-snug text-slate-500">{t(key)}</p>;
 
 /**
- * 望遠鏡（ADR 0046）：口径・焦点距離・接眼レンズ・見かけ視野・シーイング・正立。倍率・実視野などはテレメトリに
+ * 望遠鏡（ADR 0046・0050）：口径・焦点距離・接眼レンズ・見かけ視野・シーイング・中央遮蔽・羽根の幅・正立。倍率・実視野などはテレメトリに
  */
 function TelescopePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
   const on = s.scopeOn === true;
@@ -608,6 +608,8 @@ function TelescopePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryVa
           <ValueSlider label={t('sandbox.telescope.eyepiece')} range={R.eyepieceMm} value={s.scopeEyepiece} step={0.1} digits={1} log format={(v) => `${v} mm`} onChange={(v) => set('eyepieceMm', v)} />
           <ValueSlider label={t('sandbox.telescope.afov')} range={R.afovDeg} value={s.scopeAfov} step={1} digits={0} format={(v) => `${v}°`} onChange={(v) => set('afovDeg', v)} />
           <ValueSlider label={t('sandbox.telescope.seeing')} range={R.seeingArcsec} value={s.scopeSeeing} step={0.1} digits={1} format={(v) => `${v}″`} onChange={(v) => set('seeingArcsec', v)} />
+          <ValueSlider label={t('sandbox.telescope.obstruction')} range={R.obstruction} value={s.scopeObstruction} step={0.01} digits={2} format={(v) => v} onChange={(v) => set('obstruction', v)} />
+          <ValueSlider label={t('sandbox.telescope.vane')} range={R.vaneMm} value={s.scopeVane} step={0.1} digits={1} format={(v) => `${v} mm`} onChange={(v) => set('vaneMm', v)} />
         </>
       )}
       <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.telescope.note')}</p>

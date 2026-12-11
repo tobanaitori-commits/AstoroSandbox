@@ -20,6 +20,8 @@
 import { SKY_BODY_MAX } from '../sandbox/skyBodies';
 import { GLSL_EARTH } from './earthTexture';
 import { GLSL_MOON } from './moonTexture';
+import { GLSL_PLANET_MAPS } from './planetMapTexture';
+import { RING_TAU } from '../compact/compactShaders';
 import { GLSL_CLOUD_AMOUNT } from './cloudAmount';
 import { GLSL_CLOUD_WEATHER } from './cloudWeather';
 import { AURORA_SPACE_GAIN, AURORA_STEPS_SPACE, GLSL_AURORA } from './auroraGlsl';
@@ -213,6 +215,8 @@ function surface(regime: PlanetRegime): string {
   // 極冠（CO₂ と水の氷）
   float cap = smoothstep(0.88, 0.92, abs(n.y) + 0.06 * (p1FbmRot(q * 2.0 + uSeed, 4) - 0.5));
   albedo = mix(albedo, vec3(0.78, 0.76, 0.74), cap);
+  // 火星（ADR 0050）：USGS Viking MDIM 2.1 のカラー（極冠も地図のまま）。細かい起伏は作ったクレーターのまま
+  if (uPlanetMap > 0.5 && uPlanetMapsOn.x > 0.5) albedo = pmMars(q, -1.0);
   vec3 col = albedo * groundIllum(n, nb, uSunDir) * SUN_E * starColor();
   col = aerial(col, vWorld, V);
   float T = localTemp(max(dot(nb, uSunDir), 0.0));
@@ -422,6 +426,9 @@ ${atmo ? atmosphereGlsl(atmo, { eclipse: true }) : GLSL_ECLIPSE}
 ${atmo ? ATMO_HELPERS : ''}
 ${GLSL_EARTH}
 ${GLSL_MOON}
+${GLSL_PLANET_MAPS}
+${RING_TAU}
+uniform float uPlanetMap; // 近接描画の地図（ADR 0050）：1 火星
 ${regime === 'temperate' || regime === 'icy' ? cloudGlsl(regime) : ''}
 ${regime === 'temperate' ? GLSL_AURORA : ''}
 ${shadeGlsl(regime)}
@@ -869,6 +876,8 @@ uniform vec4 uSkyB[${SKY_BODY_MAX}];
 uniform mat3 uSkyBM[${SKY_BODY_MAX}];
 // rgb = アルベド、w = 見え方（0 ランベルト・1 月と同じ Lommel–Seeliger・2 地球の画像）
 uniform vec4 uSkyBAlb[${SKY_BODY_MAX}];
+// 地図のある惑星（ADR 0050）：x 極半径 / 赤道半径、y 環があるか（1/0）
+uniform vec2 uSkyBShape[${SKY_BODY_MAX}];
 uniform int uSkyBN;
 // 立っている惑星（半径 1、原点）の影（月食、ADR 0038。src/physics/eclipse.ts の planetShadowLight と同じ式）：
 // rgb = 恒星の円盤の見えている割合（白）＋ 大気で屈折した赤い光（満月に対する比）
@@ -894,11 +903,120 @@ vec3 sf_planetShadow(vec3 P) {
   vec3 rc = mix(vec3(1.0, 0.2, 0.05), vec3(1.0, 0.5, 0.22), clamp(u, 0.0, 1.0));
   return vec3(white) + red * rc / dot(rc, vec3(0.2126, 0.7152, 0.0722));
 }
+// 扁平楕円体（赤道半径 1、極半径 b）が p から向き l を遮るか（compactShaders の planetShadow と同じ）
+float sf_ellShadow(vec3 p, vec3 l, float b) {
+  vec3 o = vec3(p.x, p.y / b, p.z);
+  vec3 d = vec3(l.x, l.y / b, l.z);
+  float A = dot(d, d);
+  float B = dot(o, d);
+  float disc = B * B - A * (dot(o, o) - 1.0);
+  if (disc <= 0.0 || B > 0.0) return 1.0;
+  return 1.0 - smoothstep(0.0, 0.012 * A, disc);
+}
+// 地図のある惑星（ADR 0050）：その天体の座標（uSkyBM、+y が自転軸）で扁平楕円体と環の面を光線で解く。
+// 面はランベルト反射、環は近接描画（compactShaders の ringFragment）と同じ単散乱の I/F と表示の係数、環と惑星の互いの影
+void sf_mapped(int i, vec3 ro, vec3 rd, float pa, inout vec3 L, inout float cover) {
+  float R = uSkyB[i].w;
+  vec3 C = uSkyB[i].xyz;
+  mat3 M = uSkyBM[i];
+  float lm = length(C - ro);
+  float beta = asin(min(1.0, R / lm));
+  float w = max(beta, pa);
+  float dim = min(1.0, (beta / w) * (beta / w));
+  // 1 画素の大きさ（赤道半径の単位）
+  float pr = pa / max(beta, 1e-9);
+  vec3 o = M * (ro - C) / R;
+  vec3 d = M * rd;
+  vec3 S = M * uSunDir;
+  float ob = uSkyBShape[i].x;
+  bool ringed = uSkyBShape[i].y > 0.5;
+  float mode = uSkyBAlb[i].w;
+  vec3 os = vec3(o.x, o.y / ob, o.z);
+  vec3 ds = vec3(d.x, d.y / ob, d.z);
+  float A = dot(ds, ds);
+  float B = dot(os, ds);
+  // 遠い天体（数千半径）では B² − A(|o|² − 1) が float32 で桁落ちするので、視線にいちばん近い点 pc から求める
+  vec3 pc = os - ds * (B / A);
+  float h2 = dot(pc, pc);
+  float disc = A * (1.0 - h2);
+  float h = sqrt(h2);
+  float kP = clamp(0.5 + (1.0 - h) / pr, 0.0, 1.0) * dim;
+  float sq = sqrt(max(disc, 0.0)) / A;
+  float tP = -B / A - sq;
+  vec3 Li = vec3(0.0);
+  if (kP > 0.0 && tP > 0.0) {
+    vec3 ps = pc - ds * sq;
+    if (disc <= 0.0) ps = normalize(ps);
+    vec3 p = vec3(ps.x, ps.y * ob, ps.z);
+    vec3 N = normalize(vec3(ps.x, ps.y / ob, ps.z));
+    float lod = clamp(log2(650.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0);
+    vec3 a = uSkyBAlb[i].rgb;
+    if (mode < 4.5) {
+      if (uPlanetMapsOn.x > 0.5) a = pmMars(normalize(p), lod);
+    } else if (mode < 5.5) {
+      if (uPlanetMapsOn.y > 0.5) a = pmJupiter(normalize(p), lod);
+    } else {
+      // 縞（平均の輝度は SATURN_MEAN_ALBEDO）
+      a = pmSaturn(N.y) * (0.97 + 0.06 * p1Noise(vec3(N.y * 180.0, 0.3, 0.7)));
+    }
+    float ringLight = 1.0;
+    if (ringed && abs(S.y) > 1e-3) {
+      float s = -p.y / S.y;
+      if (s > 0.0) ringLight = exp(-ringTau(length(p.xz + s * S.xz), 0.0) / abs(S.y));
+    }
+    Li = a * max(dot(N, S), 0.0) * ringLight * SUN_E * starColor();
+  } else {
+    kP = 0.0;
+  }
+  // 環（y = 0 の面）
+  float aR = 0.0;
+  vec3 Lr = vec3(0.0);
+  float tR = abs(d.y) > 1e-6 ? -o.y / d.y : -1.0;
+  if (ringed && tR > 0.0) {
+    vec3 q = o + d * tR;
+    float r = length(q.xz);
+    float dr = pr / max(abs(d.y), 0.05);
+    float tau = ringTau(r, 1.0 - smoothstep(0.004, 0.02, dr));
+    if (tau > 0.0) {
+      aR = clamp(1.0 - exp(-tau / max(abs(d.y), 0.08)), 0.0, 0.97);
+      float mu = max(abs(d.y), 0.02);
+      float mu0 = max(abs(S.y), 0.02);
+      bool litSide = -d.y * S.y > 0.0;
+      float cosTh = dot(d, S);
+      float fd = tau < 0.2 ? 0.35 : 0.03;
+      float g1 = 1.0 + 0.09 + 0.6 * cosTh;
+      float g2 = 1.0 + 0.49 - 1.4 * cosTh;
+      float wP = (1.0 - fd) * 0.55 * (1.0 - 0.09) / pow(max(g1, 1e-4), 1.5) + fd * 0.6 * (1.0 - 0.49) / pow(max(g2, 1e-4), 1.5);
+      float IF;
+      if (litSide) IF = wP * mu0 / (4.0 * (mu + mu0)) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
+      else if (abs(mu - mu0) < 1e-4) IF = wP * mu0 * tau / (4.0 * mu * mu) * exp(-tau / mu);
+      else IF = wP * mu0 / (4.0 * (mu - mu0)) * (exp(-tau / mu) - exp(-tau / mu0));
+      vec3 tint = mix(vec3(0.55, 0.46, 0.38), vec3(0.92, 0.84, 0.70), smoothstep(1.45, 1.65, r));
+      tint = mix(tint, vec3(0.74, 0.73, 0.70), smoothstep(1.98, 2.05, r));
+      // 近接描画の表示の係数 11 を、面の明るさの係数 1.15 で割って空の天体の尺度に [ILLUSTRATIVE]
+      Lr = tint * (9.6 * IF * sf_ellShadow(q, S, ob)) * SUN_E * starColor();
+      aR *= dim;
+    }
+  }
+  bool ringBehind = kP > 0.0 && disc > 0.0 && tR > tP;
+  if (ringBehind) {
+    L = mix(L, Lr, aR);
+    L = mix(L, Li, kP);
+  } else {
+    L = mix(L, Li, kP);
+    L = mix(L, Lr, aR);
+  }
+  cover = max(cover, max(kP, aR));
+}
 float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
   L = vec3(0.0);
   float cover = 0.0;
   for (int i = 0; i < ${SKY_BODY_MAX}; i++) {
     if (i >= uSkyBN) break;
+    if (uSkyBAlb[i].w > 3.5) {
+      sf_mapped(i, ro, rd, pa, L, cover);
+      continue;
+    }
     vec3 dm = uSkyB[i].xyz - ro;
     float lm = length(dm);
     vec3 c = dm / lm;

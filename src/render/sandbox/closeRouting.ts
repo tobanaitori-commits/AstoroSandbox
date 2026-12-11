@@ -33,6 +33,24 @@ export function isMoonLike(d: DerivedBody, climate: PlanetClimate): boolean {
   return Math.abs(d.mass / MOON_MASS - 1) < 0.05 && Math.abs(d.radius / KM / MOON_RADIUS_KM - 1) < 0.05 && climate.regime === 'airless';
 }
 
+/**
+ * 実際の地図・色を貼る惑星（ADR 0050）：火星・木星・土星と同じ質量・赤道半径（±5%）の惑星。
+ * 火星 = USGS Viking MDIM 2.1 のカラー、木星 = Cassini の全球地図（PIA07782）、土星 = Cassini の写真（PIA06193）の緯度ごとの色
+ */
+export type PlanetMap = 'mars' | 'jupiter' | 'saturn';
+const PLANET_MAPS: readonly { map: PlanetMap; earthMasses: number; radiusKm: number }[] = [
+  { map: 'mars', earthMasses: 0.107448, radiusKm: 3389.5 },
+  { map: 'jupiter', earthMasses: 317.83, radiusKm: 71492 },
+  { map: 'saturn', earthMasses: 95.18, radiusKm: 60268 },
+];
+export function planetMapOf(spec: BodySpec, d: DerivedBody): PlanetMap | null {
+  if (spec.class !== 'planet') return null;
+  for (const m of PLANET_MAPS) {
+    if (Math.abs(d.mass / (m.earthMasses * EARTH_MASS) - 1) < 0.05 && Math.abs(d.radius / KM / m.radiusKm - 1) < 0.05) return m.map;
+  }
+  return null;
+}
+
 /** 近接描画の種類：compact-objects の 3 種と、太陽（sun-showcase の SunScene、ADR 0025）、岩石惑星（RockyScene、ADR 0027 V4） */
 export type CloseKind = CompactSceneView | 'sun' | 'rocky';
 
@@ -94,6 +112,8 @@ export interface CloseViewParams {
   displayTime: number | null;
   /** 自転軸（慣性系、単位ベクトル）。惑星は (0, cos ε, −sin ε)（黄道 J2000 の座標系で、地球の ε で天の北極、ADR 0028）、ほかは +y */
   spinAxis: [number, number, number];
+  /** 実際の地図を貼る惑星（ADR 0050）。null は作った模様 */
+  map: PlanetMap | null;
   /** 岩石惑星だけ：気候の区分、自転角 [rad]（世界の時刻の実際の自転）、恒星の有効温度 [K]、希釈係数 S S₀ / (σ T⋆⁴) */
   /** earth：地球の実際の地表の画像（NASA Blue Marble）を貼るか（isEarthLike）。nucleus：彗星の核（暗い地表、ADR 0037） */
   rocky?: { climate: PlanetClimate; spin: number; starTeffK: number; dilution: number; sunAngularRadius: number; earth: boolean; nucleus: boolean; moon: boolean };
@@ -125,6 +145,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     ring: false,
     displayTime: null,
     spinAxis: [0, 1, 0],
+    map: planetMapOf(spec, d),
   };
   if (spec.class === 'planet' && spec.obliquityDeg !== 0) out.spinAxis = spinAxisOf(spec.obliquityDeg, spec.poleLonDeg);
   if (view === 'rocky' && (spec.class === 'planet' || spec.class === 'comet')) {

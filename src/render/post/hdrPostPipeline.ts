@@ -342,6 +342,22 @@ void main() {
 }
 `;
 
+/** 望遠鏡の環の数・光条の片側のタップ数（ADR 0050） */
+export const SCOPE_RINGS = 5;
+export const SCOPE_SPIKE_TAPS = 24;
+
+/** 望遠鏡の像の形（後処理に渡す値）。shiftPx は像の揺れ [px]、rings は明環（半径 [px]・エネルギー）、spikeW は光条の片側 1 タップの重み（線 2 本の縦横） */
+export interface ScopePost {
+  sigmaPx: number;
+  radius: number;
+  flip: boolean;
+  shiftPx?: readonly [number, number];
+  core?: number;
+  rings?: readonly { rPx: number; energy: number }[];
+  spikeStepPx?: number;
+  spikeW?: readonly number[];
+}
+
 /**
  * 望遠鏡の星の像（ADR 0046）：回折とシーイングの像をガウス関数（σ [px]）で近似して 1 方向にぼかす（縦と横の 2 回）[APPROXIMATION]
  */
@@ -350,19 +366,59 @@ ${GLSL_HEAD}
 uniform sampler2D uSrc;
 uniform vec2 uStep;
 uniform float uSigma;
+uniform vec2 uShift;
 void main() {
   float R = ceil(3.0 * uSigma);
   float k = -0.5 / (uSigma * uSigma);
   vec3 acc = vec3(0.0);
   float ws = 0.0;
+  // 像の揺れ（ADR 0050）：uShift [uv] だけずらして読む
+  vec2 uv = vUv - uShift;
   for (int i = -64; i <= 64; i++) {
     float x = float(i);
     if (abs(x) > R) continue;
     float w = exp(k * x * x);
-    acc += texture(uSrc, vUv + x * uStep).rgb * w;
+    acc += texture(uSrc, uv + x * uStep).rgb * w;
     ws += w;
   }
   fragColor = vec4(acc / ws, 1.0);
+}
+`;
+
+/**
+ * 望遠鏡の像の環と光条（ADR 0050）：ぼかした像から、明環の半径の円周（16 方向）と光条の線（画面の縦横）に沿って集める。
+ * 中心の山の重み uCore + 環のエネルギー + 光条の割合 = 1（光の量を保つ）。画素より細い環は中心の山に含める
+ */
+const scopeHaloFrag = /* glsl */ `
+${GLSL_HEAD}
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform float uCore;
+uniform vec4 uRings[${SCOPE_RINGS}];
+uniform int uRingN;
+uniform float uSpikeW[${SCOPE_SPIKE_TAPS}];
+uniform int uSpikeN;
+uniform float uSpikeStep;
+void main() {
+  vec3 acc = texture(uSrc, vUv).rgb * uCore;
+  for (int r = 0; r < ${SCOPE_RINGS}; r++) {
+    if (r >= uRingN) break;
+    vec4 R = uRings[r];
+    vec3 s = vec3(0.0);
+    for (int a = 0; a < 16; a++) {
+      float th = (float(a) + 0.5 * float(r)) * 0.39269908;
+      s += texture(uSrc, vUv + R.x * vec2(cos(th), sin(th)) * uTexel).rgb;
+    }
+    acc += s * (R.y / 16.0);
+  }
+  for (int j = 0; j < ${SCOPE_SPIKE_TAPS}; j++) {
+    if (j >= uSpikeN) break;
+    float t = float(j + 1) * uSpikeStep;
+    vec3 s = texture(uSrc, vUv + vec2(t, 0.0) * uTexel).rgb + texture(uSrc, vUv - vec2(t, 0.0) * uTexel).rgb
+           + texture(uSrc, vUv + vec2(0.0, t) * uTexel).rgb + texture(uSrc, vUv - vec2(0.0, t) * uTexel).rgb;
+    acc += s * uSpikeW[j];
+  }
+  fragColor = vec4(acc, 1.0);
 }
 `;
 
@@ -395,9 +451,10 @@ export class HdrPostPipeline {
    * 望遠鏡（ADR 0046）：星の像の σ [px]（回折とシーイング）、視野の円の半径（画面の縦の半分 = 1）、倒立像。null なら使わない。
    * ぼかしは float のバッファがあるときだけ
    */
-  scope: { sigmaPx: number; radius: number; flip: boolean } | null = null;
+  scope: ScopePost | null = null;
   private scopeTargets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null = null;
   private readonly scopeMat: THREE.ShaderMaterial;
+  private readonly haloMat: THREE.ShaderMaterial;
 
   private readonly history: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null;
   private down: THREE.WebGLRenderTarget[] = [];
@@ -492,7 +549,17 @@ export class HdrPostPipeline {
       uToneMap: { value: 0 },
       uScope: { value: new THREE.Vector4() },
     });
-    this.scopeMat = makeMaterial(scopeBlurFrag, { uSrc: { value: null }, uStep: { value: new THREE.Vector2() }, uSigma: { value: 1 } });
+    this.scopeMat = makeMaterial(scopeBlurFrag, { uSrc: { value: null }, uStep: { value: new THREE.Vector2() }, uSigma: { value: 1 }, uShift: { value: new THREE.Vector2() } });
+    this.haloMat = makeMaterial(scopeHaloFrag, {
+      uSrc: { value: null },
+      uTexel: { value: new THREE.Vector2() },
+      uCore: { value: 1 },
+      uRings: { value: Array.from({ length: SCOPE_RINGS }, () => new THREE.Vector4()) },
+      uRingN: { value: 0 },
+      uSpikeW: { value: new Array<number>(SCOPE_SPIKE_TAPS).fill(0) },
+      uSpikeN: { value: 0 },
+      uSpikeStep: { value: 1 },
+    });
     this.meterMat = makeMaterial(meterFrag, { uSrc: { value: null }, uBase: { value: 1 }, uDecodeLdr: { value: 0 } });
     this.adaptMat = makeMaterial(adaptFrag, { uMeter: { value: null }, uPrev: { value: null }, uDt: { value: 0 }, uReset: { value: 1 } });
     if (this.supportsFloat) {
@@ -681,7 +748,9 @@ export class HdrPostPipeline {
 
     // 1'') 望遠鏡の星の像のぼかし（縦・横の 2 回、σ は 21 px まで：3σ が 64 タップに収まる）
     const sc = this.scope;
-    if (sc && sc.sigmaPx > 0.3 && this.supportsFloat) {
+    const shifted = !!sc?.shiftPx && (sc.shiftPx[0] !== 0 || sc.shiftPx[1] !== 0);
+    const halo = !!sc && this.supportsFloat && ((sc.rings?.length ?? 0) > 0 || (sc.spikeW?.length ?? 0) > 0);
+    if (sc && (sc.sigmaPx > 0.3 || shifted || halo) && this.supportsFloat) {
       if (!this.scopeTargets || this.scopeTargets[0].width !== this.width || this.scopeTargets[0].height !== this.height) {
         this.scopeTargets?.forEach((t) => t.dispose());
         const make = () =>
@@ -698,14 +767,32 @@ export class HdrPostPipeline {
         this.scopeTargets = [make(), make()];
       }
       const su = this.scopeMat.uniforms;
-      su.uSigma.value = Math.min(sc.sigmaPx, 21);
+      su.uSigma.value = Math.min(Math.max(sc.sigmaPx, 0.3), 21);
       su.uSrc.value = resolved;
       (su.uStep.value as THREE.Vector2).set(1 / this.width, 0);
+      (su.uShift.value as THREE.Vector2).set((sc.shiftPx?.[0] ?? 0) / this.width, 0);
       this.pass(renderer, this.scopeMat, this.scopeTargets[0]);
       su.uSrc.value = this.scopeTargets[0].texture;
       (su.uStep.value as THREE.Vector2).set(0, 1 / this.height);
+      (su.uShift.value as THREE.Vector2).set(0, (sc.shiftPx?.[1] ?? 0) / this.height);
       this.pass(renderer, this.scopeMat, this.scopeTargets[1]);
       resolved = this.scopeTargets[1].texture;
+      if (halo) {
+        const hu = this.haloMat.uniforms;
+        hu.uSrc.value = resolved;
+        (hu.uTexel.value as THREE.Vector2).set(1 / this.width, 1 / this.height);
+        hu.uCore.value = sc.core ?? 1;
+        const rings = (sc.rings ?? []).slice(0, SCOPE_RINGS);
+        rings.forEach((r, i) => (hu.uRings.value as THREE.Vector4[])[i].set(r.rPx, r.energy, 0, 0));
+        hu.uRingN.value = rings.length;
+        const sw = (sc.spikeW ?? []).slice(0, SCOPE_SPIKE_TAPS);
+        const arr = hu.uSpikeW.value as number[];
+        for (let i = 0; i < SCOPE_SPIKE_TAPS; i++) arr[i] = sw[i] ?? 0;
+        hu.uSpikeN.value = sw.length;
+        hu.uSpikeStep.value = sc.spikeStepPx ?? 1;
+        this.pass(renderer, this.haloMat, this.scopeTargets[0]);
+        resolved = this.scopeTargets[0].texture;
+      }
     }
 
     // 2) ブルーム
@@ -769,6 +856,7 @@ export class HdrPostPipeline {
     this.accum = null;
     this.scopeTargets?.forEach((t) => t.dispose());
     this.scopeMat.dispose();
+    this.haloMat.dispose();
     for (const t of [...this.down, ...this.up]) t.dispose();
     this.quad.geometry.dispose();
     this.meter?.dispose();

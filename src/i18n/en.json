@@ -1176,7 +1176,10 @@
     "sbFlare": "Flare evolution: GOES light curve (Gaussian rise and exponential decay, longer for larger flares), Neupert effect (impulsive phase = derivative of the rise), ribbon separation slowing with τ = 30 min, loop cooling (X-ray → UV → Hα)",
     "sbFlareShape": "Flare shape: J-shaped, sheared and wiggling ribbons, loop strands, coronal rain and the δ-spot pair are illustrative. The site is a fictional active region placed from the CME direction",
     "sbTelescopeOptics": "Telescope optics: magnification = F/f_e, exit pupil = D/M, diffraction resolution 1.22 λ/D (λ = 550 nm)",
-    "sbTelescopePsf": "Star images are a Gaussian whose FWHM is the quadrature sum of diffraction and seeing (no Airy rings). True field ≈ apparent field ÷ magnification; limiting magnitude 2.7 + 5 log D is empirical",
+    "sbTelescopePsf": "Star images: the core is a Gaussian (quadrature sum of the diffraction core and the short-exposure seeing with image motion removed). Airy rings (with central obstruction) put their energy on circles at the bright-ring radii; spider spikes take the vane-area fraction of the light (Babinet) spread along lines as sinc². Image motion uses the Noll (1976) tilt rms and a random process with correlation time D / 10 m/s (at least 0.05 s). True field ≈ apparent field ÷ magnification; limiting magnitude 2.7 + 5 log D is empirical",
+    "sbTelescopeBoil": "The seeing size fluctuation (±15 %, 0.12 s) and the spike orientation (screen axes) are illustrative",
+    "sbPlanetMaps": "Planet maps: Mars from USGS Viking MDIM 2.1, Jupiter from the Cassini global map (PIA07782, December 2000). Mean luminance scaled to the geometric albedo (Mars 0.17, Jupiter 0.52). Jupiter's cloud longitudes and layout do not match the actual date",
+    "sbSaturnBands": "Saturn bands: per-latitude colors measured on the southern hemisphere of a Cassini photo (PIA06193). The north mirrors the south, with no longitudinal structure",
     "sbEntry": "Atmospheric entry: relative speed and angle when reaching the surface (the difference from the top of the atmosphere is ignored). For Earth-like atmospheres only, the burst altitude uses the same entry model as comet-showcase (exponential atmosphere, drag, ablation, pancake fragmentation). Strength: 10⁴ Pa for comets, 1.5 MPa otherwise. The impactor is absorbed by the planet (mass and momentum conserved)",
     "sbBreakup": "Comet tidal breakup: inside the Roche limit, once tidal stress exceeds the 30 Pa strength, the nucleus splits into 21 equal pieces. The pieces are test particles with no gravity and do not collide with each other (in reality they re-accrete under their own gravity)"
   },
@@ -1493,6 +1496,10 @@
     "sbScopeSurface": "Telescope: surface brightness (naked eye = 1)",
     "sbScopeLimitMag": "Telescope: limiting magnitude (rough)",
     "sbScopeUseful": "Telescope: magnification check",
+    "sbScopeTiltArcsec": "Telescope: image motion (rms per axis) [″]",
+    "sbScopeShortArcsec": "Telescope: star FWHM without image motion [″]",
+    "sbScopeCore": "Telescope: light fraction in the central peak (Airy, obstruction, spikes)",
+    "sbScopeSpike": "Telescope: light fraction in the spikes",
     "sbTdeFallbackDays": "TDE: first debris return t_fb [days]",
     "sbTdeSincePeriDays": "TDE: time since periapsis [days]",
     "sbTdeRateMsunYr": "TDE: fallback rate [M☉/yr]"
@@ -2063,7 +2070,9 @@
       "eyepiece": "Eyepiece focal length",
       "afov": "Eyepiece apparent field",
       "seeing": "Seeing (FWHM of star blur)",
-      "note": "Magnification = focal length ÷ eyepiece; true field ≈ apparent field ÷ magnification. Star images are blurred by diffraction (Airy disc) and atmospheric seeing (diffraction only where there is no atmosphere). When the exit pupil is smaller than the eye pupil (7 mm), the surface brightness of the Moon and planets drops, but the eye adapts, so the screen brightness is kept (shown in telemetry). A normal telescope image is upside down and reversed. Ctrl + wheel changes the eyepiece. Baked faint stars (fainter than magnitude 6.5) blur at high magnification, and stars down to the limiting magnitude are not added.",
+      "obstruction": "Central obstruction (secondary ÷ aperture)",
+      "vane": "Spider vane width (0 = no vanes)",
+      "note": "Magnification = focal length ÷ eyepiece; true field ≈ apparent field ÷ magnification. Star images are blurred by diffraction (Airy disc and rings; a central obstruction brightens the rings) and atmospheric seeing, and the image dances (diffraction only where there is no atmosphere). The vanes holding a Newtonian secondary make cross-shaped spikes on bright stars and planets (a refractor has obstruction 0 and vanes 0). At high magnification Jupiter's belts, Saturn's rings and Mars's markings show (real maps). When the exit pupil is smaller than the eye pupil (7 mm), the surface brightness of the Moon and planets drops, but the eye adapts, so the screen brightness is kept (shown in telemetry). A normal telescope image is upside down and reversed. Ctrl + wheel changes the eyepiece. Baked faint stars (fainter than magnitude 6.5) blur at high magnification, and stars down to the limiting magnitude are not added (the bundled catalog reaches about magnitude 9).",
       "overMag": "Too much magnification (over 2 × aperture in mm: the image only gets dimmer and blurrier)",
       "underMag": "Too little magnification (the exit pupil is larger than the eye pupil; some light is lost)",
       "okMag": "Useful magnification"
@@ -2196,6 +2205,9 @@
       "nasaBlueMarble": "Cloud-free image of Earth's surface (July 2004). Used on a temperate planet with Earth's mass and size. The land/water mask was derived from the image colours.",
       "nasaBlackMarble": "City lights on Earth's night side (2016). The faint land background was subtracted to keep only the lights, then reduced to 4096×2048",
       "usgsMoon": "Lunar surface maps. The reflectance (Clementine 750 nm) was read row by row and reduced to 4096×2048, data gaps were filled from their surroundings, and latitudes beyond 66° were set to the mean highland brightness (polar images are full of shadows). Terrain slopes (east–west and north–south) were computed from the LOLA elevation model (2304×1152)",
+      "usgsMars": "Mars surface map (Viking MDIM 2.1 color). Fetched at 4096×2048 from the USGS map server and reduced to 2048×1024. Scaled so the global mean luminance equals a geometric albedo of 0.17",
+      "nasaJupiterCassini": "Jupiter global map (Cassini, December 2000). Reduced from 3601×1801 to 2048×1024 and scaled to a mean geometric albedo of 0.52. The clouds change daily, so longitudes are not matched to the actual date",
+      "nasaSaturnCassini": "Saturn band colors. Linear colors were measured per latitude on the southern hemisphere of the photo (center and tilt B = −14.8° from a fit to the ring ellipse); the northern hemisphere mirrors the south (illustrative). ±2° around the equator is interpolated",
       "astronomyEngine": "Ephemeris for the dated Solar System (VSOP87 planets; positions and velocities of the Moon, Pluto and the Galilean moons; spin axes; Greenwich sidereal time). Used unmodified via the npm package astronomy-engine.",
       "jplSsd": "Positions and velocities of planetary moons, dwarf planets, asteroids, comets, spacecraft and artificial satellites (Horizons values, fitted or thinned and bundled in src/data/ephem), small-body diameters, masses and rotation periods (SBDB), and satellite mean elements, masses and radii. Built by scripts/buildSatellites.ts, buildSmallBodies.ts, buildProbes.ts and buildArtificial.ts."
     }

@@ -26,20 +26,26 @@ export interface TelescopeSetup {
   afovDeg: number;
   /** シーイングの半値全幅 [arcsec]（大気の外では 0） */
   seeingArcsec: number;
+  /** 中央遮蔽（副鏡の直径 / 口径、0 は屈折、ADR 0050） */
+  obstruction: number;
+  /** スパイダーの羽根（4 本の十字）の幅 [mm]（0 は羽根なし、ADR 0050） */
+  vaneMm: number;
 }
 
-/** 範囲と既定（口径 200 mm・f/6 のニュートン式、10 mm・52° のプレッスル、シーイング 2″） */
+/** 範囲と既定（口径 200 mm・f/6 のニュートン式（副鏡 0.25・羽根 1 mm）、10 mm・52° のプレッスル、シーイング 2″） */
 export const TELESCOPE_RANGES = {
   apertureMm: { min: 50, max: 1000, default: 200 },
   focalMm: { min: 300, max: 5000, default: 1200 },
   eyepieceMm: { min: 3, max: 40, default: 10 },
   afovDeg: { min: 40, max: 100, default: 52 },
   seeingArcsec: { min: 0.3, max: 5, default: 2 },
+  obstruction: { min: 0, max: 0.5, default: 0.25 },
+  vaneMm: { min: 0, max: 4, default: 1 },
 } as const;
 
 export function defaultTelescope(): TelescopeSetup {
   const r = TELESCOPE_RANGES;
-  return { apertureMm: r.apertureMm.default, focalMm: r.focalMm.default, eyepieceMm: r.eyepieceMm.default, afovDeg: r.afovDeg.default, seeingArcsec: r.seeingArcsec.default };
+  return { apertureMm: r.apertureMm.default, focalMm: r.focalMm.default, eyepieceMm: r.eyepieceMm.default, afovDeg: r.afovDeg.default, seeingArcsec: r.seeingArcsec.default, obstruction: r.obstruction.default, vaneMm: r.vaneMm.default };
 }
 
 export function clampTelescope(t: Partial<TelescopeSetup>, base: TelescopeSetup = defaultTelescope()): TelescopeSetup {

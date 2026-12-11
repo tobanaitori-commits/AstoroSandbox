@@ -1,5 +1,5 @@
 import type { PlanetRegime } from '../../physics/planetClimate';
-import type { CloseKind } from './closeRouting';
+import type { CloseKind, PlanetMap } from './closeRouting';
 
 /**
  * 地表から見上げる空の近い天体（ADR 0036）：月から見た地球、地球から見た月、衛星から見た親の惑星などを、
@@ -20,24 +20,56 @@ export interface SkyBodyCandidate {
   radius: number;
 }
 
-export function selectSkyBodies<T extends SkyBodyCandidate>(observer: readonly number[], list: readonly T[], exclude: ReadonlySet<number>): (T & { beta: number })[] {
+/**
+ * 円盤に描く見かけの半径の下限 [rad]：ふだんは SKY_BODY_MIN_RAD、望遠鏡で画素が小さいときは画素の 1.5 倍（ADR 0050）。
+ * pixelAngle：1 画素の角 [rad]
+ */
+export function skyBodyMinRad(pixelAngle: number): number {
+  return Math.min(SKY_BODY_MIN_RAD, 1.5 * pixelAngle);
+}
+
+export function selectSkyBodies<T extends SkyBodyCandidate>(
+  observer: readonly number[],
+  list: readonly T[],
+  exclude: ReadonlySet<number>,
+  minRad: number = SKY_BODY_MIN_RAD,
+  /** 視野（カメラの向き・半角 [rad]）。この中に見える天体を大きさより先に選ぶ（望遠鏡で向けた惑星が 5 番目で落ちないように、ADR 0050） */
+  view?: { dir: readonly number[]; halfAngle: number },
+): (T & { beta: number })[] {
   const out: (T & { beta: number })[] = [];
   for (const b of list) {
     if (exclude.has(b.id) || !(b.radius > 0)) continue;
     const d = Math.hypot(b.pos[0] - observer[0], b.pos[1] - observer[1], b.pos[2] - observer[2]);
     if (!(d > b.radius)) continue;
     const beta = Math.asin(Math.min(1, b.radius / d));
-    if (beta >= SKY_BODY_MIN_RAD) out.push({ ...b, beta });
+    if (beta >= minRad) out.push({ ...b, beta });
   }
-  out.sort((a, b) => b.beta - a.beta);
+  const inView = (b: T & { beta: number }): boolean => {
+    if (!view) return false;
+    const d = [b.pos[0] - observer[0], b.pos[1] - observer[1], b.pos[2] - observer[2]];
+    const n = Math.hypot(d[0], d[1], d[2]) * Math.hypot(view.dir[0], view.dir[1], view.dir[2]);
+    const c = (d[0] * view.dir[0] + d[1] * view.dir[1] + d[2] * view.dir[2]) / n;
+    return Math.acos(Math.max(-1, Math.min(1, c))) <= view.halfAngle + b.beta;
+  };
+  out.sort((a, b) => Number(inView(b)) - Number(inView(a)) || b.beta - a.beta);
   return out.slice(0, SKY_BODY_MAX);
 }
 
-export type SkyBodyMode = 'earth' | 'moon' | 'lunar' | 'lambert';
+export type SkyBodyMode = 'earth' | 'moon' | 'lunar' | 'lambert' | PlanetMap;
 
 /** 見え方：反射の形と、輝度 1 あたりの色を掛けたアルベド（線形） */
-export function skyBodyLook(view: CloseKind | null, regime: PlanetRegime | null, earth: boolean, moon = false): { mode: SkyBodyMode; albedo: [number, number, number] } {
+export function skyBodyLook(
+  view: CloseKind | null,
+  regime: PlanetRegime | null,
+  earth: boolean,
+  moon = false,
+  map: PlanetMap | null = null,
+): { mode: SkyBodyMode; albedo: [number, number, number] } {
   if (earth) return { mode: 'earth', albedo: [0.3, 0.3, 0.3] };
+  // 地図のある惑星（ADR 0050）。アルベドは照らす光・点の等級に使う平均の値（幾何アルベドの目安：火星 0.17、木星 0.54、土星 0.50）[APPROXIMATION]
+  if (map === 'mars') return { mode: 'mars', albedo: [0.25, 0.15, 0.1] };
+  if (map === 'jupiter') return { mode: 'jupiter', albedo: [0.58, 0.54, 0.47] };
+  if (map === 'saturn') return { mode: 'saturn', albedo: [0.58, 0.5, 0.38] };
   // 月の地図（ADR 0041）。アルベドは照らす光の計算に使う平均の値
   if (moon) return { mode: 'moon', albedo: [0.124, 0.12, 0.113] };
   if (view === 'gas_giant') return { mode: 'lambert', albedo: [0.55, 0.5, 0.42] };

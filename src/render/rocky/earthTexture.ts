@@ -28,10 +28,33 @@ export const EARTH_WATER_FILE = 'earth-water.png';
 
 export const earthUniforms = {
   uEarthTex: { value: null as THREE.Texture | null },
-  uEarthWater: { value: null as THREE.Texture | null },
-  uEarthLights: { value: null as THREE.Texture | null },
+  /** R：海の割合、G：夜の街の明かり（ADR 0050：テクスチャのユニットの上限 16 に収めるため 1 枚に詰める） */
+  uEarthWL: { value: null as THREE.Texture | null },
   uEarthOn: { value: 0 },
 };
+
+/** 海の割合と街の明かりを 4096×2048 の 1 枚に詰める（R・G。B は 0、A は 255 で乗算済みのアルファの影響を受けない） */
+function packWaterLights(water: HTMLImageElement, lights: HTMLImageElement): THREE.Texture | null {
+  const W = lights.width || 4096;
+  const H = lights.height || 2048;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  g.drawImage(water, 0, 0, W, H);
+  const w = g.getImageData(0, 0, W, H);
+  g.drawImage(lights, 0, 0, W, H);
+  const l = g.getImageData(0, 0, W, H).data;
+  const d = w.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i + 1] = l[i];
+    d[i + 2] = 0;
+    d[i + 3] = 255;
+  }
+  g.putImageData(w, 0, 0);
+  return prep(new THREE.CanvasTexture(c));
+}
 
 let loading: Promise<boolean> | null = null;
 
@@ -52,15 +75,17 @@ export function loadEarthImages(): Promise<boolean> {
   if (loading) return loading;
   const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
   const loader = new THREE.TextureLoader();
+  const images = new THREE.ImageLoader();
   loading = Promise.all([
     loader.loadAsync(`${base}data/${EARTH_IMAGE_FILE}`),
-    loader.loadAsync(`${base}data/${EARTH_WATER_FILE}`),
-    loader.loadAsync(`${base}data/${EARTH_LIGHTS_FILE}`),
+    images.loadAsync(`${base}data/${EARTH_WATER_FILE}`),
+    images.loadAsync(`${base}data/${EARTH_LIGHTS_FILE}`),
   ])
     .then(([img, water, lights]) => {
+      const wl = packWaterLights(water, lights);
+      if (!wl) return false;
       earthUniforms.uEarthTex.value = prep(img);
-      earthUniforms.uEarthWater.value = prep(water);
-      earthUniforms.uEarthLights.value = prep(lights);
+      earthUniforms.uEarthWL.value = wl;
       earthUniforms.uEarthOn.value = 1;
       return true;
     })
@@ -71,8 +96,7 @@ export function loadEarthImages(): Promise<boolean> {
 /** GLSL：体固定の向き q（+y が北極、経度 0 が +z、東が +x）→ 画像の座標。経度 ±180° の継ぎ目でミップマップが飛ばないよう微分を選ぶ */
 export const GLSL_EARTH = /* glsl */ `
 uniform sampler2D uEarthTex;
-uniform sampler2D uEarthWater;
-uniform sampler2D uEarthLights;
+uniform sampler2D uEarthWL;
 uniform float uEarthOn;
 uniform float uEarth;
 vec2 earthUv(vec3 q) {
@@ -88,7 +112,7 @@ vec4 earthSample(vec3 q) {
   vec2 dyb = dFdy(ub);
   if (abs(dxb.x) + abs(dyb.x) < abs(dx.x) + abs(dy.x)) { dx.x = dxb.x; dy.x = dyb.x; }
   vec3 c = textureGrad(uEarthTex, uv, dx, dy).rgb;
-  float w = textureGrad(uEarthWater, uv, dx * 0.5, dy * 0.5).r;
+  float w = textureGrad(uEarthWL, uv, dx * 0.5, dy * 0.5).r;
   return vec4(pow(c, vec3(2.2)), w);
 }
 // 夜の街の明かり（放射輝度、SUN_E に対する比。ADR 0041）。lod < 0 なら画面の微分で選ぶ
@@ -103,9 +127,9 @@ vec3 earthLights(vec3 q, float lod) {
     vec2 dxb = dFdx(ub);
     vec2 dyb = dFdy(ub);
     if (abs(dxb.x) + abs(dyb.x) < abs(dx.x) + abs(dy.x)) { dx.x = dxb.x; dy.x = dyb.x; }
-    l = textureGrad(uEarthLights, uv, dx, dy).r;
+    l = textureGrad(uEarthWL, uv, dx, dy).g;
   } else {
-    l = textureLod(uEarthLights, uv, lod).r;
+    l = textureLod(uEarthWL, uv, lod).g;
   }
   return CITY_COL * (pow(l, 2.2) * ${CITY_LIGHT_RATIO.toExponential(3)});
 }
@@ -117,6 +141,6 @@ vec3 cityNightDisplay(vec3 rad, float mu0) {
 // 粗い段（雲の量の判定。微分を使わない）
 vec4 earthSampleLod(vec3 q, float lod) {
   vec2 uv = earthUv(q);
-  return vec4(pow(textureLod(uEarthTex, uv, lod).rgb, vec3(2.2)), textureLod(uEarthWater, uv, lod).r);
+  return vec4(pow(textureLod(uEarthTex, uv, lod).rgb, vec3(2.2)), textureLod(uEarthWL, uv, lod + 1.0).r);
 }
 `;

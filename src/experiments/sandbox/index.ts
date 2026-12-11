@@ -41,7 +41,7 @@ import { createNoiseVolumeTexture } from '../../render/raytracer/noiseVolume';
 import { SkyCubemap } from '../../render/raytracer/skyCubemap';
 import { skyCatalogUniforms } from '../../render/raytracer/skyCatalogGpu';
 import { landingPose, orbitAnglesOf, raySphereHit, type OrbitPose } from '../../world/landing';
-import { selectSkyBodies, skyBodyLook } from '../../render/sandbox/skyBodies';
+import { selectSkyBodies, skyBodyLook, skyBodyMinRad } from '../../render/sandbox/skyBodies';
 import type { CloseSkyBody } from '../../render/sandbox/closeView';
 import { galacticFromSandbox } from '../../physics/starCatalog';
 import {
@@ -68,7 +68,8 @@ import { RIBBON_START_KM, RIBBON_TAU_S, flareObserverDir, flareSiteFrame, flareS
 import type { SunFlareRender } from '../../render/sun/sunScene';
 import { CME_RANGES, C_KM_S, flareClass, radioBlackoutScale, stormAt, stormScale, stormTimeline, type CmeSpec, type StormTimeline } from '../../physics/spaceWeather';
 import { KP_RANGE, auroraSightAtMidnight, bodyVector, magLatDeg, ovalBoundsDeg } from '../../physics/aurora';
-import { clampTelescope, defaultTelescope, psfSigmaPx, telescopeView, type TelescopeSetup, type TelescopeView } from '../../physics/telescope';
+import { FWHM_PER_SIGMA, clampTelescope, defaultTelescope, telescopeView, type TelescopeSetup, type TelescopeView } from '../../physics/telescope';
+import { airyRings, scopePsfPost, seeingJitter, spiderSpikes, tiltSigmaArcsec, tiltTimeS } from '../../physics/telescopePsf';
 import { AU_KM } from '../../physics/cometImpact';
 import { entrySummary } from '../../physics/atmosphericEntry';
 import { BODY_CLASSES, defaultSpec, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
@@ -93,7 +94,7 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, siteFromDirection, spinAxisOf, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight } from '../../render/sandbox/closeRouting';
+import { chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, siteFromDirection, spinAxisOf, planetMapOf, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight, type PlanetMap } from '../../render/sandbox/closeRouting';
 import { aberrationCameraForward, lightTimePosition } from '../../core/retardedTime';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { eclipseOccluders, eclipseVisibility } from '../../physics/eclipse';
@@ -884,7 +885,7 @@ class SandboxExperiment implements ExperimentModule {
         return;
       }
       case 'telescope': {
-        // 望遠鏡（ADR 0046）。value：{ on?（1／0）, erect?（1／0）, apertureMm?, focalMm?, eyepieceMm?, afovDeg?, seeingArcsec? }
+        // 望遠鏡（ADR 0046・0050）。value：{ on?（1／0）, erect?（1／0）, apertureMm?, focalMm?, eyepieceMm?, afovDeg?, seeingArcsec?, obstruction?, vaneMm? }
         if (!rec) return;
         if (typeof rec.on === 'number' || typeof rec.on === 'boolean') this.scopeOn = Number(rec.on) !== 0;
         if (typeof rec.erect === 'number' || typeof rec.erect === 'boolean') this.scopeErect = Number(rec.erect) !== 0;
@@ -1914,7 +1915,7 @@ class SandboxExperiment implements ExperimentModule {
         let look = cache.get(bid);
         if (!look) {
           const prm = closeViewParams(b.spec, b.derived, 0, this.planetLight(bid));
-          const lk = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false);
+          const lk = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false, prm.map);
           const albedo = (lk.albedo[0] + lk.albedo[1] + lk.albedo[2]) / 3;
           look = { H: absoluteMagnitude((2 * b.derived.radius) / KM, albedo), law: lk.mode === 'lambert' || lk.mode === 'earth' ? 'lambert' : 'hg' };
           cache.set(bid, look);
@@ -1936,6 +1937,19 @@ class SandboxExperiment implements ExperimentModule {
     return out.sort((a, b) => a.mag - b.mag);
   }
 
+  /** 実際の地図で描いている惑星（近接描画の天体と、地表から円盤で見える天体） */
+  private planetMapsShown(): Set<PlanetMap> {
+    const out = new Set<PlanetMap>();
+    if (this.closeId === null) return out;
+    const b = this.world.body(this.closeId);
+    const m = b ? planetMapOf(b.spec, b.derived) : null;
+    if (m) out.add(m);
+    if (this.standBody()?.id === this.closeId && this.closeKind() === 'rocky') {
+      for (const c of this.closeSkyBodies(this.closeId)) if (c.mode === 'mars' || c.mode === 'jupiter' || c.mode === 'saturn') out.add(c.mode);
+    }
+    return out;
+  }
+
   private closeSkyBodies(id: number): CloseSkyBody[] {
     const self = this.world.body(id);
     if (!self) return [];
@@ -1951,18 +1965,27 @@ class SandboxExperiment implements ExperimentModule {
         const q = this.world.position(b.spec.id);
         return { id: b.spec.id, pos: [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as [number, number, number], radius: b.derived.radius };
       });
-    return selectSkyBodies([0, 0, 0], cands, exclude).map((c) => {
+    // 望遠鏡で画素より大きく見える惑星も円盤で描く（ADR 0050）
+    // 視野の中の天体を先に（対角の半角）
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    const halfAngle = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * Math.hypot(1, this.camera.aspect));
+    const view = { dir: [fwd.x, fwd.y, fwd.z], halfAngle };
+    return selectSkyBodies([0, 0, 0], cands, exclude, skyBodyMinRad(this.pixelAngle()), view).map((c) => {
       const b = this.world.body(c.id)!;
       const prm = closeViewParams(b.spec, b.derived, this.world.time * T0_SECONDS, this.planetLight(c.id));
-      const look = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false);
+      const look = skyBodyLook(prm.view, prm.rocky?.climate.regime ?? null, prm.rocky?.earth ?? false, prm.rocky?.moon ?? false, prm.map);
+      // ガス惑星の自転角は近接描画（uTime · uSpinRate）と同じ
+      const gasSpin = prm.displayTime !== null ? (prm.displayTime * prm.spinRate) % (2 * Math.PI) : 0;
       return {
         id: c.id,
         pos: [c.pos[0] / R, c.pos[1] / R, c.pos[2] / R],
         radius: c.radius / R,
         spinAxis: prm.spinAxis,
-        spin: prm.rocky?.spin ?? 0,
+        spin: prm.rocky?.spin ?? gasSpin,
         mode: look.mode,
         albedo: look.albedo,
+        oblate: prm.oblate,
+        ring: prm.ring,
       };
     });
   }
@@ -2098,7 +2121,14 @@ class SandboxExperiment implements ExperimentModule {
     return base;
   }
 
-  private configurePost(post: HdrPostPipeline): void {
+  /** 像の揺れと大きさのゆらぎの過程（ADR 0050）と、前に進めた時刻 [ms] */
+  private readonly scopeTilt = seeingJitter(0x5ee1);
+  private readonly scopeBoil = seeingJitter(0xb011);
+  private scopeJitterMs = 0;
+  private scopeJ = { x: 0, y: 0, boil: 0 };
+
+  /** live：画面の描画（像の揺れを実時間で進める）。書き出しは揺れなし */
+  private configurePost(post: HdrPostPipeline, live = true): void {
     // 近接描画は compact-objects・sun-showcase の波長ごとの露出（ADR 0024 §2.4・ADR 0025 §2.3）
     const sun = this.closeKind() === 'sun';
     const band = this.closeId !== null ? this.closeBand() : this.band;
@@ -2112,7 +2142,19 @@ class SandboxExperiment implements ExperimentModule {
     // 望遠鏡（ADR 0046）：星の像のぼかし・視野の円・倒立像
     if (this.scopeOn) {
       const v = this.scopeView();
-      post.scope = { sigmaPx: psfSigmaPx(v.psfFwhmArcsec, v.trueFovDeg / SCOPE_CIRCLE, this.heightPx), radius: SCOPE_CIRCLE, flip: !this.scopeErect };
+      // 像の形（ADR 0050）：回折の芯 + 短時間露光のシーイングのぼかし、像の揺れ、エアリー環、スパイダーの光条
+      const arcsecPerPx = ((v.trueFovDeg / SCOPE_CIRCLE) * 3600) / Math.max(this.heightPx, 1);
+      if (live) {
+        const now = performance.now();
+        const dt = this.scopeJitterMs > 0 ? Math.min(0.2, (now - this.scopeJitterMs) / 1000) : 0;
+        this.scopeJitterMs = now;
+        const t = this.scopeTilt.step(dt, tiltTimeS(this.scopeSetup.apertureMm));
+        const b = this.scopeBoil.step(dt, 0.12);
+        this.scopeJ = { x: t.x, y: t.y, boil: b.x };
+      }
+      const j = live ? this.scopeJ : { x: 0, y: 0, boil: 0 };
+      const psf = scopePsfPost(this.scopeSetup, this.scopeAtmo(), arcsecPerPx, j);
+      post.scope = { ...psf, radius: SCOPE_CIRCLE, flip: !this.scopeErect };
       // 面の明るさ（射出瞳 / 7 mm）² は露出に掛けない：目は暗さに順応する（月は 300 倍でも眩しい）。テレメトリに出すだけ
       post.vignette = 0;
     } else post.scope = null;
@@ -2282,13 +2324,14 @@ class SandboxExperiment implements ExperimentModule {
 
   /** 望遠鏡の見え方。シーイングは大気のある天体の地表に立つときだけ */
   private scopeView(): TelescopeView {
+    return telescopeView(this.scopeSetup, this.scopeAtmo());
+  }
+
+  private scopeAtmo(): boolean {
     const stand = this.standBody();
-    let atmo = false;
-    if (stand?.kind === 'rocky') {
-      const b = this.world.body(stand.id);
-      if (b) atmo = closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.climate.regime !== 'airless';
-    }
-    return telescopeView(this.scopeSetup, atmo);
+    if (stand?.kind !== 'rocky') return false;
+    const b = this.world.body(stand.id);
+    return !!b && closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.climate.regime !== 'airless';
   }
 
   /** 望遠鏡のテレメトリ（ADR 0046） */
@@ -2305,6 +2348,22 @@ class SandboxExperiment implements ExperimentModule {
       sbScopeSurface: v.surfaceBrightness,
       sbScopeLimitMag: v.limitingMag,
       sbScopeUseful: v.magnification > v.maxUsefulMag ? '@sandbox.telescope.overMag' : v.magnification < v.minUsefulMag ? '@sandbox.telescope.underMag' : '@sandbox.telescope.okMag',
+      ...this.scopePsfValues(),
+    };
+  }
+
+  /** 像の形のテレメトリ（ADR 0050） */
+  private scopePsfValues(): Record<string, TelemetryValue> {
+    const atmo = this.scopeAtmo();
+    const t = this.scopeSetup;
+    const app = 0.05;
+    const p = scopePsfPost(t, atmo, app, { x: 0, y: 0, boil: 0 });
+    const sp = spiderSpikes(t.apertureMm, t.obstruction, t.vaneMm, 4);
+    return {
+      sbScopeTiltArcsec: atmo ? tiltSigmaArcsec(t.apertureMm, t.seeingArcsec) : 0,
+      sbScopeShortArcsec: p.sigmaPx * app * FWHM_PER_SIGMA,
+      sbScopeCore: airyRings(t.obstruction, 1).core * (1 - sp.fraction),
+      sbScopeSpike: sp.fraction,
     };
   }
 
@@ -2413,7 +2472,7 @@ class SandboxExperiment implements ExperimentModule {
     this.skyCube?.ensureBaked(renderer, BAND_INDEX[this.band], BAND_THETA[this.band]);
     post.setQuality('ultra');
     post.setSize(W, H);
-    this.configurePost(post);
+    this.configurePost(post, false);
     this.updateCamera(W / Math.max(H, 1));
     this.routeExact();
     const target = post.sceneTarget;
@@ -2702,7 +2761,12 @@ class SandboxExperiment implements ExperimentModule {
     if (this.scopeOn) {
       badges.push({ elementKey: 'badges.sbTelescopeOptics', badge: 'ESTABLISHED' });
       badges.push({ elementKey: 'badges.sbTelescopePsf', badge: 'APPROXIMATION' });
+      badges.push({ elementKey: 'badges.sbTelescopeBoil', badge: 'ILLUSTRATIVE' });
     }
+    // 惑星の地図（ADR 0050）：近接描画か、地表から円盤で見えているとき
+    const maps = this.planetMapsShown();
+    if (maps.has('mars') || maps.has('jupiter')) badges.push({ elementKey: 'badges.sbPlanetMaps', badge: 'APPROXIMATION' });
+    if (maps.has('saturn')) badges.push({ elementKey: 'badges.sbSaturnBands', badge: 'ILLUSTRATIVE' });
     if (w.gravityRadiationReaction) badges.push({ elementKey: 'badges.sbRadiationReaction', badge: 'APPROXIMATION' });
     if (this.gwAudio.enabled) badges.push({ elementKey: 'badges.nbChirpSound', badge: 'ILLUSTRATIVE' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
@@ -2727,6 +2791,8 @@ class SandboxExperiment implements ExperimentModule {
       scopeEyepiece: this.scopeSetup.eyepieceMm,
       scopeAfov: this.scopeSetup.afovDeg,
       scopeSeeing: this.scopeSetup.seeingArcsec,
+      scopeObstruction: this.scopeSetup.obstruction,
+      scopeVane: this.scopeSetup.vaneMm,
       gwPair: this.gwPair() !== null,
       selectedId: this.selectedId ?? -1,
       focusId: this.focusId ?? -1,

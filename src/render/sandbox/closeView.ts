@@ -25,6 +25,10 @@ export interface CloseSkyBody {
   spin: number;
   mode: SkyBodyMode;
   albedo: [number, number, number];
+  /** 極半径 / 赤道半径（ADR 0050。ガス惑星の扁平） */
+  oblate?: number;
+  /** 土星の環を描く（ADR 0050） */
+  ring?: boolean;
 }
 
 /** 太陽の近接描画の値（ADR 0025）。mode は SunScene の見え方 */
@@ -175,6 +179,7 @@ export class CloseView {
         auroraKp: o.rocky?.auroraKp,
         moon: k.moon,
         nucleus: k.nucleus,
+        map: p.map,
         occluders: (o.occluders ?? []).map((c) => {
           const v = this.tmpOcc.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(toBody);
           return { pos: [v.x, v.y, v.z] as const, radius: c.radius };
@@ -202,7 +207,7 @@ export class CloseView {
           // 立っている天体の座標系の向き → その天体の画像の座標（傾きを戻し、自転を戻す：rockyShaders の rotY(n, −spin) と同じ）
           const qB = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, new THREE.Vector3(c.spinAxis[0], c.spinAxis[1], c.spinAxis[2])).invert();
           const m4 = new THREE.Matrix4().makeRotationY(-c.spin).multiply(new THREE.Matrix4().makeRotationFromQuaternion(qB)).multiply(new THREE.Matrix4().makeRotationFromQuaternion(this.tilt));
-          return { pos: [v.x, v.y, v.z] as const, radius: c.radius, m: new THREE.Matrix3().setFromMatrix4(m4), mode: c.mode, albedo: c.albedo };
+          return { pos: [v.x, v.y, v.z] as const, radius: c.radius, m: new THREE.Matrix3().setFromMatrix4(m4), mode: c.mode, albedo: c.albedo, oblate: c.oblate, ring: c.ring };
         }),
       });
       r.shared.uFrame.value = o.frame ?? 0;
@@ -214,7 +219,7 @@ export class CloseView {
       c.setView(p.view === 'sun' || p.view === 'rocky' ? 'white_dwarf' : p.view);
       c.setOptions({ earthCompare: o.earthCompare, ringParticles: true });
       c.skyDome.quaternion.copy(toBody);
-      c.setBody({ tempK: p.tempK, earthScale: p.earthScale, oblate: p.oblate, spinRate: p.spinRate, ringOmega1: p.ringOmega1, ring: p.ring, sunDir });
+      c.setBody({ tempK: p.tempK, earthScale: p.earthScale, oblate: p.oblate, spinRate: p.spinRate, ringOmega1: p.ringOmega1, ring: p.ring, sunDir, map: p.map });
       ({ scene, shared, sky, pixelAngle } = { scene: c.scene, shared: c.shared, sky: c.sky, pixelAngle: c.pixelAngle });
       cam.near = 0.05;
     }

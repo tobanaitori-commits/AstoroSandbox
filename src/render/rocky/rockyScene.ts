@@ -10,6 +10,8 @@ import { REGIME_ATMOSPHERE, rockyFragment, rockyRimFragment, rockySurfaceFragmen
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 import { earthUniforms, loadEarthImages } from './earthTexture';
 import { loadMoonImages, moonUniforms } from './moonTexture';
+import { planetMapUniforms, requestPlanetMap } from './planetMapTexture';
+import type { PlanetMap } from '../sandbox/closeRouting';
 import { CLOUD_SITE_LAT_DEG, standSiteBody } from './cloudAmount';
 
 /**
@@ -57,7 +59,18 @@ export interface RockyBody {
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
   occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
   /** 空の近い天体（ADR 0036）：中心・半径（惑星の座標系、半径の単位）、画像の座標への回転、見え方 */
-  skyBodies?: readonly { pos: readonly [number, number, number]; radius: number; m: THREE.Matrix3; mode: 'earth' | 'moon' | 'lunar' | 'lambert'; albedo: readonly [number, number, number] }[];
+  skyBodies?: readonly {
+    pos: readonly [number, number, number];
+    radius: number;
+    m: THREE.Matrix3;
+    mode: 'earth' | 'moon' | 'lunar' | 'lambert' | PlanetMap;
+    albedo: readonly [number, number, number];
+    /** 極半径 / 赤道半径・環があるか（地図のある惑星、ADR 0050） */
+    oblate?: number;
+    ring?: boolean;
+  }[];
+  /** 近接描画の地図（ADR 0050）：火星だけ岩石の描画に貼る */
+  map?: PlanetMap | null;
 }
 
 export class RockyScene {
@@ -97,6 +110,7 @@ export class RockyScene {
     uSkyB: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4()) },
     uSkyBM: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Matrix3()) },
     uSkyBAlb: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4()) },
+    uSkyBShape: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector2(1, 0)) },
     uSkyBN: { value: 0 },
     uMetH: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uMetT: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
@@ -112,6 +126,8 @@ export class RockyScene {
     ...moonUniforms,
     uMoon: { value: 0 },
     ...earthUniforms,
+    ...planetMapUniforms,
+    uPlanetMap: { value: 0 },
   };
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
   /** 地表に立つときの全天（区分ごと、最初に使うときに作る） */
@@ -228,6 +244,8 @@ export class RockyScene {
     if (b.earth || (b.skyBodies ?? []).some((c) => c.mode === 'earth')) void loadEarthImages();
     this.body.uMoon.value = b.moon ? 1 : 0;
     if (b.moon || (b.skyBodies ?? []).some((c) => c.mode === 'moon')) void loadMoonImages();
+    this.body.uPlanetMap.value = b.map === 'mars' ? 1 : 0;
+    if (b.map === 'mars') requestPlanetMap('mars');
     this.body.uTss.value = b.substellarK;
     this.body.uStarT.value = b.starTeffK;
     this.body.uDilution.value = b.dilution;
@@ -240,7 +258,10 @@ export class RockyScene {
       const c = sb[i];
       this.body.uSkyB.value[i].set(c.pos[0], c.pos[1], c.pos[2], c.radius);
       this.body.uSkyBM.value[i].copy(c.m);
-      this.body.uSkyBAlb.value[i].set(c.albedo[0], c.albedo[1], c.albedo[2], c.mode === 'moon' ? 3 : c.mode === 'earth' ? 2 : c.mode === 'lunar' ? 1 : 0);
+      const code = { lambert: 0, lunar: 1, earth: 2, moon: 3, mars: 4, jupiter: 5, saturn: 6 }[c.mode];
+      this.body.uSkyBAlb.value[i].set(c.albedo[0], c.albedo[1], c.albedo[2], code);
+      this.body.uSkyBShape.value[i].set(c.oblate ?? 1, c.ring ? 1 : 0);
+      if (code >= 4) requestPlanetMap(c.mode as PlanetMap);
     }
     const met = b.meteors ?? [];
     const nm = Math.min(met.length, METEOR_MAX);

@@ -18,6 +18,7 @@
  */
 import { RING_SEGMENTS } from '../../physics/compactCatalog';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
+import { GLSL_PLANET_MAPS } from '../rocky/planetMapTexture';
 
 const f = (v: number) => v.toFixed(8);
 
@@ -57,7 +58,7 @@ vec3 flowPhases() {
 }
 `;
 
-const RING_TAU = /* glsl */ `
+export const RING_TAU = /* glsl */ `
 float ringTauBase(float r) {
   if (r < ${f(RING_SEGMENTS[0].inner)}) return 0.0;
 ${RING_SEGMENTS.map((s) => `  if (r < ${f(s.outer)}) return ${f(s.tau)};`).join('\n')}
@@ -174,8 +175,10 @@ export const gasGiantFragment = /* glsl */ `
 ${HEADER}
 ${FLOW}
 ${RING_TAU}
+${GLSL_PLANET_MAPS}
 uniform float uOblate;     // 極半径 / 赤道半径
 uniform float uSpinRate;   // 表示上の自転角速度 [rad/s]
+uniform float uMapMode;    // 0：作った模様、1：木星の画像、2：土星の縞（ADR 0050）
 uniform vec3 uSunDir;
 in vec3 vObj;
 in vec3 vWorld;
@@ -224,6 +227,16 @@ void main() {
   albedo = mix(albedo, vec3(0.34, 0.38, 0.42), smoothstep(0.78, 0.97, abs(n.y)));
   albedo = mix(albedo, vec3(0.74, 0.32, 0.17), a.y);
   albedo = mix(albedo, vec3(0.97, 0.94, 0.84), a.z);
+  if (uMapMode > 1.5) {
+    // 土星（ADR 0050）：Cassini の写真（PIA06193）から取った緯度の縞（惑星面の緯度）
+    albedo = pmSaturn(N.y) * (0.97 + 0.06 * p1Noise(vec3(N.y * 180.0, 0.3, 0.7)));
+  } else if (uMapMode > 0.5 && uPlanetMapsOn.y > 0.5) {
+    // 木星（ADR 0050）：Cassini の全球の地図（PIA07782、惑星中心の緯度）を自転の系で
+    float sa = -uSpinRate * uTime;
+    vec3 c = normalize(vec3(n.x, n.y * uOblate, n.z));
+    vec3 q = vec3(c.x * cos(sa) + c.z * sin(sa), c.y, -c.x * sin(sa) + c.z * cos(sa));
+    albedo = pmJupiter(q, -1.0);
+  }
 
   // 環の影：太陽方向の直線が y = 0 面と交わる半径
   float ringLight = 1.0;

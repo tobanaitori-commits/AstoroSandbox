@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { planetMapUniforms, requestPlanetMap } from '../rocky/planetMapTexture';
+import type { PlanetMap } from '../sandbox/closeRouting';
 import {
   BROWN_DWARF,
   EARTH_RADIUS_KM,
@@ -98,6 +100,8 @@ export class CompactScene {
     spinRate: { value: (2 * Math.PI * GAS_GIANT_TIME_SCALE) / GAS_GIANT.rotationPeriodS },
     omega1: { value: 0 },
     sunDir: { value: SUN_DIR.clone() },
+    /** 0：作った模様、1：木星の画像、2：土星の縞（ADR 0050） */
+    mapMode: { value: 0 },
   };
   private readonly earthBaseScale = EARTH_RADIUS_KM / WHITE_DWARF.radiusKm;
   private ringOn = true;
@@ -184,6 +188,8 @@ export class CompactScene {
         uOblate: oblate,
         uSunDir: sunDir,
         uSpinRate: this.body.spinRate,
+        uMapMode: this.body.mapMode,
+        ...planetMapUniforms,
       }),
       this.groups.gas_giant,
     );
@@ -233,7 +239,7 @@ export class CompactScene {
    * 天体の値を変える（sandbox の近接描画、ADR 0024）。tempK は白色矮星・褐色矮星の温度、earthScale は地球の半径 / 天体の半径、
    * oblate は極半径 / 赤道半径、spinRate・ringOmega1 は表示時間あたりの角速度、sunDir は光源の向き（天体の座標系、単位ベクトル）。
    */
-  setBody(p: { tempK: number; earthScale: number; oblate: number; spinRate: number; ringOmega1: number; ring: boolean; sunDir: readonly [number, number, number] }): void {
+  setBody(p: { tempK: number; earthScale: number; oblate: number; spinRate: number; ringOmega1: number; ring: boolean; sunDir: readonly [number, number, number]; map?: PlanetMap | null }): void {
     this.body.wdTemp.value = p.tempK;
     this.body.bdTemp.value = p.tempK;
     this.earth.scale.setScalar(p.earthScale / this.earthBaseScale);
@@ -242,6 +248,8 @@ export class CompactScene {
     this.body.spinRate.value = p.spinRate;
     this.body.omega1.value = p.ringOmega1;
     this.body.sunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
+    this.body.mapMode.value = p.map === 'jupiter' ? 1 : p.map === 'saturn' ? 2 : 0;
+    requestPlanetMap(p.map);
     this.ringOn = p.ring;
     this.ring.visible = p.ring;
     this.particles.visible = this.ringOn && this.particlesOn;
