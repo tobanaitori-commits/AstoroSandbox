@@ -97,6 +97,33 @@ void main() {
 }
 `;
 
+/** 潮汐破壊の破片の点（ADR 0044 §4）。aHeat は BH に近いほど 1（戻ってきて熱くなった破片）[ILLUSTRATIVE] */
+export const debrisVertex = /* glsl */ `
+in float aHeat;
+uniform float uSize;
+out float vHeat;
+void main() {
+  vHeat = aHeat;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = uSize * (1.0 + aHeat);
+}
+`;
+
+export const debrisFragment = /* glsl */ `
+${HEADER}
+uniform vec3 uColor;
+uniform vec3 uHot;
+uniform float uIntensity;
+in float vHeat;
+void main() {
+  vec2 d = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(d, d);
+  if (r2 >= 1.0) discard;
+  float a = (1.0 - r2) * (1.0 - r2);
+  fragColor = sbOutput(mix(uColor, uHot, vHeat) * uIntensity * (1.0 + 4.0 * vHeat) * a, 1.0);
+}
+`;
+
 /** 輪の印（選んだ天体・時計・BH の位置）。uInner は内側の半径の割合 */
 export const ringFragment = /* glsl */ `
 ${HEADER}

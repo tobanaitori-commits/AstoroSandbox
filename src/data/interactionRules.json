@@ -1,5 +1,6 @@
 {
   "rules": [
+    { "id": "bh_tidal_disruption", "pair": ["black_hole", ["star", "white_dwarf", "brown_dwarf", "planet"]], "trigger": "tidal", "outcome": "tidal_disruption" },
     { "id": "bh_bh_merge", "pair": ["black_hole", "black_hole"], "trigger": "contact", "outcome": "merge" },
     { "id": "bh_swallow", "pair": ["black_hole", "*"], "trigger": "contact", "outcome": "swallow" },
     { "id": "ns_swallow_small", "pair": ["neutron_star", ["planet", "comet", "probe"]], "trigger": "contact", "outcome": "swallow", "maxMassRatio": 0.01 },

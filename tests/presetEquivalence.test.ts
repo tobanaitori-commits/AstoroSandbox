@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { precessionPerOrbit } from '../src/physics/postNewtonian';
 import { PrecessionSim } from '../src/experiments/nbody-lab/scenario';
 import { sandboxPresetScene } from '../src/experiments/sandbox/params';
-import { C } from '../src/world/units';
+import { C, T0_SECONDS } from '../src/world/units';
 import { World } from '../src/world/world';
 
 /** sandbox の 2 体の近点の向き（離心率ベクトル、Laplace–Runge–Lenz）を近点通過ごとに記録し、1 周あたりの移動 [rad] を返す */
@@ -61,7 +61,8 @@ describe('nbody-lab mercury-1pn-precession → sandbox bh-precession', () => {
     const doc = sandboxPresetScene('bh-precession');
     const [bh, star] = doc.bodies;
     expect(bh.spec.class).toBe('black_hole');
-    expect(star.spec.class).toBe('star');
+    // 太陽型の恒星は近点で潮汐破壊されるので 1 M☉ の白色矮星（ADR 0044）
+    expect(star.spec.class).toBe('white_dwarf');
     const M = bh.spec.class === 'black_hole' ? bh.spec.mass : 0;
     const mu = M + 1;
     const ra = Math.abs(star.position[0] - bh.position[0]);
@@ -555,5 +556,51 @@ describe('nbody-lab binary-bh-gw-chirp → sandbox bh-gw-chirp（ADR 0044 §3）
     expect(w.time).toBeCloseTo(0, 6);
     // 出発点の間隔に戻る（散逸のある運動を逆に積分したので許容差は大きめ）
     expect(Math.hypot(...w.relative(1, 2)) / r0).toBeCloseTo(1, 3);
+  });
+});
+
+describe('nbody-lab tde-swift-j1644 → sandbox bh-tde（ADR 0044 §4）', () => {
+  it('r_t で潮汐破壊になり、結果・近点・t_fb・束縛の割合が TdeSim と同じ', async () => {
+    const { TdeSim } = await import('../src/experiments/nbody-lab/scenario');
+    const { horizonRadiusM, tidalRadiusM, SOLAR_RADIUS_M } = await import('../src/physics/tde');
+    const { streamBoundFraction } = await import('../src/world/tdeStream');
+    const sim = new TdeSim({ bhMassSolar: 1e6, penetration: 1.5 });
+    const doc = sandboxPresetScene('bh-tde');
+    const w = new World();
+    w.load(doc);
+    const R = w.body(2)!.derived.radius;
+    const rt = tidalRadiusM(1, R, 1e6) / SOLAR_RADIUS_M;
+    for (let k = 0; k < 4000 && w.events.length === 0; k++) w.advance(0.05);
+    expect(w.events).toHaveLength(1);
+    const ev = w.events[0];
+    expect(ev.outcome).toBe('tidal_disruption');
+    expect(sim.outcome).toBe('disrupted');
+    expect(w.body(2)).toBeUndefined();
+    expect(w.streams).toHaveLength(1);
+    const s = w.streams[0];
+    // 壊れた位置は r_t
+    expect(Math.hypot(...s.x0) / rt).toBeCloseTo(1, 6);
+    // 近点 = r_t / 1.5（nbody-lab の penetration）
+    expect(s.rp / (sim.periapsisM / SOLAR_RADIUS_M)).toBeCloseTo(R, 3);
+    // t_fb：恒星の半径（MIST 1.0018 R☉）の分だけ違う：t_fb ∝ r_p³/R^(3/2) ∝ R^(3/2)
+    expect((s.tfb * T0_SECONDS) / sim.fallbackTimeSec).toBeCloseTo(R ** 1.5, 3);
+    expect(streamBoundFraction(s)).toBeCloseTo(0.5, 2);
+    expect(sim.horizonRadiusM / SOLAR_RADIUS_M).toBeLessThan(rt);
+    expect(horizonRadiusM(1e6, 0)).toBeCloseTo(sim.horizonRadiusM, 0);
+    // 時間を戻すと恒星に戻る
+    w.advance(-w.time);
+    expect(w.body(2)).toBeDefined();
+    expect(w.streams).toHaveLength(0);
+  });
+
+  it('BH が重すぎる（10⁹ M☉、r_t < r_+）と丸呑み（潮汐破壊にならない）', () => {
+    const doc = sandboxPresetScene('bh-tde');
+    (doc.bodies[0].spec as { mass: number }).mass = 1e9;
+    const w = new World();
+    w.load(doc);
+    for (let k = 0; k < 4000 && w.events.length === 0; k++) w.advance(0.05);
+    expect(w.events).toHaveLength(1);
+    expect(w.events[0].outcome).toBe('swallow');
+    expect(w.streams).toHaveLength(0);
   });
 });

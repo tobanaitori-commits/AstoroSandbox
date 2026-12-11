@@ -68,7 +68,8 @@ export function keplerUniversal(r0: readonly number[], v0: readonly number[], mu
     const sgn = t >= 0 ? 1 : -1;
     const arg = (-2 * mu * alpha * t) / (rv + sgn * Math.sqrt(-mu * a) * (1 - r0n * alpha));
     chi = sgn * Math.sqrt(-a) * Math.log(Math.max(arg, 1e-300));
-    if (!Number.isFinite(chi)) chi = sq * t / r0n;
+    // 短い時間では対数の初期値が外れる（arg ≤ 1 で符号が逆になる）：近い時刻の初期値にする
+    if (!Number.isFinite(chi) || !(arg > 1)) chi = (sq * t) / r0n;
   } else chi = (sq * t) / r0n;
   for (let it = 0; it < 200; it++) {
     const z = alpha * chi * chi;

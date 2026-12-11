@@ -1167,7 +1167,8 @@
     "sbEclipseCorona": "Eclipse illustration: corona streamers and prominence patterns, earthshine on the Moon, and eye adaptation (v^−0.6 for visible fraction v, up to about 8×)",
     "sbSunModel": "Sun close-up: limb darkening (Neckel & Labs 1994) and interior temperature and density (standard solar model BS05), as in sun-showcase",
     "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move",
-    "sbRadiationReaction": "Radiation reaction is 2.5PN (same dissipation as Peters). Black holes merge at 5 GM/c²; remnant mass (4.8%×(4η)² radiated) and spin (Buonanno et al. 2008) are fits to numerical relativity, no recoil kick"
+    "sbRadiationReaction": "Radiation reaction is 2.5PN (same dissipation as Peters). Black holes merge at 5 GM/c²; remnant mass (4.8%×(4η)² radiated) and spin (Buonanno et al. 2008) are fits to numerical relativity, no recoil kick",
+    "sbTde": "TDE debris are test particles on Kepler orbits around the black hole (frozen-in energy spread Δε = GMR/r_p², fallback ∝ t^(−5/3)); debris brightness and colour are illustrative"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1446,7 +1447,10 @@
     "sbObserverHoverProperTimeS": "Proper time of the hovering observer (left half) [s]",
     "sbGwFreqHz": "GW frequency f_GW [Hz]",
     "sbGwStrain": "GW strain h (at the camera)",
-    "sbGwMergeH": "Time to merger (Peters estimate) [h]"
+    "sbGwMergeH": "Time to merger (Peters estimate) [h]",
+    "sbTdeFallbackDays": "TDE: first debris return t_fb [days]",
+    "sbTdeSincePeriDays": "TDE: time since periapsis [days]",
+    "sbTdeRateMsunYr": "TDE: fallback rate [M☉/yr]"
   },
   "experiments": {
     "phase0Spike": {
@@ -1672,11 +1676,15 @@
       },
       "bh-precession": {
         "title": "Periapsis precession around a black hole (from nbody-lab's Mercury-like orbit)",
-        "desc": "A star circles a black hole as heavy as Sgr A* on an elliptical orbit every ~26 hours. Gravity is so strong that the 1PN effect advances the periapsis by about 18° per orbit, tracing a rosette (for Mercury it is 0.1 arcsec per orbit)."
+        "desc": "A white dwarf circles a black hole as heavy as Sgr A* on an elliptical orbit every ~26 hours (a Sun-like star would be torn apart by tides this close). Gravity is so strong that the 1PN effect advances the periapsis by about 18° per orbit, tracing a rosette (for Mercury it is 0.1 arcsec per orbit)."
       },
       "bh-gw-chirp": {
         "title": "Binary black hole merger and gravitational waves (from nbody-lab)",
         "desc": "Two black holes totalling one million solar masses (mass ratio 0.82) lose energy to gravitational waves (2.5PN) and spiral together, merging in about 4 hours. The orbit and the wave frequency speed up (a chirp); afterwards a single black hole remains, lighter by the radiated ~4.8% and spinning at about 0.69."
+      },
+      "bh-tde": {
+        "title": "Tidal disruption of a star by a black hole (from nbody-lab)",
+        "desc": "A Sun-like star on a parabolic orbit approaches a one-million-solar-mass black hole and is torn apart at the tidal radius (about 1.2 au). Half the debris is bound and starts returning after a few weeks, with the fallback rate dropping as t^(−5/3) (like Swift J1644+57); the other half escapes."
       },
       "bh-companion": {
         "title": "Black hole and companion (like Cygnus X-1)",
@@ -2035,7 +2043,8 @@
       "wd_swallow_small": "(rule: small body falling onto a white dwarf)",
       "star_engulf": "(rule: planet or small body falling into a star, mass ratio up to 2%)",
       "bd_swallow_small": "(rule: small body falling onto a brown dwarf)",
-      "planet_impact_small": "(rule: small body hitting a planet, mass ratio up to 0.1%; craters and entry flashes come in 6D-4)"
+      "planet_impact_small": "(rule: small body hitting a planet, mass ratio up to 0.1%; craters and entry flashes come in 6D-4)",
+      "bh_tidal_disruption": "(rule: torn apart when the tidal radius r_t = 2.44 R (M/m)^(1/3) lies outside the horizon)"
     },
     "radiationReaction": "Gravitational-wave emission (2.5PN)",
     "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c².",

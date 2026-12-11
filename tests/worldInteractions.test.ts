@@ -84,15 +84,15 @@ describe('World：接触の規則（ADR 0044）', () => {
     expect(w.bodies).toHaveLength(2);
   });
 
-  it('BH に恒星が落ちると吸い込まれ、BH の質量が増える', () => {
+  it('BH に恒星が落ちると吸い込まれ、BH の質量が増える（10⁹ M☉：潮汐破壊半径が地平面より内側なので丸呑み）', () => {
     const w = new World({ onePN: false });
-    const b = w.add({ class: 'black_hole', mass: 1e6, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
-    const s = w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [200, 0, 0], normal: Y_UP }, 'rest');
+    const b = w.add({ class: 'black_hole', mass: 1e9, spin: 0, disk: 0, diskTiltDeg: 0, jet: 0 }, { point: [0, 0, 0], normal: Y_UP }, 'rest');
+    const s = w.add({ class: 'star', initialMass: 1, ageYr: 4.6e9 }, { point: [1e4, 0, 0], normal: Y_UP }, 'rest');
     if (!b.ok || !s.ok) throw new Error('place failed');
     const ms = w.body(s.id)!.derived.mass;
     w.advance(100);
     expect(w.body(s.id)).toBeUndefined();
-    expect(w.body(b.id)!.derived.mass).toBeCloseTo(1e6 + ms, 6);
+    expect(w.body(b.id)!.derived.mass).toBeCloseTo(1e9 + ms, 6);
     expect(w.events[0].outcome).toBe('swallow');
   });
 

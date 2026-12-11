@@ -1,3 +1,4 @@
+import { streamFallbackRate, streamPositions } from '../../world/tdeStream';
 import { GwChirpAudio } from '../../audio/gwChirpAudio';
 import { BH_MERGE_SEPARATION_GM, circularStrain, petersMergeTime } from '../../physics/bhMerger';
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
@@ -1892,6 +1893,7 @@ class SandboxExperiment implements ExperimentModule {
       markers: this.exactId !== null,
       grid: null,
       comets: this.cometInputs(),
+      debris: this.debrisInputs(),
       band: BAND_INDEX[this.band],
       bandTheta: BAND_THETA[this.band],
     });
@@ -2017,6 +2019,7 @@ class SandboxExperiment implements ExperimentModule {
       selectedId: capture ? null : this.selectedId,
       grid: capture ? null : { center: this.gridCenter(), normal: this.planeNormal(), step: this.scale * GRID_STEP_FRACTION },
       comets: this.cometInputs(),
+      debris: this.debrisInputs(),
       band: BAND_INDEX[this.band],
       bandTheta: BAND_THETA[this.band],
     });
@@ -2378,6 +2381,7 @@ class SandboxExperiment implements ExperimentModule {
       badges.push({ elementKey: 'badges.sbCloseSurface', badge: 'ILLUSTRATIVE' });
     }
     badges.push({ elementKey: 'badges.sbContact', badge: 'APPROXIMATION' });
+    if (w.streams.length > 0) badges.push({ elementKey: 'badges.sbTde', badge: 'APPROXIMATION' });
     if (w.gravityRadiationReaction) badges.push({ elementKey: 'badges.sbRadiationReaction', badge: 'APPROXIMATION' });
     if (this.gwAudio.enabled) badges.push({ elementKey: 'badges.nbChirpSound', badge: 'ILLUSTRATIVE' });
     if (strong) badges.push({ elementKey: 'badges.sbStrongField', badge: 'APPROXIMATION' });
@@ -2480,6 +2484,7 @@ class SandboxExperiment implements ExperimentModule {
         ...this.exactValues(),
         ...this.observerValues(),
         ...this.gwValues(),
+        ...this.tdeValues(),
       },
       badges,
       state,
@@ -2525,6 +2530,43 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 厳密に描いている BH からのカメラの距離 [r_s] と、カメラの時計の進み dτ/dt（ADR 0021） */
+  /** 潮汐破壊（最新の流れ）：t_fb [日]、近点通過からの時間 [日]、降着率 [M☉/年]（tde.ts と同じ式） */
+  private tdeValues(): Record<string, TelemetryValue> {
+    const st = this.world.streams[this.world.streams.length - 1];
+    if (!st) return {};
+    const day = 86400 / T0_SECONDS;
+    return {
+      sbTdeFallbackDays: st.tfb / day,
+      sbTdeSincePeriDays: (this.world.time - st.t0 - st.tPeri) / day,
+      sbTdeRateMsunYr: streamFallbackRate(st, this.world.time) * YEAR,
+    };
+  }
+
+  private debrisBufs = new Map<number, Float64Array>();
+
+  /** 潮汐破壊の破片の位置（ワールド座標、ADR 0044 §4）。時刻が壊れる前・BH がないときは描かない */
+  private debrisInputs(): { pos: Float64Array; n: number; host: Float64Vec3; rp: number }[] {
+    const w = this.world;
+    const out: { pos: Float64Array; n: number; host: Float64Vec3; rp: number }[] = [];
+    for (const st of w.streams) {
+      if (w.indexOf(st.hostId) < 0) continue;
+      let buf = this.debrisBufs.get(st.id);
+      if (!buf) {
+        buf = new Float64Array(3 * st.debris.energy.length);
+        this.debrisBufs.set(st.id, buf);
+      }
+      const n = streamPositions(st, w.time, buf);
+      const h = w.position(st.hostId);
+      for (let i = 0; i < 3 * n; i += 3) {
+        buf[i] += h[0];
+        buf[i + 1] += h[1];
+        buf[i + 2] += h[2];
+      }
+      out.push({ pos: buf, n, host: [h[0], h[1], h[2]], rp: st.rp });
+    }
+    return out;
+  }
+
   /** 重力波のチャープ音（nbody-lab の GwChirpAudio）[ILLUSTRATIVE] */
   private readonly gwAudio = new GwChirpAudio();
   private gwMergeWallMs = -Infinity;

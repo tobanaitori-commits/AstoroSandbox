@@ -17,7 +17,8 @@
  */
 import { EditHistory } from '../core/editHistory';
 import { BH_MERGE_SEPARATION_GM, remnantMass, remnantSpin } from '../physics/bhMerger';
-import { contactOutcome, type InteractionOutcome } from '../physics/interactionRules';
+import { contactOutcome, interactionOutcome, type InteractionOutcome } from '../physics/interactionRules';
+import { horizonRadius, makeStream, tidalRadius, type TdeStream } from './tdeStream';
 import { DormandPrince45Integrator, createState, type NBodyState } from '../physics/nbodyIntegrators';
 import { PostNewtonianGravity } from '../physics/postNewtonian';
 import { MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
@@ -105,6 +106,8 @@ interface EditState {
 interface EventRecord extends WorldEvent {
   /** 出来事の直前の、関わった天体（時間を戻すとこれに戻す） */
   before: EditBody[];
+  /** 潮汐破壊でできた破片の流れの id */
+  streamId?: number;
 }
 
 /** 名前の長さの上限（scene.ts の読み込みと同じ） */
@@ -137,6 +140,11 @@ export class World {
   private integrator!: DormandPrince45Integrator;
   /** 組ごとの接触の距離（i * n + j、i < j）。ふつうは半径の和、BH どうしは合体の距離 5 G(M₁+M₂)/c² */
   private contactDist = new Float64Array(0);
+  /** 組ごとの潮汐破壊の距離 r_t（規則が潮汐破壊で r_t > r_+ の組だけ、ほかは 0。ADR 0044 §4） */
+  private tidalDist = new Float64Array(0);
+  /** 潮汐破壊の破片の流れ（ADR 0044 §4） */
+  private streamList: TdeStream[] = [];
+  private nextStreamId = 1;
   private nextId = 1;
   private readonly history = new EditHistory<EditState>({ limit: 100, coalesceMs: 800 });
   /** 接触して止まっているとき（編集・元に戻す・巻き戻しで消える） */
@@ -169,6 +177,11 @@ export class World {
 
   get bodies(): readonly WorldBody[] {
     return this.specs.map((spec, i) => ({ spec, derived: this.derived[i] }));
+  }
+
+  /** 潮汐破壊の破片の流れ */
+  get streams(): readonly TdeStream[] {
+    return this.streamList;
   }
 
   /** 規則で天体が変わった出来事（時刻の順） */
@@ -362,6 +375,19 @@ export class World {
         this.contactDist[i * n + j] = d;
       }
     }
+    this.tidalDist = new Float64Array(n * n);
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const res = interactionOutcome('tidal', this.pairBody(i), this.pairBody(j));
+        if (res.outcome !== 'tidal_disruption') continue;
+        const bh = res.absorber === 0 ? i : j;
+        const st = bh === i ? j : i;
+        const spec = this.specs[bh];
+        const spin = spec.class === 'black_hole' ? spec.spin : 0;
+        const rt = tidalRadius(this.derived[st].mass, this.derived[st].radius, this.derived[bh].mass);
+        if (rt > horizonRadius(this.derived[bh].mass, spin, C) && rt > this.contactDist[i * n + j]) this.tidalDist[i * n + j] = rt;
+      }
+    }
     this.active = [];
     const railIds = new Set(list.filter((b) => b.rail).map((b) => b.spec.id));
     list.forEach((b, i) => {
@@ -515,7 +541,7 @@ export class World {
     const n = s.count;
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
-        const rr = this.contactDist[i * n + j];
+        const rr = Math.max(this.contactDist[i * n + j], this.tidalDist[i * n + j]);
         if (rr <= 0) continue;
         const d = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
         if (d < rr) return [i, j];
@@ -742,12 +768,50 @@ export class World {
 
   /** 接触の規則で、いま適用できる結果か（swallow・merge。潮汐破壊などは 6D-3 以降） */
   private ruleApplies(i: number, j: number): boolean {
+    if (this.tidalAt(i, j) > 0) return true;
     const o = contactOutcome(this.pairBody(i), this.pairBody(j)).outcome;
     return o === 'swallow' || o === 'merge';
   }
 
+  private tidalAt(i: number, j: number): number {
+    const n = this.s.count;
+    return this.tidalDist[Math.min(i, j) * n + Math.max(i, j)] ?? 0;
+  }
+
+  /** 潮汐破壊（ADR 0044 §4）：恒星を消し、BH のまわりの破片の流れにする。BH の質量・速度は変えない（破片が運動量を持つ）[APPROXIMATION] */
+  private applyTidal(i: number, j: number): void {
+    const res = interactionOutcome('tidal', this.pairBody(i), this.pairBody(j));
+    const bh = res.absorber === 0 ? i : j;
+    const st = bh === i ? j : i;
+    const list = this.capture().bodies;
+    const before = [list[bh], list[st]].map((b) => ({ ...b, pos: [...b.pos] as Vec3, vel: [...b.vel] as Vec3 }));
+    const x0 = sub(list[st].pos, list[bh].pos);
+    const v0 = sub(list[st].vel, list[bh].vel);
+    const stream = makeStream({
+      id: this.nextStreamId++,
+      hostId: this.specs[bh].id,
+      starId: this.specs[st].id,
+      t0: this.s.time,
+      bhMass: this.derived[bh].mass,
+      starMass: this.derived[st].mass,
+      starRadius: this.derived[st].radius,
+      x0,
+      v0,
+    });
+    const idBh = this.specs[bh].id;
+    const idSt = this.specs[st].id;
+    this.rebuild(list.filter((_, k) => k !== st));
+    this.streamList.push(stream);
+    this.eventLog.push({ time: this.s.time, outcome: 'tidal_disruption', ruleId: res.rule?.id ?? '', ids: [idBh, idSt], resultIds: [idBh], specs: [before[0].spec, before[1].spec], before, streamId: stream.id });
+    this.eventSerial++;
+  }
+
   /** 吸い込み：小さい方を消し、大きい方に質量（質量を持つ種類だけ）と運動量を足す。位置は大きい方のまま [APPROXIMATION] */
   private applyContactRule(i: number, j: number): void {
+    if (this.tidalAt(i, j) > 0) {
+      this.applyTidal(i, j);
+      return;
+    }
     const res = contactOutcome(this.pairBody(i), this.pairBody(j));
     // 合体は重い方の id を残す
     const big = res.outcome === 'merge' ? (this.derived[i].mass >= this.derived[j].mass ? i : j) : res.absorber === 0 ? i : j;
@@ -783,6 +847,7 @@ export class World {
   private revertEvent(): void {
     const ev = this.eventLog.pop();
     if (!ev) return;
+    if (ev.streamId !== undefined) this.streamList = this.streamList.filter((s) => s.id !== ev.streamId);
     const gone = new Set([...ev.ids, ...ev.resultIds]);
     const list = this.capture().bodies.filter((b) => !gone.has(b.spec.id));
     list.push(...ev.before.map((b) => ({ ...b, pos: [...b.pos] as Vec3, vel: [...b.vel] as Vec3 })));
@@ -843,6 +908,7 @@ export class World {
     this.nextId = Math.max(0, ...doc.bodies.map((b) => b.spec.id)) + 1;
     this.history.clear();
     this.eventLog = [];
+    this.streamList = [];
   }
 
   /** 内部確認用：今の状態での接触の組（テスト・表示用） */

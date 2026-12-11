@@ -11,6 +11,7 @@ import photosphereHalpha from '../../data/scenes/photosphere-halpha.json';
 import solarInteriorWalk from '../../data/scenes/solar-interior-walk.json';
 import bhPrecession from '../../data/scenes/bh-precession.json';
 import bhGwChirp from '../../data/scenes/bh-gw-chirp.json';
+import bhTde from '../../data/scenes/bh-tde.json';
 import empty from '../../data/scenes/empty.json';
 import figureEight from '../../data/scenes/figure-eight.json';
 import innerSolarSystem from '../../data/scenes/inner-solar-system.json';
@@ -49,12 +50,15 @@ import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem
  *       （長半径・質量は NASA の惑星の諸元、半径は平均半径）。初期の位相は重ならないように選んだ値（観測の日付ではない）。
  *   - ADR 0020（すべてのプリセットを sandbox から）：
  *     - bh-precession：nbody-lab の mercury-1pn-precession（c/v = 9、e = 0.5、遠点から）を、光速を変えずに本物の天体で作ったもの。
- *       いて座 A* の質量の BH（4.152 × 10⁶ M☉、GRAVITY Collaboration 2019, A&A 625, L10）と 1 M☉ の恒星（MIST）を
+ *       いて座 A* の質量の BH（4.152 × 10⁶ M☉、GRAVITY Collaboration 2019, A&A 625, L10）と 1 M☉ の白色矮星を
  *       G(M+m)/(a c²) = 1/81（= (v/c)² の目安）、離心率 0.5 の軌道に置く（a ≈ 714 R☉ ≈ 3.32 au、周期 ≈ 26 時間）。
  *       初期値はニュートンのケプラー軌道の遠点（nbody-lab と同じ）。近点で GM/(rc²) ≈ 0.025 なので 1PN の範囲内。
- *       近点が 1 周あたり 6πGM/(a(1−e²)c²) ≈ 17.8° 進む（nbody-lab と同じ無次元の条件）。恒星の潮汐破壊半径（約 160 R☉）は近点（約 357 R☉）より内側。
+ *       近点が 1 周あたり 6πGM/(a(1−e²)c²) ≈ 17.8° 進む（nbody-lab と同じ無次元の条件）。太陽型の恒星では潮汐破壊半径 2.44 R☉ (M/m)^(1/3) ≈ 392 R☉ が近点より外で引き裂かれる（ADR 0044）ので、
+ *       同じ 1 M☉ の白色矮星（半径 約 0.008 R☉、r_t ≈ 3 R☉）にした。
  *     - bh-gw-chirp（ADR 0044 §3）：nbody-lab の binary-bh-gw-chirp（質量比 0.82、全質量 10⁶ M☉、間隔 14 GM/c² の 1PN の円軌道＋Peters の動径速度、
  *       2.5PN の放射反作用、合体の距離 5 GM/c²）。scripts/genGwChirpPreset.ts で作った。合体まで約 3,000 GM/c³（約 4 時間）。
+ *     - bh-tde（ADR 0044 §4）：nbody-lab の tde-swift-j1644（10⁶ M☉ の BH、太陽型の恒星が放物線軌道で近点 r_t/1.5、ニュートン重力）。
+ *       scripts/genTdePreset.ts で作った。恒星は 3 r_t から入り、r_t で破片の流れになる。
  *     - kerr-high-spin-shadow・kerr-relativistic-jet：kerr-bh の同名のプリセット（質量 10⁸ M☉、カメラは ZAMO）を、
  *       BH 1 個とシーンの視点（距離 = kerr-bh の r_g 単位の距離 × GM/c²、方位角・仰角・視野角は同じ値）で作ったもの（ADR 0021 §6）。
  *     - kerr-extreme-time-dilation：kerr-bh の同名（χ = 0.998、1.3 r_g = 0.65 r_s の順行の円軌道の観測者、ADR 0022）。速さは kerr-bh の 1.5 r_g/c 毎秒。
@@ -94,6 +98,7 @@ export const SANDBOX_PRESET_IDS = [
   'pythagorean',
   'bh-precession',
   'bh-gw-chirp',
+  'bh-tde',
   'bh-companion',
   'neutron-star-binary',
   'kerr-high-spin-shadow',
@@ -128,7 +133,7 @@ export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly Sandbox
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
     id: 'blackHole',
-    ids: ['bh-precession', 'bh-gw-chirp', 'bh-companion', 'bh-infall', 'bh-hover-vs-fall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-high-spin-shadow', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
+    ids: ['bh-precession', 'bh-gw-chirp', 'bh-tde', 'bh-companion', 'bh-infall', 'bh-hover-vs-fall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-high-spin-shadow', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
   },
   { id: 'compact', ids: ['neutron-star-binary', 'pulsar-lensing', 'white-dwarf', 'brown-dwarf', 'gas-giant-ring'] },
   { id: 'other', ids: ['empty'] },
@@ -143,6 +148,7 @@ const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'bh-companion': bhCompanion,
   'bh-precession': bhPrecession,
   'bh-gw-chirp': bhGwChirp,
+  'bh-tde': bhTde,
   'neutron-star-binary': nsBinary,
   'inner-solar-system': innerSolarSystem,
   'figure-eight': figureEight,

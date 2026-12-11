@@ -279,7 +279,11 @@
     プリセット `bh-gw-chirp`（`scripts/genGwChirpPreset.ts`）。同等性テスト：合体までの時間が BinarySim と 2 GM/c³ 以内・残りの質量が一致。重力波のテレメトリ（f_GW・h・合体までの時間）
     - [x] チャープ音（nbody-lab の GwChirpAudio、重力のパネルで入り切り）。[ ] 重力波の波形の帯（nbody-lab は 3D の波の面）は未
     - [ ] 実機：合体の前後の見た目（2 つの BH の厳密描画の切り替わり）、fps
-  - [ ] 6D-3：潮汐破壊、`tde-swift-j1644`（同等性テスト）
+  - [x] 6D-3：潮汐破壊（規則 `bh_tidal_disruption`、r_t > r_+ のとき r_t で恒星を破片の流れに、`world/tdeStream.ts`：ケプラーの試験粒子 3,000 個・Δε・t_fb・降着率）、
+    プリセット `bh-tde`（`scripts/genTdePreset.ts`）。同等性テスト：結果・近点・t_fb・束縛の割合が TdeSim と一致、10⁹ M☉ は丸呑み。
+    bh-precession の恒星は近点で潮汐破壊されるので 1 M☉ の白色矮星に替えた（以前の注記は係数 2.44 を落としていた）
+    - [ ] 降着の光（t_fb の後に BH のまわりが明るくなる）、共有 URL に破片の流れを入れる（今は時刻 0 の天体だけ）
+    - [ ] 実機：破片の点の見え方・数か月後の流れの形、fps
   - [ ] 6D-4：彗星の分裂と突入、comet-showcase 4 種（同等性テスト）
   - [ ] 6D-5：目標シーン（大彗星の地球接近）
 - [ ] Milestone 6E：理論系の自由配置（ADR 0012 (b)・ワームホールの自由配置）

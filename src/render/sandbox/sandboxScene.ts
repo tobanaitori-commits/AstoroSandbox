@@ -16,6 +16,8 @@ import {
   lineVertex,
   handleFragment,
   ringFragment,
+  debrisVertex,
+  debrisFragment,
 } from './sandboxShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 import { CometLayer, type CometRenderInput } from './cometLayer';
@@ -59,7 +61,12 @@ export interface SandboxFrame {
   bandTheta: number;
   /** 彗星のコマと尾（ADR 0032）。核の位置・照らす恒星・形と明るさ */
   comets?: readonly CometRenderInput[];
+  /** 潮汐破壊の破片（ADR 0044 §4）：ワールド座標の xyz を並べた配列と個数、BH の位置と近点距離（近いほど熱く描く） */
+  debris?: readonly { pos: Float64Array; n: number; host: Float64Vec3; rp: number }[];
 }
+
+/** 破片の点の数の上限 */
+const DEBRIS_CAPACITY = 12000;
 
 const MAX_SLOTS = 32;
 const TRAIL_CAPACITY = 1024;
@@ -122,6 +129,9 @@ export class SandboxScene {
   private readonly handle: THREE.Mesh;
   private readonly handleU: Record<string, THREE.IUniform>;
   private readonly comets: CometLayer;
+  private readonly debris: THREE.Points;
+  private readonly debrisPos: THREE.BufferAttribute;
+  private readonly debrisHeat: THREE.BufferAttribute;
 
   constructor(
     noise: THREE.Data3DTexture,
@@ -234,10 +244,52 @@ export class SandboxScene {
     // 彗星（加算。惑星の後ろに隠れるよう深度は見る）
     this.comets = new CometLayer((vs, fs, u, extra) => this.additive(vs, fs, u, extra), HEADER, this.geometries);
     this.scene.add(this.comets.group);
+    // 潮汐破壊の破片（星の物質。色は太陽の光球の色、BH に戻ると青白く）[ILLUSTRATIVE]
+    this.debrisPos = new THREE.BufferAttribute(new Float32Array(3 * DEBRIS_CAPACITY), 3);
+    this.debrisHeat = new THREE.BufferAttribute(new Float32Array(DEBRIS_CAPACITY), 1);
+    this.debrisPos.setUsage(THREE.DynamicDrawUsage);
+    this.debrisHeat.setUsage(THREE.DynamicDrawUsage);
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', this.debrisPos);
+    dg.setAttribute('aHeat', this.debrisHeat);
+    dg.setDrawRange(0, 0);
+    this.geometries.push(dg);
+    this.debris = new THREE.Points(
+      dg,
+      this.additive(debrisVertex, debrisFragment, {
+        uSize: { value: 2.0 },
+        uColor: { value: chroma(SOLAR_TEFF_K) },
+        uHot: { value: chroma(30000) },
+        uIntensity: { value: 0.6 },
+      }),
+    );
+    this.debris.frustumCulled = false;
+    this.debris.renderOrder = 2;
+    this.scene.add(this.debris);
+  }
+
+  private updateDebris(s: SandboxFrame): void {
+    const tmp = new THREE.Vector3();
+    const pos = this.debrisPos.array as Float32Array;
+    const heat = this.debrisHeat.array as Float32Array;
+    let k = 0;
+    for (const d of s.debris ?? []) {
+      for (let i = 0; i < d.n && k < DEBRIS_CAPACITY; i++, k++) {
+        this.toView(d.pos, s.camPos, s.scale, tmp, 3 * i);
+        pos[3 * k] = tmp.x;
+        pos[3 * k + 1] = tmp.y;
+        pos[3 * k + 2] = tmp.z;
+        const r = Math.hypot(d.pos[3 * i] - d.host[0], d.pos[3 * i + 1] - d.host[1], d.pos[3 * i + 2] - d.host[2]);
+        heat[k] = Math.min(1, Math.max(0, (3 * d.rp - r) / (2 * d.rp)));
+      }
+    }
+    this.debris.geometry.setDrawRange(0, k);
+    this.debrisPos.needsUpdate = true;
+    this.debrisHeat.needsUpdate = true;
   }
 
   /** ワールド座標 → 描画座標（カメラが原点、注視距離で割り、遠方は対数的に縮める）。戻り値の k は半径に掛ける倍率 */
-  private toView(p: Float64Vec3 | readonly number[], camPos: Float64Vec3, scale: number, out: THREE.Vector3, offset = 0): number {
+  private toView(p: Float64Vec3 | ArrayLike<number>, camPos: Float64Vec3, scale: number, out: THREE.Vector3, offset = 0): number {
     const x = (p[offset] - camPos[0]) / scale;
     const y = (p[offset + 1] - camPos[1]) / scale;
     const z = (p[offset + 2] - camPos[2]) / scale;
@@ -253,6 +305,7 @@ export class SandboxScene {
   }
 
   update(s: SandboxFrame): void {
+    this.updateDebris(s);
     this.pixelAngle.value = s.pixelAngle;
     this.bandTheta.value = s.bandTheta;
     this.shared.uBand.value = s.band;
