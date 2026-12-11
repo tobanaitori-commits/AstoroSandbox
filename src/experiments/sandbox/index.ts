@@ -155,6 +155,8 @@ import { DragSession } from './drag';
 const FOV_DEG = DEFAULT_SCENE_CAMERA.fovDeg;
 /** 望遠鏡の視野の円の半径（画面の縦の半分 = 1） */
 const SCOPE_CIRCLE = 0.96;
+/** 光球に立つときの露出の倍率（ADR 0055 追記） */
+const PHOTOSPHERE_STAND_EXPOSURE = 1.5;
 const NEAR = 1e-3;
 const FAR = 1e5;
 /** カメラの距離の範囲 [R☉]（中性子星の近く 〜 数千 au） */
@@ -2149,7 +2151,10 @@ class SandboxExperiment implements ExperimentModule {
         for (const b of this.world.bodies) if (b.derived.teffK === null && (b.spec.class === 'planet' || b.spec.class === 'probe')) drawnBySky.add(b.spec.id);
       }
     }
-    const bodies = this.renderBodies().filter((b) => b.id !== skip && !drawnBySky.has(b.id));
+    // 軌道の線は背景のキューブマップに焼かない（地表から見ると角ばった青い線が空に出た。ユーザーの指摘 2026-12-12）
+    const bodies = this.renderBodies()
+      .filter((b) => b.id !== skip && !drawnBySky.has(b.id))
+      .map((b) => (b.orbit ? { ...b, orbit: undefined } : b));
     raster.update({
       bodies,
       camPos: this.camPos,
@@ -2157,6 +2162,8 @@ class SandboxExperiment implements ExperimentModule {
       // キューブマップの 1 面は 90°
       pixelAngle: 2 / size,
       exaggerate: this.exaggerate,
+      minBodyPx: 1,
+      exaggerateStars: false,
       selectedId: null,
       // 近接描画の背景は実際の空なので目印の輪を描かない（太陽のまわりの輪に見えた）。厳密な BH の背景では位置の目印として残す
       markers: this.exactId !== null,
@@ -2276,6 +2283,8 @@ class SandboxExperiment implements ExperimentModule {
     const sun = this.closeKind() === 'sun';
     const band = this.closeId !== null ? this.closeBand() : this.band;
     post.exposure = this.closeId === null ? 1 : sun ? SUN_BAND_EXPOSURE[band] : CLOSE_BAND_EXPOSURE[band];
+    // 光球に立つ：足元の光球に目が慣れた明るさ（中心は白く飛ぶ手前、地平線は周縁減光で暗く赤い）。灰色の地面は熱く見えなかった（ユーザーの指摘 2026-12-12）
+    if (sun && this.standBody()?.id === this.closeId && !this.starInterior) post.exposure *= PHOTOSPHERE_STAND_EXPOSURE;
     post.band = BAND_INDEX[band];
     post.toneMapping = this.toneMapping;
     post.bloomStrength = sun ? 0.35 : 0.45;

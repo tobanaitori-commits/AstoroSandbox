@@ -213,8 +213,11 @@ void main() {
   vec3 cp = q * uCellScale;
   float aa = smoothstep(0.35, 1.1, length(fwidth(cp)));
   vec3 cell = sunCells(cp, uTime * 0.9);
-  float lane = smoothstep(0.0, 0.22, cell.y - cell.x);
-  float gran = -300.0 * (1.0 - lane) + 150.0 * lane * (1.0 - smoothstep(0.1, 0.9, cell.x)) + 130.0 * (cell.z - 0.5);
+  // 温度の幅は観測に合わせる：粒の中心 ≈ 6100 K、間の暗い筋 ≈ 5300 K（可視の連続光でコントラスト ≈ 15〜20 %、
+  // DKIST・SST の像）。以前の −300/+150 K では敷石のような薄い網目になり、熱く見えなかった（ユーザーの指摘 2026-12-12）
+  float lane = smoothstep(0.0, 0.32, cell.y - cell.x);
+  float dome = 1.0 - smoothstep(0.0, 0.85, cell.x);
+  float gran = -480.0 * (1.0 - lane) + 330.0 * lane * dome - 60.0 + 160.0 * (cell.z - 0.5);
   gran = mix(gran, 0.0, aa);
   float mottle = p1Fbm(q * 3.0 * uFeatureScale + vec3(0.0, uTime * 0.004, 0.0), 4) - 0.5;
   float T = ${f(SOLAR_EFFECTIVE_TEMP_K)} + gran + 120.0 * mottle;

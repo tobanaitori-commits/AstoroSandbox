@@ -154,6 +154,15 @@ float fbm(vec3 p) {
   return s / 0.9375;
 }
 
+// 区間 [lo, hi] の端での薄め：原点（核）から幅の 30% より遠い端だけ、幅の 15% で 0 へ
+float edgeFade(float x, float lo, float hi) {
+  float w = 0.15 * (hi - lo);
+  float f = 1.0;
+  if (hi > 2.0 * w) f *= smoothstep(0.0, w, hi - x);
+  if (-lo > 2.0 * w) f *= smoothstep(0.0, w, x - lo);
+  return f;
+}
+
 void main() {
   vec3 rdW = normalize(vDir);
   // 標本のずらし：画素ごと（interleaved gradient noise）をフレームごとに黄金比で回す（TAA が平均する）
@@ -177,6 +186,9 @@ void main() {
         vec2 uv = vec2((qm.x - uRange.x) / (uRange.y - uRange.x), (qm.y - uRange.z) / (uRange.w - uRange.z));
         vec4 m = texture(uSheet, uv);
         if (m.r <= 0.0) continue;
+        // 塵の面の表の端（核から遠い側）で切れないよう、端の 15% で薄める。核に近い端は薄めない
+        // （尾の先がぷつんと切れて見えた。ユーザーの指摘 2026-12-12）[ILLUSTRATIVE]
+        m.r *= edgeFade(qm.x, uRange.x, uRange.y) * edgeFade(qm.y, uRange.z, uRange.w);
         float h = max(m.b * uZMax, 1e-12);
         float z0 = ro.z + rd.z * t0 - m.g * uZMax;
         float dz = rd.z * dt;
@@ -243,6 +255,8 @@ void main() {
         float knots = 0.8 + 0.4 * vnoise(vec3(3.0 * u - uIonPhase, 0.0, 7.0));
         float m = (0.55 + 0.9 * rays) * knots;
         float start = smoothstep(0.0, 2.0 * uComaR, s);
+        // 行進の箱の先（4 L）で切れないよう、2.5 L から先を薄める（exp(−u) だけでは u = 4 で 2% 残り、明るい彗星では段になる）
+        start *= 1.0 - smoothstep(2.5 * uIonL, sEnd, s);
         v += exp(-u) / uIonL * exp(-0.5 * r2) / (6.2831853 * sig * sig) * m * start;
       }
       col += vec3(${ION_COLOR.r.toFixed(5)}, ${ION_COLOR.g.toFixed(5)}, ${ION_COLOR.b.toFixed(5)}) * (uIonK * v * dt);

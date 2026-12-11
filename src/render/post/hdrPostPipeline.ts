@@ -54,6 +54,10 @@ in vec2 vUv;
 layout(location = 0) out highp vec4 fragColor;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float maxc(vec3 c) { return max(c.r, max(c.g, c.b)); }
+// NaN・無限大・負を除く（半精度の上限 65504 の手前で止める）。1 画素の NaN・無限大が TAA の履歴に残ると、
+// 動く光源の通り道に黒い点の列がいつまでも残った（ユーザーの指摘 2026-12-12、明るい彗星）
+float safeF(float x) { return isnan(x) ? 0.0 : clamp(x, 0.0, 6.0e4); }
+vec3 safe3(vec3 c) { return vec3(safeF(c.r), safeF(c.g), safeF(c.b)); }
 `;
 
 const taaFrag = /* glsl */ `
@@ -74,14 +78,14 @@ vec3 itm(vec3 c) { return c / max(1.0 - maxc(c), 1e-4); }
 
 void main() {
   vec4 cur4 = texture(uCurrent, vUv);
-  vec3 cur = max(cur4.rgb, vec3(0.0));
+  vec3 cur = safe3(cur4.rgb);
   float react = uReactive > 0.5 ? clamp(1.0 - cur4.a, 0.0, 1.0) : 0.0;
   if (uHistoryValid < 0.5) { fragColor = vec4(cur, 1.0); return; }
   vec3 m1 = vec3(0.0);
   vec3 m2 = vec3(0.0);
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
-      vec3 s = toYCoCg(tm(max(texture(uCurrent, vUv + vec2(float(i), float(j)) * uTexel).rgb, vec3(0.0))));
+      vec3 s = toYCoCg(tm(safe3(texture(uCurrent, vUv + vec2(float(i), float(j)) * uTexel).rgb)));
       m1 += s;
       m2 += s * s;
     }
@@ -90,7 +94,7 @@ void main() {
   vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
   vec3 mn = mean - 1.25 * sigma;
   vec3 mx = mean + 1.25 * sigma;
-  vec3 hist = max(texture(uHistory, vUv).rgb, vec3(0.0));
+  vec3 hist = safe3(texture(uHistory, vUv).rgb);
   vec3 hy = clamp(toYCoCg(tm(hist)), mn, mx);
   hist = max(itm(fromYCoCg(hy)), vec3(0.0));
   float wc = uAlpha / (1.0 + luma(cur));
@@ -106,8 +110,8 @@ uniform sampler2D uSample;
 uniform sampler2D uPrev;
 uniform float uWeight;
 void main() {
-  vec3 s = max(texture(uSample, vUv).rgb, vec3(0.0));
-  vec3 p = texture(uPrev, vUv).rgb;
+  vec3 s = safe3(texture(uSample, vUv).rgb);
+  vec3 p = safe3(texture(uPrev, vUv).rgb);
   fragColor = vec4(mix(p, s, uWeight), 1.0);
 }
 `;
@@ -120,7 +124,7 @@ uniform float uPrefilter;
 uniform vec3 uCurve; // (threshold − knee, 2·knee, 0.25/knee)
 uniform float uThreshold;
 
-vec3 S(float x, float y) { return texture(uSrc, vUv + vec2(x, y) * uSrcTexel).rgb; }
+vec3 S(float x, float y) { return safe3(texture(uSrc, vUv + vec2(x, y) * uSrcTexel).rgb); }
 vec3 karisAvg(vec3 a, vec3 b, vec3 c, vec3 d, out float w) {
   vec3 m = (a + b + c + d) * 0.25;
   w = 1.0 / (1.0 + luma(m));
@@ -314,7 +318,7 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 void main() {
   // 望遠鏡の倒立像（180° 回す）
   vec2 suv = uScope.x > 0.5 && uScope.w > 0.5 ? 1.0 - vUv : vUv;
-  vec3 hdr = texture(uScene, suv).rgb;
+  vec3 hdr = safe3(texture(uScene, suv).rgb);
   if (uDecodeLdr > 0.5) hdr = hdr / max(1.0 - hdr, vec3(1e-3));
   vec3 c = hdr;
   if (uBloomStrength > 0.0) c += tentBloom(suv) * uBloomStrength;

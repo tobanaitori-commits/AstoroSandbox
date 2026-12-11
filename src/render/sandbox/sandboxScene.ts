@@ -54,6 +54,13 @@ export interface SandboxFrame {
   pixelAngle: number;
   /** 見やすく（画面上の最小の大きさを保つ）[ILLUSTRATIVE] */
   exaggerate: boolean;
+  /**
+   * 見やすくするときの最小の半径 [画素]（既定 MIN_BODY_PX）と、恒星も大きくするか（既定 true）。近接描画の背景のキューブマップ
+   * （1 画素 0.18°）に焼くときは、恒星を実際の大きさ・ほかを 1 画素にする：4 画素（0.7°）に広げた太陽が角ばった白いかたまり、
+   * 手前の月が黒い四角に見えた（ユーザーの指摘 2026-12-12）
+   */
+  minBodyPx?: number;
+  exaggerateStars?: boolean;
   selectedId: number | null;
   /** 位置の目印の輪（BH・時計・小さく見える天体）を描くか。省略時は描く。近接描画の背景（実際の空）では描かない */
   markers?: boolean;
@@ -89,6 +96,14 @@ const CLASS_COLOR: Partial<Record<BodyClass, THREE.Color>> = {
   planet: new THREE.Color(0.55, 0.75, 1.0),
   probe: new THREE.Color(0.35, 0.95, 1.0),
   comet: new THREE.Color(0.6, 0.95, 0.85),
+};
+
+/** 軌道の線の色。距離の目盛りの円（0.16, 0.24, 0.34 の青）と重ならない色にする */
+const ORBIT_COLOR: Partial<Record<BodyClass, THREE.Color>> = {
+  planet: new THREE.Color(0.5, 0.38, 0.18),
+  comet: new THREE.Color(0.22, 0.42, 0.28),
+  probe: new THREE.Color(0.14, 0.4, 0.42),
+  black_hole: new THREE.Color(0.5, 0.3, 0.15),
 };
 
 interface Slot {
@@ -370,7 +385,8 @@ export class SandboxScene {
         slot.orbitPos.needsUpdate = true;
         slot.orbit.geometry.setDrawRange(0, m);
         const oc = slot.orbitU.uColor.value as THREE.Color;
-        oc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!).multiplyScalar(0.22);
+        // 距離の目盛り（青）と見分けられるよう、軌道は種類ごとの暖かい色で少し明るく（ユーザーの指摘 2026-12-12）
+        oc.copy(ORBIT_COLOR[b.cls] ?? ORBIT_COLOR.planet!);
       }
       const k = this.toView(b.pos, s.camPos, s.scale, tmp);
       const dist = tmp.length();
@@ -378,7 +394,7 @@ export class SandboxScene {
       const rReal = b.radius * k;
       let r = rReal;
       // 彗星の核（数 km）は大きく見せない（コマが目印）
-      if (s.exaggerate && b.cls !== 'probe' && b.cls !== 'comet') r = Math.max(r, MIN_BODY_PX * pxWorld);
+      if (s.exaggerate && b.cls !== 'probe' && b.cls !== 'comet' && (s.exaggerateStars !== false || b.teffK === null)) r = Math.max(r, (s.minBodyPx ?? MIN_BODY_PX) * pxWorld);
       slot.body.position.copy(tmp);
       slot.body.scale.setScalar(Math.max(r, 1e-12));
       slot.body.visible = b.cls !== 'probe' && r > 0.3 * pxWorld;

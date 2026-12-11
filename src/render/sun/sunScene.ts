@@ -38,6 +38,9 @@ export type SunSceneView = 'overview' | 'photosphere' | 'interior';
 /**
  * フレアの描画の値（ADR 0049）。向きは描画の座標系（closeView が天体の座標系へ回したもの、自転しない）、長さ [R_sun]、時間 [s]
  */
+/** 全天背景の明るさの倍率（俯瞰・内部） */
+const SKY_GAIN = 0.6;
+
 export interface SunFlareRender {
   site: readonly [number, number, number];
   axis: readonly [number, number, number];
@@ -132,6 +135,7 @@ export class SunScene {
   readonly pixelAngle = { value: 0.001 };
   private readonly spotStrength = { value: 1 };
   private readonly rotation = { value: 0 };
+  private readonly skyGain = { value: SKY_GAIN };
   private readonly probe = { value: 0.5 };
   private readonly walkHead = { value: 0 };
   private readonly promSteps = { value: 48 };
@@ -221,7 +225,7 @@ export class SunScene {
         {
           ...this.sky,
           uPixelAngle: this.pixelAngle,
-          uSkyGain: { value: 0.6 },
+          uSkyGain: this.skyGain,
         },
         { side: THREE.BackSide, depthTest: false, depthWrite: false },
       ),
@@ -450,6 +454,9 @@ export class SunScene {
   }
 
   setView(view: SunSceneView): void {
+    // 光球の上に立つと、目（露出）は足元の光球（約 2×10⁷ W m⁻² sr⁻¹）に慣れるので星は見えない。
+    // 星の出る黒い空は月面の夜のように冷たく見えた（ユーザーの指摘 2026-12-12）
+    this.skyGain.value = view === 'photosphere' ? 0 : SKY_GAIN;
     this.overview.visible = view === 'overview';
     this.photosphere.visible = view === 'photosphere';
     this.interior.visible = view === 'interior';
