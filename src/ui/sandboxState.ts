@@ -1,8 +1,9 @@
 import type { TelemetryValue } from '../core/types';
 import type { TranslateFn } from '../i18n';
-import { BODY_CLASSES, type BodyClass, type BodySpec } from '../world/bodies';
+import { BODY_CLASSES, MAX_BODIES, type BodyClass, type BodySpec } from '../world/bodies';
 import { AU, EARTH_MASS, KM } from '../world/units';
 import { formatNumber } from './format';
+import { displayBodyName } from '../i18n/bodyNames';
 
 /**
  * sandbox の telemetry().state の読み取りと表示用の書式（UI 共通）。
@@ -32,7 +33,8 @@ export interface SandboxBodyRow {
 const num = (v: TelemetryValue | undefined): number => (typeof v === 'number' ? v : Number.NaN);
 
 export function readSandboxBodies(s: Record<string, TelemetryValue>): SandboxBodyRow[] {
-  const n = Math.max(0, Math.min(64, num(s.bodiesCount) || 0));
+  // 天体の上限まで読む（前は 64 個で切れ、今の太陽系の探査機・人工衛星が一覧から落ちていた）
+  const n = Math.max(0, Math.min(MAX_BODIES, num(s.bodiesCount) || 0));
   const rows: SandboxBodyRow[] = [];
   for (let i = 0; i < n; i++) {
     let spec: BodySpec;
@@ -67,7 +69,8 @@ export function readSandboxBodies(s: Record<string, TelemetryValue>): SandboxBod
 }
 
 export function bodyLabel(spec: Pick<BodySpec, 'id' | 'name' | 'class'>, t: TranslateFn): string {
-  return spec.name ? spec.name : `${t(`sandbox.classes.${spec.class}`)} ${spec.id}`;
+  // 名前は表示のときだけ日本語に（src/i18n/bodyNames.ts）。言語は辞書の meta.lang から
+  return spec.name ? displayBodyName(spec.name, t('meta.lang') === 'en' ? 'en' : 'ja') : `${t(`sandbox.classes.${spec.class}`)} ${spec.id}`;
 }
 
 /** 長さ [R☉] → km・R☉・au のうち読みやすいもの */

@@ -22,10 +22,19 @@ describe('天体の一覧の木（ユーザーの要望 2026-12-12）', () => {
     expect(tree[0]!.groups.map((g) => g.key)).toEqual(['planets', 'dwarfs', 'small', 'comets', 'probes']);
     expect(tree[0]!.groups[0]!.nodes.map((n) => n.id)).toEqual([2, 4]);
   });
-  it('惑星の子は衛星・探査機の順に並ぶ', () => {
+  it('惑星の子は衛星・人工衛星の順に並ぶ（惑星を回る探査機は人工衛星、ADR 0055 追記 5）', () => {
     const earth = tree[0]!.groups[0]!.nodes[0]!;
-    expect(earth.groups.map((g) => g.key)).toEqual(['moons', 'probes']);
+    expect(earth.groups.map((g) => g.key)).toEqual(['moons', 'artificial']);
     expect(earth.groups.flatMap((g) => g.nodes.map((n) => n.id))).toEqual([3, 9]);
+  });
+  it('恒星を回る探査機は探査機の組', () => {
+    expect(tree[0]!.groups.find((g) => g.key === 'probes')!.nodes.map((n) => n.id)).toEqual([8]);
+    expect(tree[0]!.groups.some((g) => g.key === 'artificial')).toBe(false);
+  });
+  it('衛星（月）を回る探査機も人工衛星', () => {
+    const t = buildBodyTree([row(1, 'star', 1, null), row(2, 'planet', 3e-6, 1), row(3, 'planet', 3.7e-8, 2), row(4, 'probe', 0, 3)]);
+    const moon = t[0]!.groups[0]!.nodes[0]!.groups[0]!.nodes[0]!;
+    expect(moon.groups.map((g) => g.key)).toEqual(['artificial']);
   });
   it('親が見つからない（輪になる）ときも落ちずに根に出す', () => {
     const t = buildBodyTree([row(1, 'planet', 1e-6, 2), row(2, 'planet', 1e-6, 1)]);

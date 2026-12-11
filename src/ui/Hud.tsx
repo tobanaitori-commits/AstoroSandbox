@@ -16,7 +16,8 @@ import { isCaptureActive, type CaptureController } from '../core/captureControll
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
 import { BhClocksControls, ClocksSpacetimeDiagram, ClocksTable } from './BhClocksControls';
 import { useClockInteraction } from './clocksMenu';
-import { AxisGizmo, DateDock, SandboxBanners, SandboxBodiesTab, SandboxDisplayTab, SandboxTable, SandboxViewTab } from './SandboxControls';
+import { AxisGizmo, DateDock, SandboxBanners, SandboxBodiesTab, SandboxDisplayTab, SandboxExplorer, SandboxSceneTab, SandboxTable, SandboxViewTab } from './SandboxControls';
+import { Explorer, useExplorerLayout } from './layout/Explorer';
 import { useSandboxInteraction } from './sandboxMenu';
 import { BODY_CLASSES, MAX_BODIES } from '../world/bodies';
 import { TransportDock } from './TimeControls';
@@ -624,6 +625,8 @@ export function Hud({
   useClockInteraction(engine, tel, t, clocksActive && !capturing, !!tel.experiment.time && !capturing);
   const sandboxActive = activeId === 'sandbox';
   useSandboxInteraction(engine, tel, t, sandboxActive && !capturing);
+  // 左のエクスプローラー：地表・光球に立つあいだは畳む（ADR 0055 追記 3）
+  const explorerLayout = useExplorerLayout(sandboxActive, Number(tel.experiment.state?.standOn ?? -1) >= 0);
   const overlays = (
     <>
       {bhView === 'split' && <SplitOverlay tel={tel} t={t} />}
@@ -774,6 +777,16 @@ export function Hud({
             <div className="flex flex-col gap-2">
               <SandboxBodiesTab tel={tel} t={t} send={send} />
               {clocksPanels}
+            </div>
+          ),
+        },
+        // 場面：プリセット・重力・置く面・シーンのファイル・計測値（ADR 0055 追記 4）
+        {
+          id: 'scene',
+          label: t('hud.side.tabs.scene'),
+          content: (
+            <div className="flex flex-col gap-2">
+              <SandboxSceneTab tel={tel} t={t} send={send} />
               <ExperimentValuesPanel tel={tel} t={t} />
             </div>
           ),
@@ -862,7 +875,7 @@ export function Hud({
   const editState = tel.experiment.edit;
 
   const side = sideLayout.occupied;
-  const centerStyle = { left: 12, right: side + 12 };
+  const centerStyle = { left: explorerLayout.occupied + 12, right: side + 12 };
 
   return (
     <div className="pointer-events-none absolute inset-0 text-slate-200">
@@ -943,6 +956,13 @@ export function Hud({
                       : 'app.controlsHint',
               )}
       </div>
+
+      {/* 左：天体の一覧（エクスプローラー、sandbox だけ。ADR 0055 追記 3） */}
+      {sandboxActive && (
+        <Explorer layout={explorerLayout} title={t('hud.explorer.label')} t={t}>
+          <SandboxExplorer tel={tel} t={t} send={send} />
+        </Explorer>
+      )}
 
       {/* 右：設定のパネル（タブ、畳める、幅を変えられる） */}
       <SidePanel layout={sideLayout} tabs={tabs} t={t} />

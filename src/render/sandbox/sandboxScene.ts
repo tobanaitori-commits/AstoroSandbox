@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { blackbodyLinearRgb } from '../../physics/blackbody';
 import { SOLAR_TEFF_K } from '../../physics/stellarEvolution';
-import type { BodyClass } from '../../world/bodies';
+import { MAX_BODIES, type BodyClass } from '../../world/bodies';
 import { AU } from '../../world/units';
 import { MAX_LENSES, lensSkyFragment, lensSkyVertex } from '../nbody/nbodyShaders';
 import {
@@ -80,7 +80,12 @@ export interface SandboxFrame {
 /** 破片の点の数の上限 */
 const DEBRIS_CAPACITY = 12000;
 
-const MAX_SLOTS = 32;
+/**
+ * 描く天体の枠の上限 = 天体の上限（MAX_BODIES）。前は 32 で、今の太陽系（約 80 個）の 33 個目より後（小惑星・彗星・探査機）が
+ * 3D で描かれず、軌道・軌跡・輪も出なかった（ユーザーの指摘 2026-12-12、ADR 0055 追記 5）。枠は要るときに足す（最初は INITIAL_SLOTS）
+ */
+export const MAX_SLOTS = MAX_BODIES;
+const INITIAL_SLOTS = 32;
 const TRAIL_CAPACITY = 1024;
 /** 軌道の線の点の数の上限（輪は 256 区間 + 閉じる 1 点） */
 export const ORBIT_CAPACITY = 257;
@@ -145,6 +150,8 @@ export class SandboxScene {
   private readonly bandTheta = { value: 26000 };
   private readonly lenses = Array.from({ length: MAX_LENSES }, () => new THREE.Vector4());
   private readonly slots: Slot[] = [];
+  private sphere!: THREE.SphereGeometry;
+  private quad!: THREE.PlaneGeometry;
   private readonly materials: THREE.ShaderMaterial[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly gridPos: THREE.BufferAttribute;
@@ -215,63 +222,9 @@ export class SandboxScene {
     const sphere = new THREE.SphereGeometry(1, 64, 40);
     const quad = new THREE.PlaneGeometry(1, 1);
     this.geometries.push(sphere, quad);
-    for (let i = 0; i < MAX_SLOTS; i++) {
-      const bodyU = {
-        uKind: { value: 0 },
-        uColor: { value: new THREE.Color() },
-        uLightDir: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
-        uLightColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
-      };
-      const body = new THREE.Mesh(sphere, this.material(bodyVertex, bodyFragment, bodyU));
-      body.frustumCulled = false;
-      body.renderOrder = 0;
-      const glowU = {
-        uCenter: { value: new THREE.Vector3() },
-        uSize: { value: 1 },
-        uColor: { value: new THREE.Color() },
-        uIntensity: { value: 0 },
-      };
-      const glow = new THREE.Mesh(quad, this.additive(billboardVertex, glowFragment, glowU));
-      glow.frustumCulled = false;
-      glow.renderOrder = 3;
-      const ringU = {
-        uCenter: { value: new THREE.Vector3() },
-        uSize: { value: 1 },
-        uColor: { value: new THREE.Color() },
-        uInner: { value: 0.8 },
-        uFill: { value: 0 },
-      };
-      const ring = new THREE.Mesh(quad, this.additive(billboardVertex, ringFragment, ringU, { depthTest: false }));
-      ring.frustumCulled = false;
-      ring.renderOrder = 4;
-      const trailPos = new THREE.BufferAttribute(new Float32Array(3 * TRAIL_CAPACITY), 3);
-      const trailFade = new THREE.BufferAttribute(new Float32Array(TRAIL_CAPACITY), 1);
-      trailPos.setUsage(THREE.DynamicDrawUsage);
-      trailFade.setUsage(THREE.DynamicDrawUsage);
-      const tg = new THREE.BufferGeometry();
-      tg.setAttribute('position', trailPos);
-      tg.setAttribute('aFade', trailFade);
-      tg.setDrawRange(0, 0);
-      this.geometries.push(tg);
-      const trailU = { uColor: { value: new THREE.Color() } };
-      const trail = new THREE.Line(tg, this.additive(lineVertex, lineFragment, trailU));
-      trail.frustumCulled = false;
-      trail.renderOrder = 2;
-      // 軌道の線：明るさ一定（軌跡より淡い）
-      const orbitPos = new THREE.BufferAttribute(new Float32Array(3 * ORBIT_CAPACITY), 3);
-      orbitPos.setUsage(THREE.DynamicDrawUsage);
-      const og = new THREE.BufferGeometry();
-      og.setAttribute('position', orbitPos);
-      og.setAttribute('aFade', new THREE.BufferAttribute(new Float32Array(ORBIT_CAPACITY).fill(1), 1));
-      og.setDrawRange(0, 0);
-      this.geometries.push(og);
-      const orbitU = { uColor: { value: new THREE.Color() } };
-      const orbit = new THREE.Line(og, this.additive(lineVertex, lineFragment, orbitU));
-      orbit.frustumCulled = false;
-      orbit.renderOrder = 1;
-      this.scene.add(body, glow, ring, trail, orbit);
-      this.slots.push({ body, bodyU, glow, glowU, ring, ringU, trail, trailPos, trailFade, trailU, orbit, orbitPos, orbitU });
-    }
+    this.sphere = sphere;
+    this.quad = quad;
+    for (let i = 0; i < INITIAL_SLOTS; i++) this.addSlot();
     this.handleU = { uCenter: { value: new THREE.Vector3() }, uSize: { value: 1 }, uColor: { value: new THREE.Color(1.5, 1.5, 1.5) } };
     this.handle = new THREE.Mesh(quad, this.additive(billboardVertex, handleFragment, this.handleU, { depthTest: false }));
     this.handle.frustumCulled = false;
@@ -341,7 +294,68 @@ export class SandboxScene {
     return k;
   }
 
+  /** 天体 1 つ分の描く枠（球・光・輪・軌跡・軌道）を足す。シェーダーは枠どうしで同じなので、コンパイルは 1 回 */
+  private addSlot(): void {
+    const bodyU = {
+      uKind: { value: 0 },
+      uColor: { value: new THREE.Color() },
+      uLightDir: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
+      uLightColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
+    };
+    const body = new THREE.Mesh(this.sphere, this.material(bodyVertex, bodyFragment, bodyU));
+    body.frustumCulled = false;
+    body.renderOrder = 0;
+    const glowU = {
+      uCenter: { value: new THREE.Vector3() },
+      uSize: { value: 1 },
+      uColor: { value: new THREE.Color() },
+      uIntensity: { value: 0 },
+    };
+    const glow = new THREE.Mesh(this.quad, this.additive(billboardVertex, glowFragment, glowU));
+    glow.frustumCulled = false;
+    glow.renderOrder = 3;
+    const ringU = {
+      uCenter: { value: new THREE.Vector3() },
+      uSize: { value: 1 },
+      uColor: { value: new THREE.Color() },
+      uInner: { value: 0.8 },
+      uFill: { value: 0 },
+    };
+    const ring = new THREE.Mesh(this.quad, this.additive(billboardVertex, ringFragment, ringU, { depthTest: false }));
+    ring.frustumCulled = false;
+    ring.renderOrder = 4;
+    const trailPos = new THREE.BufferAttribute(new Float32Array(3 * TRAIL_CAPACITY), 3);
+    const trailFade = new THREE.BufferAttribute(new Float32Array(TRAIL_CAPACITY), 1);
+    trailPos.setUsage(THREE.DynamicDrawUsage);
+    trailFade.setUsage(THREE.DynamicDrawUsage);
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', trailPos);
+    tg.setAttribute('aFade', trailFade);
+    tg.setDrawRange(0, 0);
+    this.geometries.push(tg);
+    const trailU = { uColor: { value: new THREE.Color() } };
+    const trail = new THREE.Line(tg, this.additive(lineVertex, lineFragment, trailU));
+    trail.frustumCulled = false;
+    trail.renderOrder = 2;
+    // 軌道の線：明るさ一定（軌跡より淡い）
+    const orbitPos = new THREE.BufferAttribute(new Float32Array(3 * ORBIT_CAPACITY), 3);
+    orbitPos.setUsage(THREE.DynamicDrawUsage);
+    const og = new THREE.BufferGeometry();
+    og.setAttribute('position', orbitPos);
+    og.setAttribute('aFade', new THREE.BufferAttribute(new Float32Array(ORBIT_CAPACITY).fill(1), 1));
+    og.setDrawRange(0, 0);
+    this.geometries.push(og);
+    const orbitU = { uColor: { value: new THREE.Color() } };
+    const orbit = new THREE.Line(og, this.additive(lineVertex, lineFragment, orbitU));
+    orbit.frustumCulled = false;
+    orbit.renderOrder = 1;
+    this.scene.add(body, glow, ring, trail, orbit);
+    this.slots.push({ body, bodyU, glow, glowU, ring, ringU, trail, trailPos, trailFade, trailU, orbit, orbitPos, orbitU });
+  }
+
   update(s: SandboxFrame): void {
+    // 天体が枠より多ければ枠を足す（上限 MAX_SLOTS）
+    while (this.slots.length < Math.min(MAX_SLOTS, s.bodies.length)) this.addSlot();
     this.updateDebris(s);
     this.pixelAngle.value = s.pixelAngle;
     this.bandTheta.value = s.bandTheta;

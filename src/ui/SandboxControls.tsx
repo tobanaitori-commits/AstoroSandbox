@@ -20,6 +20,7 @@ import { formatNumber } from './format';
 import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
 import { CLASS_ICON, bodyLabel, formatLength, formatMass, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
 import { formatDuration } from './TimeControls';
+import { clockLagPerDay, hasStrongClocks, lagParts, sortByLag } from './clockRate';
 import { msFromParts, partsFromMs, type DateParts } from './dateParts';
 import { EPOCH_YEAR_RANGE } from '../world/scene';
 
@@ -439,6 +440,14 @@ function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<
   );
 }
 
+/** 時計の進みを「1 日に 2.58 ms 遅れる」の形で（ADR 0055 追記 3） */
+function lagText(rateMinus1: number, t: TranslateFn): string {
+  if (!Number.isFinite(rateMinus1)) return '—';
+  const lag = clockLagPerDay(rateMinus1);
+  const p = lagParts(lag);
+  return t(lag < 0 ? 'sandbox.clock.fast' : 'sandbox.clock.slow', { v: t(`time.units.${p.unit}`, { v: formatNumber(p.value) }) });
+}
+
 function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]; t: TranslateFn }) {
   const ref = rows.find((r) => r.id === row.refId);
   const line = (label: string, value: string) => (
@@ -459,7 +468,10 @@ function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]
       {ref && row.refDist !== null && line(t('sandbox.derived.distanceTo', { name: bodyLabel(ref.spec, t) }), formatLength(row.refDist, t))}
       {line(t('sandbox.derived.speed'), t('sandbox.units.kms', { v: formatNumber(Number(row.speedKmS.toPrecision(4))) }))}
       {line(t('sandbox.derived.tau'), formatDuration(row.tauS, t))}
-      {line(t('sandbox.derived.rate'), row.rateMinus1.toExponential(3))}
+      <div className="flex items-baseline justify-between gap-3 text-[11px]" title={`dτ/dt − 1 = ${row.rateMinus1.toExponential(3)}`}>
+        <span className="text-slate-400">{t('sandbox.derived.rate')}</span>
+        <span className="font-mono-num text-slate-100">{lagText(row.rateMinus1, t)}</span>
+      </div>
     </div>
   );
 }
@@ -630,26 +642,6 @@ export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateF
   );
 }
 
-/**
- * 日時のある太陽系で表示する天体の組（ADR 0042）。惑星・月・ガリレオ衛星・冥王星はいつも出す。
- * 並びは大きな天体から：準惑星・小惑星 → 彗星 → 惑星の衛星 → 探査機 → 人工衛星（ユーザーの指摘 2026-12-12「ほかの衛星が最初は不自然」）
- */
-const SOLAR_GROUP_ORDER = ['small', 'comets', 'satellites', 'probes', 'artificial'] as const;
-function SolarGroupsPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
-  if (!Number.isFinite(num(s.dateMs))) return null;
-  const groups = String(s.solarGroups ?? '').split(',');
-  return (
-    <>
-      <SubHeading>{t('sandbox.date.groups')}</SubHeading>
-      <div className="flex flex-wrap items-center gap-x-2" role="group" aria-label={t('sandbox.date.groups')}>
-        {SOLAR_GROUP_ORDER.map((k) => {
-          const on = groups.includes(k);
-          return <Checkbox key={k} checked={on} onChange={() => send('solarGroup', `${k}:${on ? 0 : 1}`)} label={t(`sandbox.date.group.${k}`)} />;
-        })}
-      </div>
-    </>
-  );
-}
 const smallNote = (t: TranslateFn, key: string) => <p className="mt-1 text-[10px] leading-snug text-slate-500">{t(key)}</p>;
 
 /**
@@ -926,7 +918,7 @@ function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; 
         {depth === 0 && n.groups.length > 0 && (
           <div className="ml-2">
             {n.groups.map((g) => (
-              <details key={g.key} open={g.key !== 'small' && g.key !== 'comets' && g.key !== 'probes'}>
+              <details key={g.key} open={g.key !== 'small' && g.key !== 'comets' && g.key !== 'probes' && g.key !== 'artificial'}>
                 <summary className="cursor-pointer select-none py-0.5 text-[11px] text-slate-400">
                   <input
                     type="checkbox"
@@ -946,60 +938,136 @@ function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; 
             ))}
           </div>
         )}
-        {nested && isOpen && <ul className="space-y-0.5">{kids.map((c) => item(c, depth + 1))}</ul>}
+        {/* 惑星を開くと組の見出し（衛星・人工衛星）ごとに（ADR 0055 追記 5） */}
+        {nested && isOpen && (
+          <div style={{ paddingLeft: `${depth * 0.6 + 1}rem` }}>
+            {n.groups.map((g) => (
+              <div key={g.key}>
+                <div className="py-0.5 text-[10px] text-slate-500">
+                  {t(`sandbox.tree.groups.${g.key}`)} ({g.nodes.length})
+                </div>
+                <ul className="space-y-0.5">{g.nodes.map((c) => item(c, 0.5))}</ul>
+              </div>
+            ))}
+          </div>
+        )}
       </li>
     );
   };
   return <ul className="space-y-0.5">{tree.map((n) => item(n, 0))}</ul>;
 }
 
-/** 右のパネルの「天体」タブ：プリセット・天体の一覧と選んだ天体・場面・重力・置く面・宇宙天気 */
+/** 左のエクスプローラー（ADR 0055 追記 3）：天体の一覧の木 */
+export function SandboxExplorer({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+  const s = tel.experiment.state ?? {};
+  const rows = readSandboxBodies(s);
+  const note = (key: string) => <p className="mt-2 text-[11px] leading-snug text-slate-500">{t(key)}</p>;
+  return (
+    <>
+      {rows.length === 0 ? (
+        note('sandbox.emptyHint')
+      ) : (
+        <BodyTree rows={rows} selected={num(s.selectedId)} focus={num(s.focusId)} t={t} send={send} />
+      )}
+      {note('sandbox.addHint')}
+    </>
+  );
+}
+
+/**
+ * 選んだ天体の種類に合う設定（ADR 0055 追記 4、ユーザーの指摘 2026-12-12「太陽の設定なら太陽をクリックしたときに」）：
+ * 恒星 → 黒点・コロナ・内部、太陽（地球と太陽のある場面）→ 宇宙天気、近くで見ている岩石惑星 → 雲の量、地球 → オーロラ。
+ * 黒点などの入り切りは場面の表示の設定（恒星すべてに効く）だが、置き場所は恒星の欄
+ */
+function BodySettings({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
+  const note = (key: string) => <p className="mt-1 text-[10px] leading-snug text-slate-500">{t(key)}</p>;
+  const isStar = row.spec.class === 'star';
+  // 雲・オーロラの状態は近くで見ている岩石惑星（closeId）のもの
+  const close = num(s.closeId) === row.id;
+  const cloudy = close && (s.rockyRegime === 'temperate' || s.rockyRegime === 'icy');
+  const aurora = close && s.rockyEarth === true;
+  if (!isStar && !cloudy && !aurora) return null;
+  return (
+    <div className="mt-2 border-t border-slate-800 pt-1">
+      {isStar && (
+        <>
+          <SubHeading>{t('sandbox.starDisplay')}</SubHeading>
+          <div className="flex flex-wrap gap-1">
+            <Checkbox checked={s.spots !== false} onChange={() => send('spots', s.spots === false)} label={t('sandbox.spots')} />
+            <Checkbox checked={s.corona !== false} onChange={() => send('corona', s.corona === false)} label={t('sandbox.corona')} />
+            <Checkbox checked={s.starInterior === true} onChange={() => send('starInterior', s.starInterior !== true)} label={t('sandbox.starInterior')} />
+          </div>
+          {s.starInterior === true && (
+            <ValueSlider
+              label={t('sandbox.probeRadius')}
+              range={{ min: 0, max: 1, default: 0.5 }}
+              value={typeof s.probeRadius === 'number' ? s.probeRadius : 0.5}
+              step={0.001}
+              digits={3}
+              format={(v) => v}
+              onChange={(v) => send('probeRadius', v)}
+            />
+          )}
+          {note('sandbox.sunNote')}
+          {s.swAvailable === true && <SpaceWeatherPanel s={s} t={t} send={send} />}
+        </>
+      )}
+      {cloudy && (
+        <>
+          <ValueSlider
+            label={t('sandbox.cloudAmount')}
+            range={{ min: 0, max: 1, default: 0.5 }}
+            value={typeof s.cloudAmount === 'number' ? s.cloudAmount : 0.5}
+            step={0.01}
+            digits={2}
+            format={(v) => v}
+            onChange={(v) => send('cloudAmount', v)}
+          />
+          {note('sandbox.cloudAmountNote')}
+        </>
+      )}
+      {aurora && (
+        <>
+          <SubHeading>{t('sandbox.aurora.title')}</SubHeading>
+          <div className="flex flex-wrap gap-1">
+            <Checkbox checked={num(s.auroraKp) >= 0} onChange={() => send('auroraKp', num(s.auroraKp) >= 0 ? -1 : KP_RANGE.default)} label={t('sandbox.aurora.on')} />
+          </div>
+          {num(s.auroraKp) >= 0 && (
+            <ValueSlider
+              label={t('sandbox.aurora.kp')}
+              range={KP_RANGE}
+              value={num(s.auroraKp)}
+              step={0.1}
+              digits={1}
+              format={(v) => v}
+              onChange={(v) => send('auroraKp', v)}
+            />
+          )}
+          {note('sandbox.aurora.note')}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 右のパネルの「天体」タブ（ADR 0055 追記 4）：選んだ天体の中身だけ（インスペクター）。一覧は左のエクスプローラー。
+ * 何も選んでいなくて地表・光球に立っていれば、立っている天体
+ */
 export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
   const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
   const rows = readSandboxBodies(s);
   const selected = num(s.selectedId);
   const focus = num(s.focusId);
-  const row = rows.find((r) => r.id === selected);
+  const row = rows.find((r) => r.id === selected) ?? rows.find((r) => r.id === num(s.standOn));
 
   return (
     <Panel title={t('hud.side.tabs.bodies')}>
-      <SubHeading>{t('hud.presets')}</SubHeading>
-      <select
-        aria-label={t('hud.presets')}
-        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
-        value={typeof s.preset === 'string' && (SANDBOX_PRESET_IDS as readonly string[]).includes(s.preset) ? s.preset : ''}
-        onChange={(e) => {
-          if (e.target.value !== '') send('preset', e.target.value);
-        }}
-      >
-        <option value="" disabled>
-          {t('sandbox.presetCustom')}
-        </option>
-        {SANDBOX_PRESET_GROUPS.map((g) => (
-          <optgroup key={g.id} label={t(`sandbox.presetGroups.${g.id}`)}>
-            {g.ids.map((id) => (
-              <option key={id} value={id}>
-                {t(`sandbox.presets.${id}.title`)}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-      {typeof s.preset === 'string' && s.preset !== '' && note(`sandbox.presets.${s.preset}.desc`)}
-      <SolarGroupsPanel s={s} t={t} send={send} />
-
-      <SubHeading>{t('sandbox.bodies')}</SubHeading>
-      {rows.length === 0 ? (
-        note('sandbox.emptyHint')
-      ) : (
-        <BodyTree rows={rows} selected={selected} focus={focus} t={t} send={send} />
-      )}
-      {note('sandbox.addHint')}
-
+      {!row && note('sandbox.selectHint')}
       {row && (
-        <div className="mt-2 rounded border border-slate-700/80 p-2">
-          <h3 className="text-xs font-semibold text-slate-100">
+        <div className="mt-1 rounded border border-slate-700/80 p-2">
+          <h3 className="text-sm font-semibold text-slate-100">
             {CLASS_ICON[row.spec.class]} {bodyLabel(row.spec, t)}
           </h3>
           <NameField key={row.id} row={row} t={t} send={send} />
@@ -1027,6 +1095,7 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
               <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('sandbox.standSurfaceNote')}</p>
             </>
           )}
+          <BodySettings row={row} s={s} t={t} send={send} />
           <Derived row={row} rows={rows} t={t} />
           <div className="mt-2 flex flex-wrap gap-1">
             <ToggleButton active={row.id === focus} onClick={() => send('focus', row.id === focus ? -1 : row.id)}>
@@ -1045,7 +1114,40 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
         </div>
       )}
 
-      <SubHeading>{t('sandbox.scene')}</SubHeading>
+    </Panel>
+  );
+}
+
+/** 右のパネルの「場面」タブ（ADR 0055 追記 4）：プリセット・重力（計算の決まり）・置く面・シーンのファイル */
+export function SandboxSceneTab({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+  const s = tel.experiment.state ?? {};
+  const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
+  return (
+    <Panel title={t('hud.side.tabs.scene')}>
+      <SubHeading>{t('hud.presets')}</SubHeading>
+      <select
+        aria-label={t('hud.presets')}
+        className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+        value={typeof s.preset === 'string' && (SANDBOX_PRESET_IDS as readonly string[]).includes(s.preset) ? s.preset : ''}
+        onChange={(e) => {
+          if (e.target.value !== '') send('preset', e.target.value);
+        }}
+      >
+        <option value="" disabled>
+          {t('sandbox.presetCustom')}
+        </option>
+        {SANDBOX_PRESET_GROUPS.map((g) => (
+          <optgroup key={g.id} label={t(`sandbox.presetGroups.${g.id}`)}>
+            {g.ids.map((id) => (
+              <option key={id} value={id}>
+                {t(`sandbox.presets.${id}.title`)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {typeof s.preset === 'string' && s.preset !== '' && note(`sandbox.presets.${s.preset}.desc`)}
+      <SubHeading>{t('sandbox.sceneFile')}</SubHeading>
       <SceneFile code={typeof s.sceneCode === 'string' ? s.sceneCode : ''} error={s.sceneError === true} t={t} send={send} />
 
       <SubHeading>{t('sandbox.gravity')}</SubHeading>
@@ -1070,7 +1172,6 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
       </div>
       {note('sandbox.planeNote')}
 
-      {s.swAvailable === true && <SpaceWeatherPanel s={s} t={t} send={send} />}
     </Panel>
   );
 }
@@ -1172,59 +1273,6 @@ export function SandboxDisplayTab({ tel, t, send }: { tel: EngineTelemetry; t: T
       <Checkbox checked={s.grid === true} onChange={() => send('grid', s.grid !== true)} label={t('sandbox.gridExact')} />
       {note('sandbox.gridExactNote')}
       <Checkbox checked={s.earthCompare === true} onChange={() => send('earthCompare', s.earthCompare !== true)} label={t('sandbox.earthCompare')} />
-      {/* 太陽の近接描画（ADR 0025） */}
-      <div className="mt-1 flex flex-wrap gap-1">
-        <Checkbox checked={s.spots !== false} onChange={() => send('spots', s.spots === false)} label={t('sandbox.spots')} />
-        <Checkbox checked={s.corona !== false} onChange={() => send('corona', s.corona === false)} label={t('sandbox.corona')} />
-        <Checkbox checked={s.starInterior === true} onChange={() => send('starInterior', s.starInterior !== true)} label={t('sandbox.starInterior')} />
-      </div>
-      {s.starInterior === true && (
-        <ValueSlider
-          label={t('sandbox.probeRadius')}
-          range={{ min: 0, max: 1, default: 0.5 }}
-          value={typeof s.probeRadius === 'number' ? s.probeRadius : 0.5}
-          step={0.001}
-          digits={3}
-          format={(v) => v}
-          onChange={(v) => send('probeRadius', v)}
-        />
-      )}
-      {note('sandbox.sunNote')}
-      {/* 岩石惑星（地球型・凍結）の雲の量 */}
-      {(s.rockyRegime === 'temperate' || s.rockyRegime === 'icy') && (
-        <>
-          <ValueSlider
-            label={t('sandbox.cloudAmount')}
-            range={{ min: 0, max: 1, default: 0.5 }}
-            value={typeof s.cloudAmount === 'number' ? s.cloudAmount : 0.5}
-            step={0.01}
-            digits={2}
-            format={(v) => v}
-            onChange={(v) => send('cloudAmount', v)}
-          />
-          {note('sandbox.cloudAmountNote')}
-        </>
-      )}
-      {s.rockyEarth === true && (
-        <>
-          <SubHeading>{t('sandbox.aurora.title')}</SubHeading>
-          <div className="flex flex-wrap gap-1">
-            <Checkbox checked={num(s.auroraKp) >= 0} onChange={() => send('auroraKp', num(s.auroraKp) >= 0 ? -1 : KP_RANGE.default)} label={t('sandbox.aurora.on')} />
-          </div>
-          {num(s.auroraKp) >= 0 && (
-            <ValueSlider
-              label={t('sandbox.aurora.kp')}
-              range={KP_RANGE}
-              value={num(s.auroraKp)}
-              step={0.1}
-              digits={1}
-              format={(v) => v}
-              onChange={(v) => send('auroraKp', v)}
-            />
-          )}
-          {note('sandbox.aurora.note')}
-        </>
-      )}
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (
@@ -1245,12 +1293,19 @@ export function SandboxDisplayTab({ tel, t, send }: { tel: EngineTelemetry; t: T
   );
 }
 
-/** 「天体」タブ：天体と時計の表（固有時間と時計の進み） */
+/**
+ * 「天体」タブ：時計の進みの表。強い重力の時計（|dτ/dt − 1| > 10⁻⁶、ブラックホール・中性子星など）があるときだけ出す。
+ * 遅れの大きい順（ADR 0055 追記 3、ユーザーの指摘 2026-12-12）
+ */
 export function SandboxTable({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
-  const rows = readSandboxBodies(s);
+  const all = readSandboxBodies(s);
   const selected = num(s.selectedId);
-  if (rows.length === 0) return null;
+  if (!hasStrongClocks(all)) return null;
+  const rows = sortByLag(all.filter((r) => !r.hidden));
+  // 距離の基準（追っている天体、なければいちばん重力の強い天体）。行ごとに違えば「基準まで」とだけ書く
+  const refIds = new Set(rows.map((r) => r.refId).filter((x): x is number => x !== null));
+  const ref = refIds.size === 1 ? all.find((r) => r.id === [...refIds][0]) : undefined;
   return (
     <section
       aria-label={t('sandbox.table.title')}
@@ -1261,9 +1316,8 @@ export function SandboxTable({ tel, t, send }: { tel: EngineTelemetry; t: Transl
         <thead className="text-[10px] text-slate-500">
           <tr>
             <th className="text-left font-normal">{t('sandbox.table.body')}</th>
-            <th className="text-right font-normal">{t('sandbox.table.distance')}</th>
-            <th className="text-right font-normal">{t('sandbox.table.tau')}</th>
-            <th className="text-right font-normal">dτ/dt − 1</th>
+            <th className="text-right font-normal">{ref ? t('sandbox.table.distanceTo', { name: bodyLabel(ref.spec, t) }) : t('sandbox.table.distance')}</th>
+            <th className="text-right font-normal">{t('sandbox.table.lag')}</th>
           </tr>
         </thead>
         <tbody>
@@ -1271,14 +1325,14 @@ export function SandboxTable({ tel, t, send }: { tel: EngineTelemetry; t: Transl
             <tr
               key={r.id}
               onClick={() => send('select', r.id)}
+              title={`${t('sandbox.table.tau')} ${formatDuration(r.tauS, t)} · dτ/dt − 1 = ${r.rateMinus1.toExponential(3)}`}
               className={`cursor-pointer ${r.id === selected ? 'text-cyan-100' : 'text-slate-200 hover:text-slate-50'}`}
             >
               <td className="text-left">
                 <span className="text-slate-400">{CLASS_ICON[r.spec.class]}</span> {bodyLabel(r.spec, t)}
               </td>
               <td className="text-right">{r.refDist !== null ? formatLength(r.refDist, t) : '—'}</td>
-              <td className="text-right">{formatDuration(r.tauS, t)}</td>
-              <td className="text-right">{r.rateMinus1.toExponential(2)}</td>
+              <td className="text-right">{lagText(r.rateMinus1, t)}</td>
             </tr>
           ))}
         </tbody>

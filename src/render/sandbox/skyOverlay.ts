@@ -32,7 +32,7 @@ export interface OverlayFrame {
   /** 地表に立つとき：その地点の東・北・上（ワールドの向き）。宇宙から見るときは null */
   local: { east: readonly number[]; north: readonly number[]; up: readonly number[] } | null;
   /** 天体の名前：向き（カメラから）と名前・色 */
-  bodies: readonly { dir: readonly number[]; name: string; color: string }[];
+  bodies: readonly { dir: readonly number[]; name: string; color: string; highlight?: boolean }[];
   /** そのまま出す文字（距離の目盛りの値など）：向き（カメラから）と文字 */
   marks?: readonly { dir: readonly number[]; text: string }[];
   /** 地表・光球に立つとき：画面の左上の向きの読み（方位・高度・赤経・赤緯・導入の状態）と、導入の目標の印（ADR 0056） */
@@ -41,6 +41,9 @@ export interface OverlayFrame {
 }
 
 type V3 = [number, number, number];
+
+/** カーソルの下の天体の円と名前の色（3D の強調の輪 sandboxScene と同じ黄色） */
+const HIGHLIGHT_COLOR = '#facc15';
 
 /** 赤道座標（J2000）の向き → sandbox の向き（equatorialFromSandbox の転置） */
 const EQ = equatorialFromSandbox();
@@ -290,13 +293,16 @@ export class SkyOverlay {
         if (!s) continue;
         if (placed.some((q) => Math.hypot(q[0] - s[0], q[1] - s[1]) < near)) continue;
         placed.push([s[0], s[1]]);
-        g.strokeStyle = b.color;
-        g.lineWidth = 1.2 * dpr;
+        // カーソルの下の天体（ユーザーの要望 2026-12-12）：黄色の太い円と文字。この円が 3D の強調の輪の上に重なるので、ここでも強調する
+        const hl = b.highlight === true;
+        const c = hl ? HIGHLIGHT_COLOR : b.color;
+        g.strokeStyle = c;
+        g.lineWidth = (hl ? 2.4 : 1.2) * dpr;
         g.beginPath();
-        g.arc(s[0], s[1], 7 * dpr, 0, 2 * Math.PI);
+        g.arc(s[0], s[1], (hl ? 9 : 7) * dpr, 0, 2 * Math.PI);
         g.stroke();
         // 文字は円の右に
-        label(b.dir, b.name, b.color, 12, 0, 'left', 11);
+        label(b.dir, b.name, c, hl ? 13 : 12, 0, 'left', hl ? 13 : 11);
       }
     }
   }

@@ -7,6 +7,7 @@ import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmo
 import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
 import { DEFAULT_OVERLAY, SkyOverlay, type OverlayFrame, type OverlayOptions } from '../../render/sandbox/skyOverlay';
 import { translate, type Language } from '../../i18n';
+import { displayBodyName } from '../../i18n/bodyNames';
 import { orbitUp } from '../../core/cameraRig';
 import { dragRotateScale, panTarget, zoomAboutCursor } from '../../core/cameraZoom';
 import * as THREE from 'three';
@@ -1520,11 +1521,16 @@ class SandboxExperiment implements ExperimentModule {
     return out;
   }
 
-  private renderBodies(): SandboxRenderBody[] {
+  private renderBodies(capture = false): SandboxRenderBody[] {
     // 軌跡の表の範囲の外（打ち上げ前・データの後の探査機、ADR 0042）は描かない
     // 位置は光時間の分だけ前（見える位置、ADR 0042）
     const shown = this.world.bodies.filter((b) => this.world.inRailRange(b.spec.id));
-    const orbits = this.overlayOpts.orbits ? this.orbitLines(shown.map((b) => b.spec.id)) : null;
+    // 軌道の線が OFF でも、カーソルの下の天体と選んだ天体の軌道は出す（ユーザーの要望 2026-12-12、ADR 0055 追記 5）
+    // 撮影では選択・カーソルの軌道は描かない（ADR 0018 §2.3 の選択の ◆ と同じ）
+    const only = this.overlayOpts.orbits
+      ? undefined
+      : new Set((capture ? [] : [this.hoverId, this.selectedId]).filter((x): x is number => x !== null && !this.hidden.has(x)));
+    const orbits = only === undefined || only.size > 0 ? this.orbitLines(shown.map((b) => b.spec.id), only) : null;
     // 隠した天体（一覧のチェック）は描かない。軌道の親は隠した天体も含めて決める
     return shown.flatMap((b, i) => (this.hidden.has(b.spec.id) ? [] : [{
       id: b.spec.id,
@@ -1534,7 +1540,7 @@ class SandboxExperiment implements ExperimentModule {
       teffK: b.derived.teffK,
       trail: this.trails.get(b.spec.id) ?? [],
       orbit: orbits?.[i] ?? [],
-      highlight: b.spec.id === this.hoverId,
+      highlight: !capture && b.spec.id === this.hoverId,
     }]));
   }
 
@@ -1542,12 +1548,13 @@ class SandboxExperiment implements ExperimentModule {
    * 軌道の線（ユーザーの要望 2026-12-12、physics/orbitPath）：影響圏の入れ子で決めた親の天体のまわりの接触軌道。
    * 単位は G = 1（R☉・M☉・t₀）なので μ = m + M。線は親の見える位置に付ける。親のない天体（いちばん重い恒星）は線なし
    */
-  private orbitLines(ids: readonly number[]): number[][] {
+  private orbitLines(ids: readonly number[], only?: ReadonlySet<number>): number[][] {
     const bs = ids.map((id) => ({ id, mass: this.world.body(id)!.derived.mass, pos: this.world.position(id) }));
+    // 親はすべての天体から決め、線は only の天体だけ（なければすべて）
     const par = choosePrimaries(bs);
     return bs.map((b, i) => {
       const j = par[i];
-      if (j < 0) return [];
+      if (j < 0 || (only && !only.has(b.id))) return [];
       const q = bs[j];
       const v = this.world.velocity(b.id);
       const w = this.world.velocity(q.id);
@@ -1632,15 +1639,16 @@ class SandboxExperiment implements ExperimentModule {
     const bodies = this.overlayOpts.bodyNames
       ? this.world.bodies
           .filter((b) => b.spec.id !== standId && this.world.inRailRange(b.spec.id) && !this.hidden.has(b.spec.id))
-          // 重い天体から（名前が重なれば重い方を出す）
+          // 重い天体から（名前が重なれば重い方を出す）。カーソルの下の天体はいちばん先（近くの重い天体に隠されないように）
           .slice()
-          .sort((a, b) => b.derived.mass - a.derived.mass)
+          .sort((a, b) => Number(b.spec.id === this.hoverId) - Number(a.spec.id === this.hoverId) || b.derived.mass - a.derived.mass)
           .map((b) => {
             const p = this.seenPos(b.spec.id);
             return {
               dir: [p[0] - this.camPos[0], p[1] - this.camPos[1], p[2] - this.camPos[2]],
-              name: b.spec.name ? b.spec.name : `${translate(lang, `sandbox.classes.${b.spec.class}`)} ${b.spec.id}`,
+              name: b.spec.name ? displayBodyName(b.spec.name, lang) : `${translate(lang, `sandbox.classes.${b.spec.class}`)} ${b.spec.id}`,
               color: color[b.spec.class] ?? '#cbd5e1',
+              highlight: b.spec.id === this.hoverId,
             };
           })
       : [];
@@ -1736,7 +1744,7 @@ class SandboxExperiment implements ExperimentModule {
   private gotoName(t: GotoTarget, lang: Language): string {
     if (t.kind === 'body') {
       const b = this.world.body(t.id);
-      return b ? (b.spec.name ? b.spec.name : `${translate(lang, `sandbox.classes.${b.spec.class}`)} ${b.spec.id}`) : '';
+      return b ? (b.spec.name ? displayBodyName(b.spec.name, lang) : `${translate(lang, `sandbox.classes.${b.spec.class}`)} ${b.spec.id}`) : '';
     }
     return gotoFixedName(t, lang);
   }
@@ -2704,7 +2712,7 @@ class SandboxExperiment implements ExperimentModule {
   /** 描画する天体と道具（撮影では選択の ◆ と格子を描かない、ADR 0018 §2.3） */
   private updateRaster(raster: SandboxScene, capture: boolean): void {
     raster.update({
-      bodies: this.renderBodies(),
+      bodies: this.renderBodies(capture),
       camPos: this.camPos,
       scale: this.scale,
       pixelAngle: this.pixelAngle(),

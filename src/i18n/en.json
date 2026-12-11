@@ -86,8 +86,15 @@
         "info": "Info",
         "display": "Display",
         "capture": "Capture",
-        "credits": "Credits"
+        "credits": "Credits",
+        "scene": "Scene"
       }
+    },
+    "explorer": {
+      "label": "Body list",
+      "expand": "Open the body list (E)",
+      "collapse": "Collapse the body list (E)",
+      "resize": "Drag to resize the list (double-click to reset)"
     }
   },
   "bhShowcase": {
@@ -1686,7 +1693,13 @@
     "rateInputPrefix": "1 s =",
     "rateInput": "Time per real second",
     "rateUnit": "Unit",
-    "unitName": { "s": "s", "min": "min", "h": "h", "d": "d", "yr": "yr" },
+    "unitName": {
+      "s": "s",
+      "min": "min",
+      "h": "h",
+      "d": "d",
+      "yr": "yr"
+    },
     "ratePerSecond": "{v} per second",
     "replay": "Restart",
     "reverse": "Play backward (into the past)",
@@ -1735,11 +1748,11 @@
         "dwarfs": "Dwarf planets",
         "small": "Asteroids",
         "comets": "Comets",
-        "probes": "Probes & satellites"
+        "probes": "Space probes",
+        "artificial": "Artificial satellites"
       }
     },
     "cameraClock": "Camera: distant observer at rest in the inertial frame (coordinate time t)",
-    "bodies": "Bodies",
     "emptyHint": "Nothing here yet. Right-click empty space and choose “Place here”, or use “Add ▾” above.",
     "addHint": "Right-click: place & actions / Click: select / Double-click: zoom, then double-click the surface to land / Drag the selected body (◆): move it (Shift: one axis, Ctrl: snap to grid) / F: follow / Delete: remove",
     "following": "following",
@@ -1955,14 +1968,20 @@
       "distanceTo": "Distance to {name}",
       "speed": "Speed (inertial frame)",
       "tau": "Proper time",
-      "rate": "Rate offset dτ/dt − 1"
+      "rate": "Clock rate"
     },
     "table": {
-      "title": "Bodies and clocks",
+      "title": "Clock rates (strong gravity)",
       "body": "Body",
-      "distance": "Distance",
+      "distance": "Distance to reference",
+      "distanceTo": "To {name}",
+      "lag": "Clock rate",
       "tau": "Proper time",
-      "note": "Distance is to the followed body (else the strongest-pull body). dτ/dt is relative to coordinate time t (a distant clock at rest)."
+      "note": "How much each clock loses (or gains) per day compared with a distant clock at rest (coordinate time t). Shown only when a strong-gravity body (black hole, neutron star, …) is present. Hover a row for proper time and dτ/dt − 1."
+    },
+    "clock": {
+      "slow": "loses {v} per day",
+      "fast": "gains {v} per day"
     },
     "units": {
       "km": "{v} km",
@@ -2016,7 +2035,6 @@
     },
     "name": "Name",
     "namePlaceholder": "(empty: kind and number)",
-    "scene": "Scene",
     "exportJson": "Export JSON",
     "importJson": "Import JSON",
     "sceneNote": "Exports the current positions and velocities (a scene that restarts at time 0). Files are read and written only inside this browser and never sent anywhere. The Share link contains the same scene.",
@@ -2041,15 +2059,7 @@
         "day": "Day",
         "time": "Time"
       },
-      "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Other moons, spacecraft and artificial satellites follow orbit data (JPL Horizons) and exert no gravity; dwarf planets, asteroids and comets start from Horizons states and move by N-body gravity. Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 3001 BC to AD 6000 (years use astronomical numbering, 0 = 1 BC; the Gregorian calendar is used before 1582 too; planet positions lose accuracy far from today, and the uncertainty in Earth's rotation ΔT can shift the sky by a few hours; moon and small-body data cover about 1600–2400; artificial satellites only near the date the data was made).",
-      "groups": "Solar System bodies shown",
-      "group": {
-        "satellites": "Planetary moons",
-        "small": "Dwarf planets & asteroids",
-        "comets": "Comets",
-        "probes": "Spacecraft",
-        "artificial": "Satellites"
-      }
+      "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Other moons, spacecraft and artificial satellites follow orbit data (JPL Horizons) and exert no gravity; dwarf planets, asteroids and comets start from Horizons states and move by N-body gravity. Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 3001 BC to AD 6000 (years use astronomical numbering, 0 = 1 BC; the Gregorian calendar is used before 1582 too; planet positions lose accuracy far from today, and the uncertainty in Earth's rotation ΔT can shift the sky by a few hours; moon and small-body data cover about 1600–2400; artificial satellites only near the date the data was made)."
     },
     "meteor": {
       "title": "Meteors (Earth-like planet, Sun-like star)",
@@ -2255,7 +2265,11 @@
     "radiationReaction": "Gravitational-wave emission (2.5PN)",
     "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c².",
     "gwAudio": "Gravitational-wave chirp sound",
-    "gwAudioNote": "The wave frequency and amplitude mapped to audible pitch and loudness (an illustration). It rises as the merger approaches and rings down afterwards. Sound does not travel through space."
+    "gwAudioNote": "The wave frequency and amplitude mapped to audible pitch and loudness (an illustration). It rises as the merger approaches and rings down afterwards. Sound does not travel through space.",
+    "selectedBody": "Selected body",
+    "selectHint": "Click a body in the list on the left or on screen to see it here.",
+    "starDisplay": "Star display",
+    "sceneFile": "Scene file"
   },
   "credits": {
     "title": "Data and image sources",
@@ -2432,5 +2446,8 @@
     "Almach": "Almach",
     "Mizar": "Mizar",
     "Albireo": "Albireo"
+  },
+  "meta": {
+    "lang": "en"
   }
 }

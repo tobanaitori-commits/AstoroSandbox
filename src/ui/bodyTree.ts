@@ -12,7 +12,7 @@ export interface TreeInput {
   parentId: number | null;
 }
 
-export type TreeGroupKey = 'stars' | 'planets' | 'moons' | 'dwarfs' | 'small' | 'comets' | 'probes';
+export type TreeGroupKey = 'stars' | 'planets' | 'moons' | 'dwarfs' | 'small' | 'comets' | 'probes' | 'artificial';
 
 export interface TreeNode {
   id: number;
@@ -25,10 +25,11 @@ export const PLANET_MIN_MASS = 1e-7;
  * いちばん重い小惑星（ベスタ 1.3×10⁻¹⁰・パラス 1.0×10⁻¹⁰）のあいだ [ILLUSTRATIVE]（ユーザーの指摘 2026-12-12）
  */
 export const DWARF_MIN_MASS = 3e-10;
-const ORDER: TreeGroupKey[] = ['stars', 'planets', 'moons', 'dwarfs', 'small', 'comets', 'probes'];
+const ORDER: TreeGroupKey[] = ['stars', 'planets', 'moons', 'dwarfs', 'small', 'comets', 'probes', 'artificial'];
 
 function groupOf(child: TreeInput, parent: TreeInput): TreeGroupKey {
-  if (child.cls === 'probe') return 'probes';
+  // 惑星・衛星を回る探査機は人工衛星、恒星などを回るものは探査機（ADR 0055 追記 5、ユーザーの要望 2026-12-12）
+  if (child.cls === 'probe') return parent.cls === 'planet' ? 'artificial' : 'probes';
   if (child.cls === 'comet') return 'comets';
   if (child.cls === 'planet') {
     if (parent.cls === 'planet') return 'moons';
