@@ -1702,6 +1702,19 @@
     "addRightClickHint": "場所を選んで置くには、画面か配置図を右クリック"
   },
   "sandbox": {
+    "tree": {
+      "collapse": "閉じる",
+      "expand": "開く",
+      "dblHint": "クリック：選ぶ ／ ダブルクリック：その天体へ寄る",
+      "groups": {
+        "stars": "恒星など",
+        "planets": "惑星",
+        "moons": "衛星",
+        "small": "準惑星・小惑星",
+        "comets": "彗星",
+        "probes": "探査機・人工衛星"
+      }
+    },
     "cameraClock": "カメラ：慣性系の遠くの静止した観測者（座標時 t）",
     "bodies": "天体",
     "emptyHint": "まだ何もありません。画面の何もない所を右クリックして「ここに置く」か、上の「追加 ▾」から置いてください。",
@@ -2169,6 +2182,8 @@
     },
     "overlay": {
       "title": "重ね描き",
+      "lines": "線",
+      "names": "名前",
       "compass": "方位",
       "gridAltAz": "地平座標の線",
       "gridEq": "赤道座標の線",

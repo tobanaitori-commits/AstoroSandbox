@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { buildBodyTree, type TreeInput } from '../src/ui/bodyTree';
+
+const row = (id: number, cls: TreeInput['cls'], mass: number, parentId: number | null): TreeInput => ({ id, cls, mass, parentId });
+
+describe('天体の一覧の木（ユーザーの要望 2026-12-12）', () => {
+  const rows: TreeInput[] = [
+    row(1, 'star', 1, null),
+    row(2, 'planet', 3e-6, 1), // 地球
+    row(3, 'planet', 3.7e-8, 2), // 月
+    row(4, 'planet', 9.5e-4, 1), // 木星
+    row(5, 'planet', 4.5e-8, 4), // イオ
+    row(6, 'planet', 6.6e-9, 1), // 冥王星（準惑星）
+    row(7, 'comet', 1e-16, 1),
+    row(8, 'probe', 0, 1),
+    row(9, 'probe', 0, 2), // ISS
+  ];
+  const tree = buildBodyTree(rows);
+  it('親のない天体が根、子は種類の組に分かれる', () => {
+    expect(tree.map((n) => n.id)).toEqual([1]);
+    expect(tree[0]!.groups.map((g) => g.key)).toEqual(['planets', 'small', 'comets', 'probes']);
+    expect(tree[0]!.groups[0]!.nodes.map((n) => n.id)).toEqual([2, 4]);
+  });
+  it('惑星の子は衛星・探査機の順に並ぶ', () => {
+    const earth = tree[0]!.groups[0]!.nodes[0]!;
+    expect(earth.groups.map((g) => g.key)).toEqual(['moons', 'probes']);
+    expect(earth.groups.flatMap((g) => g.nodes.map((n) => n.id))).toEqual([3, 9]);
+  });
+  it('親が見つからない（輪になる）ときも落ちずに根に出す', () => {
+    const t = buildBodyTree([row(1, 'planet', 1e-6, 2), row(2, 'planet', 1e-6, 1)]);
+    expect(t.map((n) => n.id).sort()).toEqual([1, 2]);
+  });
+});

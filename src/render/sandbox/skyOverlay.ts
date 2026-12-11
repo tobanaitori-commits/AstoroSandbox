@@ -76,11 +76,13 @@ export class SkyOverlay {
   private readonly g: CanvasRenderingContext2D | null;
   private readonly tmp = new THREE.Vector3();
 
-  constructor(parent: HTMLElement | null) {
+  constructor(parent: HTMLElement | null, after: Element | null = null) {
     this.canvas = document.createElement('canvas');
     Object.assign(this.canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
     this.canvas.setAttribute('aria-hidden', 'true');
-    parent?.appendChild(this.canvas);
+    // WebGL の canvas のすぐ後ろに入れる（HUD より下）。後ろに足すと右のパネルの上に名前が出た（ユーザーの指摘 2026-12-12）
+    if (parent && after && after.parentElement === parent) parent.insertBefore(this.canvas, after.nextSibling);
+    else parent?.appendChild(this.canvas);
     this.g = this.canvas.getContext('2d');
   }
 

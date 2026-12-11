@@ -62,4 +62,18 @@ describe('choosePrimaries（影響圏 r_SOI = d (m/M)^0.4 の入れ子）', () =
     ];
     expect(choosePrimaries(b)).toEqual([-1, 0, 1, 0, 3]);
   });
+  it('衛星の影響圏は親の惑星からの距離で決める（ガニメデの近くを通るエウロパも木星の子）', () => {
+    const AU = 215;
+    const KM = 1 / 695700;
+    const J = -5.2 * AU;
+    const b = [
+      { mass: 1, pos: [0, 0, 0] },
+      { mass: 9.5e-4, pos: [J, 0, 0] },
+      // ガニメデ：木星から 107 万 km
+      { mass: 7.45e-8, pos: [J + 1.07e6 * KM, 0, 0] },
+      // エウロパ：木星から 67 万 km、ガニメデから 40 万 km（太陽からの距離で測る影響圏 ≈ 110 万 km の内側、親からの距離なら ≈ 2.5 万 km の外）
+      { mass: 2.4e-8, pos: [J + 0.67e6 * KM, 0, 0] },
+    ];
+    expect(choosePrimaries(b)).toEqual([-1, 0, 1, 1]);
+  });
 });

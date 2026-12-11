@@ -57,26 +57,31 @@ export function orbitPolyline(r: V3, v: V3, mu: number, n: number, maxR = 50): n
   return out;
 }
 
-/** 天体ごとの親の番号（なければ −1）。mass・pos は同じ単位系 */
+/**
+ * 天体ごとの親の番号（なければ −1）。mass・pos は同じ単位系。
+ * 重い順に、自分より重く影響圏 r_SOI = d (m/M)^0.4 に入っている天体のうちいちばん軽いものを親にする。d・M は**その天体の親**からの距離と親の質量
+ * （以前は全体の中心の天体から測っていたので衛星の影響圏が大きすぎ、エウロパがガニメデの子になった。ユーザーの指摘 2026-12-12）
+ */
 export function choosePrimaries(bodies: readonly { mass: number; pos: V3 }[]): number[] {
-  let root = -1;
-  for (let i = 0; i < bodies.length; i++) if (root < 0 || bodies[i].mass > bodies[root].mass) root = i;
-  if (root < 0) return [];
-  const R = bodies[root];
-  const soi = bodies.map((b, i) => {
-    if (i === root) return Infinity;
-    const d = Math.hypot(b.pos[0] - R.pos[0], b.pos[1] - R.pos[1], b.pos[2] - R.pos[2]);
-    return R.mass > 0 ? d * Math.pow(Math.max(b.mass, 0) / R.mass, 0.4) : 0;
-  });
-  return bodies.map((b, i) => {
-    if (i === root) return -1;
+  const n = bodies.length;
+  if (n === 0) return [];
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => bodies[b].mass - bodies[a].mass || a - b);
+  const parent = new Array<number>(n).fill(-1);
+  const soi = new Array<number>(n).fill(0);
+  const dist = (a: number, b: number) => Math.hypot(bodies[a].pos[0] - bodies[b].pos[0], bodies[a].pos[1] - bodies[b].pos[1], bodies[a].pos[2] - bodies[b].pos[2]);
+  const root = order[0];
+  soi[root] = Infinity;
+  for (let k = 1; k < n; k++) {
+    const i = order[k];
     let best = root;
-    for (let j = 0; j < bodies.length; j++) {
-      if (j === i || j === root || !(bodies[j].mass > b.mass)) continue;
-      const q = bodies[j];
-      const d = Math.hypot(b.pos[0] - q.pos[0], b.pos[1] - q.pos[1], b.pos[2] - q.pos[2]);
-      if (d < soi[j] && (best === root || q.mass < bodies[best].mass)) best = j;
+    for (let q = 0; q < k; q++) {
+      const j = order[q];
+      if (j === root || !(bodies[j].mass > bodies[i].mass)) continue;
+      if (dist(i, j) < soi[j] && bodies[j].mass < bodies[best].mass) best = j;
     }
-    return best;
-  });
+    parent[i] = best;
+    const M = bodies[best].mass;
+    soi[i] = M > 0 ? dist(i, best) * Math.pow(Math.max(bodies[i].mass, 0) / M, 0.4) : 0;
+  }
+  return parent;
 }

@@ -1702,6 +1702,19 @@
     "addRightClickHint": "To choose the spot, right-click the view or the map"
   },
   "sandbox": {
+    "tree": {
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "dblHint": "Click: select / Double-click: fly to it",
+      "groups": {
+        "stars": "Stars etc.",
+        "planets": "Planets",
+        "moons": "Moons",
+        "small": "Dwarf planets & asteroids",
+        "comets": "Comets",
+        "probes": "Probes & satellites"
+      }
+    },
     "cameraClock": "Camera: distant observer at rest in the inertial frame (coordinate time t)",
     "bodies": "Bodies",
     "emptyHint": "Nothing here yet. Right-click empty space and choose “Place here”, or use “Add ▾” above.",
@@ -2169,6 +2182,8 @@
     },
     "overlay": {
       "title": "Overlays",
+      "lines": "Lines",
+      "names": "Names",
       "compass": "Compass",
       "gridAltAz": "Alt-az grid",
       "gridEq": "Equatorial grid",

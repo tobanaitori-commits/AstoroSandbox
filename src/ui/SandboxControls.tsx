@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { buildBodyTree, type TreeNode } from './bodyTree';
 import type { EngineTelemetry, TelemetryValue } from '../core/types';
 import { BANDS, TONE_MAPS } from '../experiments/bh-showcase/params';
 import { PLACE_PLANES, SANDBOX_PRESET_GROUPS, SANDBOX_PRESET_IDS } from '../experiments/sandbox/params';
@@ -722,26 +723,40 @@ function SpaceWeatherPanel({ s, t, send }: { s: Readonly<Record<string, Telemetr
 /** 重ね描き（名前・線・目盛り）の入り切り。方位・地平座標の線は地表に立つときだけ */
 function OverlayPanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn; send: SendFn }) {
   const here = num(s.standOn) >= 0;
+  // 線と名前を分ける（ユーザーの指摘 2026-12-12）。3 つ目は地表に立つときだけ
+  const LINES = [
+    ['gridAltAz', 'ovGridAltAz', true],
+    ['gridEq', 'ovGridEq', false],
+    ['orbits', 'ovOrbits', false],
+    ['distanceGrid', 'ovDistanceGrid', false],
+  ] as const;
+  const NAMES = [
+    ['compass', 'ovCompass', true],
+    ['bodyNames', 'ovBodyNames', false],
+    ['constellationNames', 'ovConstellationNames', false],
+    ['dsoNames', 'ovDsoNames', false],
+  ] as const;
+  const boxes = (list: typeof LINES | typeof NAMES) => (
+    <div className="flex flex-col gap-0.5">
+      {list
+        .filter(([, , groundOnly]) => !groundOnly || here)
+        .map(([key, tel]) => (
+          <Checkbox key={key} checked={s[tel] === true} onChange={() => send('overlay', { [key]: s[tel] !== true ? 1 : 0 })} label={t(`sandbox.overlay.${key}`)} />
+        ))}
+    </div>
+  );
   return (
     <>
       <SubHeading>{t('sandbox.overlay.title')}</SubHeading>
-      <div className="mt-2 flex flex-wrap gap-1">
-        {(
-          [
-            ['compass', 'ovCompass', true],
-            ['gridAltAz', 'ovGridAltAz', true],
-            ['gridEq', 'ovGridEq', false],
-            ['bodyNames', 'ovBodyNames', false],
-            ['constellationNames', 'ovConstellationNames', false],
-            ['dsoNames', 'ovDsoNames', false],
-            ['orbits', 'ovOrbits', false],
-            ['distanceGrid', 'ovDistanceGrid', false],
-          ] as const
-        )
-          .filter(([, , groundOnly]) => !groundOnly || here)
-          .map(([key, tel]) => (
-            <Checkbox key={key} checked={s[tel] === true} onChange={() => send('overlay', { [key]: s[tel] !== true ? 1 : 0 })} label={t(`sandbox.overlay.${key}`)} />
-          ))}
+      <div className="grid grid-cols-2 gap-x-2">
+        <div>
+          <div className="mb-0.5 text-[11px] text-slate-400">{t('sandbox.overlay.lines')}</div>
+          {boxes(LINES)}
+        </div>
+        <div>
+          <div className="mb-0.5 text-[11px] text-slate-400">{t('sandbox.overlay.names')}</div>
+          {boxes(NAMES)}
+        </div>
       </div>
     </>
   );
@@ -844,6 +859,76 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
   );
 }
 
+/**
+ * 天体の一覧の木（ユーザーの要望 2026-12-12）：親（影響圏の入れ子）の下に種類の組（惑星・準惑星と小惑星・彗星・探査機など）。
+ * 衛星は惑星の ▸ で開く。クリックで選び、ダブルクリックでその天体へ寄る（zoomTo）
+ */
+function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; selected: number; focus: number; t: TranslateFn; send: SendFn }) {
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const tree = buildBodyTree(rows.map((r) => ({ id: r.id, cls: r.spec.class, mass: r.mass, parentId: r.parentId })));
+  const toggle = (id: number) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const item = (n: TreeNode, depth: number): ReactNode => {
+    const r = byId.get(n.id);
+    if (!r) return null;
+    const kids = n.groups.flatMap((g) => g.nodes);
+    // 根の子は組の見出しで、惑星の子（衛星・人工衛星）は ▸ で開く
+    const nested = depth > 0 && kids.length > 0;
+    const isOpen = open.has(r.id);
+    return (
+      <li key={r.id}>
+        <div className="flex items-center" style={{ paddingLeft: `${depth * 0.6}rem` }}>
+          <button
+            type="button"
+            aria-label={nested ? t(isOpen ? 'sandbox.tree.collapse' : 'sandbox.tree.expand') : undefined}
+            onClick={() => nested && toggle(r.id)}
+            className={`w-4 shrink-0 text-[10px] ${nested ? 'text-slate-400 hover:text-slate-100' : 'text-transparent'}`}
+            tabIndex={nested ? 0 : -1}
+          >
+            {nested ? (isOpen ? '▾' : '▸') : '·'}
+          </button>
+          <button
+            type="button"
+            title={t('sandbox.tree.dblHint')}
+            onClick={() => send('select', r.id)}
+            onDoubleClick={() => send('zoomTo', r.id)}
+            className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-0.5 text-left text-xs ${
+              r.id === selected ? 'bg-cyan-900/50 text-cyan-100' : 'text-slate-200 hover:bg-slate-800/70'
+            }`}
+          >
+            <span className="truncate">
+              <span className="text-slate-400">{CLASS_ICON[r.spec.class]}</span> {bodyLabel(r.spec, t)}
+              {nested && <span className="text-slate-500"> ({kids.length})</span>}
+              {r.id === focus && <span className="text-cyan-300"> ◎ {t('sandbox.following')}</span>}
+            </span>
+            <span className="font-mono-num shrink-0 text-[10px] text-slate-400">{r.spec.class === 'probe' ? '' : formatMass(r.mass, t)}</span>
+          </button>
+        </div>
+        {depth === 0 && n.groups.length > 0 && (
+          <div className="ml-2">
+            {n.groups.map((g) => (
+              <details key={g.key} open={g.key !== 'small' && g.key !== 'comets' && g.key !== 'probes'}>
+                <summary className="cursor-pointer select-none py-0.5 text-[11px] text-slate-400">
+                  {t(`sandbox.tree.groups.${g.key}`)} <span className="text-slate-500">({g.nodes.length})</span>
+                </summary>
+                <ul className="space-y-0.5">{g.nodes.map((c) => item(c, 1))}</ul>
+              </details>
+            ))}
+          </div>
+        )}
+        {nested && isOpen && <ul className="space-y-0.5">{kids.map((c) => item(c, depth + 1))}</ul>}
+      </li>
+    );
+  };
+  return <ul className="space-y-0.5">{tree.map((n) => item(n, 0))}</ul>;
+}
+
 /** 右のパネルの「天体」タブ：プリセット・天体の一覧と選んだ天体・場面・重力・置く面・宇宙天気 */
 export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
@@ -884,25 +969,7 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
       {rows.length === 0 ? (
         note('sandbox.emptyHint')
       ) : (
-        <ul className="space-y-0.5">
-          {rows.map((r) => (
-            <li key={r.id}>
-              <button
-                type="button"
-                onClick={() => send('select', r.id)}
-                className={`flex w-full items-center justify-between gap-2 rounded px-1.5 py-0.5 text-left text-xs ${
-                  r.id === selected ? 'bg-cyan-900/50 text-cyan-100' : 'text-slate-200 hover:bg-slate-800/70'
-                }`}
-              >
-                <span>
-                  <span className="text-slate-400">{CLASS_ICON[r.spec.class]}</span> {bodyLabel(r.spec, t)}
-                  {r.id === focus && <span className="text-cyan-300"> ◎ {t('sandbox.following')}</span>}
-                </span>
-                <span className="font-mono-num text-[10px] text-slate-400">{r.spec.class === 'probe' ? '' : formatMass(r.mass, t)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <BodyTree rows={rows} selected={selected} focus={focus} t={t} send={send} />
       )}
       {note('sandbox.addHint')}
 

@@ -375,7 +375,7 @@ class SandboxExperiment implements ExperimentModule {
     this.raster = new SandboxScene(this.noise, this.bbLut, this.skyCube.texture, this.skyCube.encodeLdr, this.post.encodeLdr);
     this.exact = new ExactView(this.noise, this.bbLut, this.post.encodeLdr, NEAR, FAR);
     this.close = new CloseView(this.noise, this.bbLut, this.post.encodeLdr);
-    this.overlay = new SkyOverlay(ctx.renderer.domElement.parentElement);
+    this.overlay = new SkyOverlay(ctx.renderer.domElement.parentElement, ctx.renderer.domElement);
   }
 
   setup(ctx: EngineContext, preset?: PresetConfig): void {
@@ -939,6 +939,27 @@ class SandboxExperiment implements ExperimentModule {
         rig.yaw = a[0];
         rig.pitch = a[1];
         this.post?.resetHistory();
+        return;
+      }
+      case 'zoomTo': {
+        // 天体の一覧のダブルクリック（ユーザーの要望 2026-12-12）：その天体を追い、半径の 3 倍まで寄る（降りない）。地上に立っていれば宇宙へ戻る
+        const id = idOf(v);
+        const b = id !== null ? this.world.body(id) : undefined;
+        if (id === null || !b) return;
+        if (this.standOn !== null) this.handleCommand(ctx, { type: 'experiment', name: 'standOn', value: -1 });
+        this.selectedId = id;
+        const bp = this.world.position(id);
+        const rel = [this.camPos[0] - bp[0], this.camPos[1] - bp[1], this.camPos[2] - bp[2]];
+        const dist = Math.hypot(rel[0], rel[1], rel[2]);
+        const ang = orbitAnglesOf(rel);
+        this.focusId = id;
+        this.landing = {
+          id,
+          t: 0,
+          from: { distance: Math.max(dist, DISTANCE_LIMITS.min), yaw: ang.yaw, pitch: ang.pitch },
+          to: { distance: Math.max(DISTANCE_LIMITS.min, LANDING_ZOOM_RADII * b.derived.radius), yaw: ang.yaw, pitch: ang.pitch },
+        };
+        this.resetMotion();
         return;
       }
       case 'land': {
@@ -3041,7 +3062,10 @@ class SandboxExperiment implements ExperimentModule {
       ...this.clocksState(),
     };
     const focus = this.focusId;
+    // 一覧の木の親（影響圏の入れ子、orbitPath.ts）
+    const parents = choosePrimaries(bodies.map((b) => ({ mass: b.derived.mass, pos: w.position(b.spec.id) as [number, number, number] })));
     bodies.forEach((b, i) => {
+      state[`b${i}ParentId`] = (parents[i] ?? -1) >= 0 ? bodies[parents[i]!]!.spec.id : -1;
       const id = b.spec.id;
       const v = w.velocity(id);
       const ref = focus !== null && focus !== id ? focus : w.dominantBody(w.position(id), id);
