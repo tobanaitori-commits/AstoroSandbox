@@ -344,9 +344,10 @@ describe('ADR 0017：ドラッグの移動と名前', () => {
 });
 
 describe('プリセットの分類（ドロップダウン）', () => {
-  it('分類はすべてのプリセットをちょうど 1 回ずつ含み、分類の名前は日英にある', async () => {
-    const { SANDBOX_PRESET_GROUPS, SANDBOX_PRESET_IDS: ids } = await import('../src/experiments/sandbox/params');
-    const all = SANDBOX_PRESET_GROUPS.flatMap((g) => g.ids);
+  it('分類と互換プリセットはすべてのプリセットを重複なくちょうど 1 回ずつ含み、分類の名前は日英にある', async () => {
+    const { LEGACY_SANDBOX_PRESET_IDS, SANDBOX_PRESET_GROUPS, SANDBOX_PRESET_IDS: ids } = await import('../src/experiments/sandbox/params');
+    const shown = SANDBOX_PRESET_GROUPS.flatMap((g) => g.ids);
+    const all = [...shown, ...LEGACY_SANDBOX_PRESET_IDS];
     expect([...all].sort()).toEqual([...ids].sort());
     expect(new Set(all).size).toBe(all.length);
     const ja = (await import('../src/i18n/ja.json')).default as unknown as { sandbox: { presetGroups: Record<string, string> } };

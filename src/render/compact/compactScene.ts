@@ -19,10 +19,12 @@ import {
   particleFragment,
   particleVertex,
   ringFragment,
+  ringVertex,
   whiteDwarfFragment,
   wireFragment,
   wireVertex,
 } from './compactShaders';
+import { auroraPoleFromTiltDeg } from '../../physics/aurora';
 import { RING_PARTICLE_COUNT, buildRingParticles } from './ringLayout';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 
@@ -102,6 +104,13 @@ export class CompactScene {
     sunDir: { value: SUN_DIR.clone() },
     /** 0：作った模様、1：木星の画像、2：土星の縞（ADR 0050） */
     mapMode: { value: 0 },
+    ringParams: { value: new THREE.Vector4(RING_INNER_RP, RING_OUTER_RP, 1, 1) },
+    auroraKp: { value: -1 },
+    auroraPole: { value: new THREE.Vector3(0, 1, 0) },
+    auroraPalette: { value: 1 },
+    auroraMode: { value: 0 },
+    auroraOffset: { value: new THREE.Vector3(0, 0, 0) },
+    auroraSpot: { value: new THREE.Vector4(0, 0, 1, 0) },
   };
   private readonly earthBaseScale = EARTH_RADIUS_KM / WHITE_DWARF.radiusKm;
   private ringOn = true;
@@ -189,20 +198,27 @@ export class CompactScene {
         uSunDir: sunDir,
         uSpinRate: this.body.spinRate,
         uMapMode: this.body.mapMode,
+        uRingParams: this.body.ringParams,
+        uAuroraKp: this.body.auroraKp,
+        uAuroraPole: this.body.auroraPole,
+        uAuroraPalette: this.body.auroraPalette,
+        uAuroraMode: this.body.auroraMode,
+        uAuroraOffset: this.body.auroraOffset,
+        uAuroraSpot: this.body.auroraSpot,
         ...planetMapUniforms,
       }),
       this.groups.gas_giant,
     );
     this.planet.scale.y = oblate.value;
 
-    const ringGeometry = new THREE.RingGeometry(RING_INNER_RP - 0.01, RING_OUTER_RP + 0.01, 256, 4);
+    const ringGeometry = new THREE.RingGeometry(0.5, 1.0, 256, 4);
     ringGeometry.rotateX(-Math.PI / 2);
     this.ring = mesh(
       ringGeometry,
       material(
-        bodyVertex,
+        ringVertex,
         ringFragment,
-        { uOblate: oblate, uSunDir: sunDir },
+        { uOblate: oblate, uSunDir: sunDir, uRingParams: this.body.ringParams },
         { transparent: true, depthWrite: false, side: THREE.DoubleSide },
       ),
       this.groups.gas_giant,
@@ -215,7 +231,7 @@ export class CompactScene {
     this.body.omega1.value = keplerAngularVelocity(GAS_GIANT.equatorialRadiusKm, gasGiantProperties().gm) * GAS_GIANT_TIME_SCALE;
     this.particles = new THREE.InstancedMesh(
       grain,
-      material(particleVertex, particleFragment, { uOmega1: this.body.omega1, uOblate: oblate, uSunDir: sunDir }),
+      material(particleVertex, particleFragment, { uOmega1: this.body.omega1, uOblate: oblate, uSunDir: sunDir, uRingParams: this.body.ringParams }),
       RING_PARTICLE_COUNT,
     );
     this.particles.frustumCulled = false;
@@ -223,6 +239,16 @@ export class CompactScene {
 
     this.scene.add(this.groups.white_dwarf, this.groups.brown_dwarf, this.groups.gas_giant);
     this.setView('white_dwarf');
+  }
+
+  /** 見え方の材質（天体ごとの準備の印、ユーザーの要望 2026-12-19） */
+  materialsOf(view: CompactSceneView): THREE.Material[] {
+    const out: THREE.Material[] = [];
+    this.groups[view].traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m) out.push(...(Array.isArray(m) ? m : [m]));
+    });
+    return out;
   }
 
   setView(view: CompactSceneView): void {
@@ -239,7 +265,26 @@ export class CompactScene {
    * 天体の値を変える（sandbox の近接描画、ADR 0024）。tempK は白色矮星・褐色矮星の温度、earthScale は地球の半径 / 天体の半径、
    * oblate は極半径 / 赤道半径、spinRate・ringOmega1 は表示時間あたりの角速度、sunDir は光源の向き（天体の座標系、単位ベクトル）。
    */
-  setBody(p: { tempK: number; earthScale: number; oblate: number; spinRate: number; ringOmega1: number; ring: boolean; sunDir: readonly [number, number, number]; map?: PlanetMap | null }): void {
+  setBody(p: {
+    tempK: number;
+    earthScale: number;
+    oblate: number;
+    spinRate: number;
+    ringOmega1: number;
+    ring: boolean;
+    ringParams?: readonly [number, number, number, number];
+    sunDir: readonly [number, number, number];
+    map?: PlanetMap | null;
+    ice?: boolean;
+    aurora?: {
+      strength: number;
+      tiltDeg: number;
+      palette: number;
+      mode?: number;
+      offset?: readonly [number, number, number];
+      spot?: readonly [number, number, number, number] | null;
+    } | null;
+  }): void {
     this.body.wdTemp.value = p.tempK;
     this.body.bdTemp.value = p.tempK;
     this.earth.scale.setScalar(p.earthScale / this.earthBaseScale);
@@ -248,7 +293,19 @@ export class CompactScene {
     this.body.spinRate.value = p.spinRate;
     this.body.omega1.value = p.ringOmega1;
     this.body.sunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
-    this.body.mapMode.value = p.map === 'jupiter' ? 1 : p.map === 'saturn' ? 2 : 0;
+    const rp = p.ringParams ?? [RING_INNER_RP, RING_OUTER_RP, 1, 1];
+    this.body.ringParams.value.set(rp[0], rp[1], rp[2], rp[3]);
+    // 3 天王星・4 海王星・5 ほかの氷惑星（ADR 0058）
+    this.body.mapMode.value = p.map === 'jupiter' ? 1 : p.map === 'saturn' ? 2 : p.map === 'uranus' ? 3 : p.map === 'neptune' ? 4 : p.ice ? 5 : 0;
+    this.body.auroraKp.value = p.aurora && p.aurora.strength > 0 ? p.aurora.strength : -1;
+    const pole = auroraPoleFromTiltDeg(p.aurora?.tiltDeg ?? 9.6);
+    this.body.auroraPole.value.set(pole[0], pole[1], pole[2]);
+    this.body.auroraPalette.value = p.aurora?.palette ?? 1;
+    this.body.auroraMode.value = p.aurora?.mode ?? 0;
+    const off = p.aurora?.offset ?? [0, 0, 0];
+    this.body.auroraOffset.value.set(off[0], off[1], off[2]);
+    const sp = p.aurora?.spot ?? [0, 0, 1, 0];
+    this.body.auroraSpot.value.set(sp[0], sp[1], sp[2], sp[3]);
     requestPlanetMap(p.map);
     this.ringOn = p.ring;
     this.ring.visible = p.ring;

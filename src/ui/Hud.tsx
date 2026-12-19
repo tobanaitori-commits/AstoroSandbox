@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import type { PresetConfig } from '../core/types';
+import type { SandboxPresetId } from '../experiments/sandbox/params';
+import { EXPERIMENT_LABEL, experimentEntries, presetIcon, type Challenge, type ExperimentId } from './sceneCatalog';
+import { HelpDialog, SceneGallery } from './SceneGallery';
+import { Modal } from './layout/Modal';
+import { QuickToggles, ViewSwitch } from './SandboxQuick';
+import { useUiPrefs } from './uiPrefs';
 import type { CoreEngine } from '../core/engine';
+import { formatLoadPercent } from '../core/loadProgress';
 import { buildShareUrl, permalinkFromState } from '../core/permalink';
 import type { ConfidenceBadge, EngineTelemetry, QualityPreset, TelemetryValue } from '../core/types';
 import {
@@ -16,65 +24,31 @@ import { isCaptureActive, type CaptureController } from '../core/captureControll
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
 import { BhClocksControls, ClocksSpacetimeDiagram, ClocksTable } from './BhClocksControls';
 import { useClockInteraction } from './clocksMenu';
-import { AxisGizmo, DateDock, SandboxBanners, SandboxBodiesTab, SandboxDisplayTab, SandboxExplorer, SandboxSceneTab, SandboxTable, SandboxViewTab } from './SandboxControls';
+import { AxisGizmo, DateDock, SandboxBanners, SandboxBodiesTab, SandboxDisplayTab, SandboxExplorer, SandboxTable, SandboxViewTab, TelescopeBadge } from './SandboxControls';
 import { Explorer, useExplorerLayout } from './layout/Explorer';
 import { useSandboxInteraction } from './sandboxMenu';
 import { BODY_CLASSES, MAX_BODIES } from '../world/bodies';
 import { TransportDock } from './TimeControls';
-import { SidePanel, useSideLayout, type SideTab } from './layout/SidePanel';
+import { SidePanel, shouldOpenOnSelect, useSideLayout, type SideTab } from './layout/SidePanel';
 import { CreditsPanel } from './CreditsPanel';
-import { Toolbar, toolbarButtonClass } from './layout/Toolbar';
+import { ShaderCompileWhat } from './ShaderCompileWhat';
+import { Toolbar } from './layout/Toolbar';
 import type { MenuItem } from './contextMenu';
 import { CometControls } from './CometControls';
 import { CompactControls } from './CompactControls';
+import { DualPocketWatch, PocketWatchTrigger, type WatchTargetSelection } from './DualPocketWatch';
+import { extractDualWatchData, shouldAutoShowWatch } from './dualWatchModel';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
 import { KerrControls } from './KerrControls';
 import { NbodyControls } from './NbodyControls';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, Section, SubHeading, ToggleButton, Note, ActionButton } from './primitives';
 import { StellarControls } from './StellarControls';
 import { SunControls } from './SunControls';
 import { SupernovaControls } from './SupernovaControls';
 import { useTelemetry } from './useTelemetry';
 import { WormholeControls } from './WormholeControls';
 
-export type ExperimentId =
-  | 'bh-showcase'
-  | 'kerr-bh'
-  | 'sun-showcase'
-  | 'compact-objects'
-  | 'comet-showcase'
-  | 'nbody-lab'
-  | 'supernova-lab'
-  | 'stellar-evolution'
-  | 'wormhole-lab'
-  | 'sandbox'
-  | 'phase0-spike';
-export const EXPERIMENT_IDS: readonly ExperimentId[] = [
-  'bh-showcase',
-  'kerr-bh',
-  'sun-showcase',
-  'compact-objects',
-  'comet-showcase',
-  'nbody-lab',
-  'supernova-lab',
-  'stellar-evolution',
-  'wormhole-lab',
-  'sandbox',
-  'phase0-spike',
-];
-const EXPERIMENT_LABEL: Record<ExperimentId, string> = {
-  'bh-showcase': 'experiments.selector.bhShowcase',
-  'kerr-bh': 'experiments.selector.kerrBh',
-  'sun-showcase': 'experiments.selector.sunShowcase',
-  'compact-objects': 'experiments.selector.compactObjects',
-  'comet-showcase': 'experiments.selector.cometShowcase',
-  'nbody-lab': 'experiments.selector.nbodyLab',
-  'supernova-lab': 'experiments.selector.supernovaLab',
-  'stellar-evolution': 'experiments.selector.stellarEvolution',
-  'wormhole-lab': 'experiments.selector.wormholeLab',
-  sandbox: 'experiments.selector.sandbox',
-  'phase0-spike': 'experiments.selector.phase0',
-};
+export type { ExperimentId } from './sceneCatalog';
 
 /** 実験の名前と単位系の i18n キー（左の列の解説の窓） */
 const EXPERIMENT_I18N: Record<ExperimentId, string> = {
@@ -209,7 +183,7 @@ function PerfPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
           <Row label={t('hud.physicsHz')} value={tel.physicsHz.toFixed(1)} emphasize />
           <Row label={t('hud.publishHz')} value={tel.publishHz.toFixed(1)} />
           <Row label={t('hud.reactHz')} value={tel.reactHz.toFixed(1)} emphasize />
-          <p className="pt-1 text-[10px] leading-snug text-slate-500">{t('hud.separationNote')}</p>
+          <p className="pt-1 text-[11px] leading-snug text-slate-400">{t('hud.separationNote')}</p>
         </div>
       </details>
     </Panel>
@@ -217,18 +191,27 @@ function PerfPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
 }
 
 /** 実験の計測値（脱出速度・恒星の年齢など）。実験（サンドボックスは「天体」）タブの最後に */
-function ExperimentValuesPanel({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
+function ExperimentValuesPanel({ tel, t, collapsible = false }: { tel: EngineTelemetry; t: TranslateFn; collapsible?: boolean }) {
   const entries = Object.entries(tel.experiment.values).filter(([k]) => k !== 'spikeMode');
   if (entries.length === 0) return null;
-  return (
-    <Panel title={t('hud.experimentValues')}>
-      <div className="space-y-0.5">
-        {entries.map(([k, v]) => (
-          <Row key={k} label={t(`telemetry.${k}`)} value={experimentValueText(k, v, t)} emphasize={EMPHASIZED_KEYS.has(k)} />
-        ))}
-      </div>
-    </Panel>
+  const rows = (
+    <div className="space-y-0.5">
+      {entries.map(([k, v]) => (
+        <Row key={k} label={t(`telemetry.${k}`)} value={experimentValueText(k, v, t)} emphasize={EMPHASIZED_KEYS.has(k)} />
+      ))}
+    </div>
   );
+  // サンドボックスでは数値の一覧が長いので、既定で畳む（ADR 0088）
+  if (collapsible) {
+    return (
+      <section className="pointer-events-auto rounded-md border border-slate-700/70 bg-slate-950/80 p-2 shadow-lg backdrop-blur-sm">
+        <Section id="values.experiment" title={t('hud.experimentValues')} defaultOpen={false} summary={String(entries.length)}>
+          <div className="pt-1">{rows}</div>
+        </Section>
+      </section>
+    );
+  }
+  return <Panel title={t('hud.experimentValues')}>{rows}</Panel>;
 }
 
 /** 「情報」タブ：実験の説明・単位系・信頼度バッジ（元は左の列）とクレジット */
@@ -272,7 +255,7 @@ function Phase0Controls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn
             </ToggleButton>
           ))}
         </div>
-        <p className="mt-2 text-[11px] leading-snug text-slate-400">{t(`modes.desc${mode === 'scale' ? 'Scale' : mode}`)}</p>
+        <Note className="mt-2">{t(`modes.desc${mode === 'scale' ? 'Scale' : mode}`)}</Note>
       </Panel>
 
       {mode === 'scale' ? (
@@ -329,9 +312,9 @@ function FallControls({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; 
     <>
       <SubHeading>{t('hud.fallControls')}</SubHeading>
       <div className="flex flex-wrap gap-1">
-        <ToggleButton active={false} onClick={() => send('fallRestart')}>
+        <ActionButton onClick={() => send('fallRestart')}>
           {t('hud.restart')}
-        </ToggleButton>
+        </ActionButton>
       </div>
       {singularity && <p className="mt-1 text-[11px] leading-snug text-amber-300">{t('bhShowcase.singularityShort')}</p>}
       <label className="mt-2 block text-[11px] text-slate-400">
@@ -396,7 +379,7 @@ function BhShowcaseControls({
           </ToggleButton>
         ))}
       </div>
-      {presetEntry && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(presetEntry.descKey)}</p>}
+      {presetEntry && <Note>{t(presetEntry.descKey)}</Note>}
 
       <SubHeading>{t('hud.view')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -406,7 +389,7 @@ function BhShowcaseControls({
           </ToggleButton>
         ))}
       </div>
-      <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`bhShowcase.viewDesc.${view}`)}</p>
+      <Note>{t(`bhShowcase.viewDesc.${view}`)}</Note>
 
       {fallView && <FallControls tel={tel} t={t} send={send} />}
       {/* 時計はどの視点でも置ける（ADR 0014）。カメラを時計に乗せる操作は時計視点だけ */}
@@ -420,7 +403,7 @@ function BhShowcaseControls({
           </ToggleButton>
         ))}
       </div>
-      {fallView && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('bhShowcase.massHintFall')}</p>}
+      {fallView && <Note>{t('bhShowcase.massHintFall')}</Note>}
 
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -430,7 +413,7 @@ function BhShowcaseControls({
           </ToggleButton>
         ))}
       </div>
-      <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`bhShowcase.bandDesc.${band}`)}</p>
+      <Note>{t(`bhShowcase.bandDesc.${band}`)}</Note>
 
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -440,7 +423,7 @@ function BhShowcaseControls({
           </ToggleButton>
         ))}
       </div>
-      <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`bhShowcase.toneMapDesc.${toneMapping}`)}</p>
+      <Note>{t(`bhShowcase.toneMapDesc.${toneMapping}`)}</Note>
 
       <SubHeading>{`${t('hud.accretionDisk')} / ${t('hud.showGrid')}`}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -452,43 +435,20 @@ function BhShowcaseControls({
   );
 }
 
-/** 現在の実験状態から共有 URL（パーマリンク）を作ってクリップボードへコピー（コピー完了のフィードバック付き） */
-function ShareButton({ tel, experimentId, t }: { tel: EngineTelemetry; experimentId: ExperimentId; t: TranslateFn }) {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const [url, setUrl] = useState('');
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const copy = () => {
-    const shareUrl = buildShareUrl(
-      `${window.location.origin}${window.location.pathname}`,
-      permalinkFromState(experimentId, tel.experiment.state ?? {}),
-    );
-    setUrl(shareUrl);
-    const done = (s: 'copied' | 'failed') => {
-      setStatus(s);
-      window.clearTimeout(timer.current);
-      if (s === 'copied') timer.current = window.setTimeout(() => setStatus('idle'), 2000);
-    };
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(shareUrl).then(
-        () => done('copied'),
-        () => done('failed'),
-      );
-    } else {
-      done('failed');
-    }
-  };
+/** 共有 URL をクリップボードへコピーした結果の案内 */
+function ShareNotice({ status, url, onClose, t }: { status: 'copied' | 'failed'; url: string; onClose: () => void; t: TranslateFn }) {
   return (
-    <div className="relative">
-      <button type="button" className={toolbarButtonClass(status === 'copied')} onClick={copy}>
-        {t(status === 'copied' ? 'hud.shareCopied' : 'hud.shareUrl')}
-      </button>
-      <span role="status" className="sr-only">
-        {status === 'copied' ? t('hud.shareCopied') : ''}
-      </span>
-      {status === 'failed' && (
-        <div className="absolute left-0 top-full z-10 mt-1 w-72 rounded border border-amber-400/60 bg-slate-950/95 p-2 text-[11px] leading-snug text-amber-300 shadow-lg">
-          <p>{t('hud.shareFailed')}</p>
+    <div
+      role="status"
+      className={`pointer-events-auto flex max-w-sm items-start gap-2 rounded border px-3 py-1.5 text-xs shadow-lg ${
+        status === 'copied'
+          ? 'border-cyan-400/60 bg-slate-950/90 text-cyan-100'
+          : 'border-amber-400/60 bg-slate-950/95 text-amber-200'
+      }`}
+    >
+      <div className="min-w-0 flex-1">
+        <p>{t(status === 'copied' ? 'hud.shareCopied' : 'hud.shareFailed')}</p>
+        {status === 'failed' && (
           <input
             readOnly
             value={url}
@@ -496,8 +456,11 @@ function ShareButton({ tel, experimentId, t }: { tel: EngineTelemetry; experimen
             onFocus={(e) => e.currentTarget.select()}
             className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono-num text-[10px] text-slate-200"
           />
-        </div>
-      )}
+        )}
+      </div>
+      <button type="button" onClick={onClose} aria-label={t('ui.gallery.close')} className="text-slate-400 hover:text-slate-100">
+        ×
+      </button>
     </div>
   );
 }
@@ -583,30 +546,87 @@ export function Hud({
   /** 撮影モード（Milestone 1C）。null なら撮影パネルを出さない */
   capture?: CaptureController | null;
   experimentId: ExperimentId;
-  onSelectExperiment: (id: ExperimentId) => void;
+  /** preset：開くときのプリセット（ギャラリーでほかの実験からサンドボックスのプリセットを選んだとき、ADR 0057 §11） */
+  onSelectExperiment: (id: ExperimentId, preset?: PresetConfig) => void;
 }) {
   const { t, lang, setLang } = useI18n();
+  const { detail, setDetail } = useUiPrefs();
   const tel = useTelemetry(engine?.store ?? null);
   const [visible, setVisible] = useState(true);
   const sideLayout = useSideLayout();
   const captureState = useCaptureState(capture);
   const capturing = capture !== null && isCaptureActive(captureState.phase);
+  // 窓（ADR 0057）：シーンのギャラリー・操作と遊び方・設定・撮影・情報。やってみようの案内
+  const [dialog, setDialog] = useState<'gallery' | 'help' | 'settings' | 'capture' | 'info' | null>(null);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [shareNotice, setShareNotice] = useState<{ status: 'copied' | 'failed'; url: string } | null>(null);
+  const shareTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(shareTimer.current), []);
+  const [watchPref, setWatchPref] = useState<'auto' | 'open' | 'closed'>('auto');
+  const activeId = tel.experimentId ?? experimentId;
+  const activePreset = activeId === 'sandbox' && typeof tel.experiment.state?.preset === 'string' ? tel.experiment.state.preset : null;
+  const sceneIdentity = `${activeId}:${activePreset ?? ''}`;
+  const prevSceneIdentity = useRef(sceneIdentity);
+  useEffect(() => {
+    if (prevSceneIdentity.current !== sceneIdentity) {
+      prevSceneIdentity.current = sceneIdentity;
+      setWatchPref('auto');
+    }
+  }, [sceneIdentity]);
 
-  // H キーで HUD の表示／非表示（撮影・鑑賞用）
+  // 右のパネルは、選ぶ天体が変わったら開いて「天体」タブに（ADR 0057 §10）
+  const selectedId = Number(tel.experiment.state?.selectedId ?? Number.NaN);
+  const prevSelected = useRef<number | null>(null);
+  const sandboxStanding = tel.experimentId === 'sandbox' && Number(tel.experiment.state?.standOn ?? -1) >= 0;
+  const [skyPick, setSkyPick] = useState(false);
+  useEffect(() => {
+    if (tel.experimentId !== 'sandbox' || !sandboxStanding) setSkyPick(false);
+  }, [tel.experimentId, sandboxStanding]);
+  useEffect(() => {
+    if (!skyPick) return;
+    const prev = document.body.style.cursor;
+    document.body.style.cursor = 'crosshair';
+    return () => {
+      document.body.style.cursor = prev;
+    };
+  }, [skyPick]);
+  const prevStanding = useRef<boolean | null>(null);
+  const { setCollapsed: setSideCollapsed, setTabId: setSideTab } = sideLayout;
+  useEffect(() => {
+    const prev = prevSelected.current;
+    prevSelected.current = Number.isNaN(selectedId) ? -1 : selectedId;
+    if (tel.experimentId !== 'sandbox') return;
+    if (shouldOpenOnSelect(prev, selectedId)) {
+      setSideCollapsed(false);
+      setSideTab('bodies');
+    }
+  }, [selectedId, tel.experimentId, setSideCollapsed, setSideTab]);
+
+  // 地上に降りたときは右パネルの「観測・環境」タブを先頭に合わせておく（自動では開かない）
+  useEffect(() => {
+    const prev = prevStanding.current;
+    prevStanding.current = sandboxStanding;
+    if (prev === false && sandboxStanding) setSideTab('view');
+  }, [sandboxStanding, setSideTab]);
+
+  // H キーで HUD の表示／非表示（撮影・鑑賞用）、? キーで操作と遊び方の窓
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
       if (e.key === 'h' || e.key === 'H') setVisible((v) => !v);
+      if (e.key === '?') setDialog((d) => (d === 'help' ? null : 'help'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const send: SendFn = (name, value) => engine?.dispatch({ type: 'experiment', name, value });
-  const activeId = tel.experimentId ?? experimentId;
   const isPhase0 = activeId === 'phase0-spike';
+  const watchData = extractDualWatchData(tel);
+  const watchOpen = watchPref === 'open' || (watchPref === 'auto' && shouldAutoShowWatch(activeId, tel));
+  const watchSceneKey = `${sceneIdentity}:${String(tel.experiment.state?.view ?? '')}:${String(tel.experiment.state?.observerMode ?? '')}:${String(tel.experiment.state?.observerBody ?? '')}`;
   const values = tel.experiment.values;
   const scaleMode = isPhase0 && values.spikeMode === 'scale';
   const display = values.displayMode === 'exaggerated' ? 'exaggerated' : 'real';
@@ -624,9 +644,13 @@ export function Hud({
   const clocksActive = activeId === 'bh-showcase';
   useClockInteraction(engine, tel, t, clocksActive && !capturing, !!tel.experiment.time && !capturing);
   const sandboxActive = activeId === 'sandbox';
-  useSandboxInteraction(engine, tel, t, sandboxActive && !capturing);
+  useSandboxInteraction(engine, tel, t, sandboxActive && !capturing, { active: skyPick, onDone: () => setSkyPick(false) });
   // 左のエクスプローラー：地表・光球に立つあいだは畳む（ADR 0055 追記 3）
-  const explorerLayout = useExplorerLayout(sandboxActive, Number(tel.experiment.state?.standOn ?? -1) >= 0);
+  const explorerLayout = useExplorerLayout(
+    sandboxActive,
+    Number(tel.experiment.state?.standOn ?? -1) >= 0,
+    typeof tel.experiment.state?.guidePreset === 'string' ? tel.experiment.state.guidePreset : '',
+  );
   const overlays = (
     <>
       {bhView === 'split' && <SplitOverlay tel={tel} t={t} />}
@@ -685,7 +709,7 @@ export function Hud({
   );
 
   const displayControls = (
-    <Panel title={`${t('hud.quality')} / ${t('hud.language')}`}>
+    <Panel title={t('ui.settings.quality')}>
       <SubHeading>{t('hud.quality')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {QUALITIES.map((q) => (
@@ -717,10 +741,10 @@ export function Hud({
             <span className="font-mono-num w-10 text-right">{(tel.exposureEv ?? 0).toFixed(1)}</span>
           </label>
         )}
-        <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('hud.autoExposure.note')}</p>
+        <Note>{t('hud.autoExposure.note')}</Note>
       </div>
       {tel.qualitySource && tel.qualitySource !== 'user' && (
-        <p className="mt-1 text-[10px] leading-snug text-slate-500">
+        <p className="mt-1 text-[11px] leading-snug text-slate-400">
           {t(`hud.qualityAuto.${tel.qualitySource}`, { gpu: t(`hud.gpuClass.${tel.gpuClass ?? 'unknown'}`) })}
         </p>
       )}
@@ -736,17 +760,48 @@ export function Hud({
         >
           {`${t('hud.dynamicResolution')}: ${t(tel.dynamicResolution ? 'hud.enabled' : 'hud.disabled')}`}
         </ToggleButton>
-        <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('hud.dynamicResolutionDesc')}</p>
-      </div>
-      <SubHeading>{t('hud.language')}</SubHeading>
-      <div className="flex flex-wrap gap-1">
-        {LANGUAGES.map((l) => (
-          <ToggleButton key={l} active={lang === l} onClick={() => setLang(l)}>
-            {t(`lang.${l}`)}
-          </ToggleButton>
-        ))}
+        <Note>{t('hud.dynamicResolutionDesc')}</Note>
       </div>
     </Panel>
+  );
+  // ⚙ 設定の窓（ADR 0057 §7）：画質と性能・色の出し方（サンドボックス）・言語・かんたん／くわしく
+  const sandboxTone = typeof tel.experiment.state?.toneMapping === 'string' ? tel.experiment.state.toneMapping : 'cinematic';
+  const settingsContent = (
+    <div className="flex flex-col gap-2">
+      <Panel title={t('ui.detail.label')}>
+        <div className="flex flex-wrap gap-1">
+          {(['simple', 'detailed'] as const).map((d) => (
+            <ToggleButton key={d} active={detail === d} onClick={() => setDetail(d)}>
+              {t(`ui.detail.${d}`)}
+            </ToggleButton>
+          ))}
+        </div>
+        <Note>{t('ui.detail.hint')}</Note>
+      </Panel>
+      <Panel title={t('ui.settings.language')}>
+        <div className="flex flex-wrap gap-1">
+          {LANGUAGES.map((l) => (
+            <ToggleButton key={l} active={lang === l} onClick={() => setLang(l)}>
+              {t(`lang.${l}`)}
+            </ToggleButton>
+          ))}
+        </div>
+      </Panel>
+      {displayControls}
+      {sandboxActive && (
+        <Panel title={t('ui.settings.tone')}>
+          <div className="flex flex-wrap gap-1">
+            {TONE_MAPS.map((m) => (
+              <ToggleButton key={m} active={sandboxTone === m} onClick={() => send('toneMapping', m)}>
+                {t(`bhShowcase.toneMaps.${m}`)}
+              </ToggleButton>
+            ))}
+          </div>
+          <Note>{t(`bhShowcase.toneMapDesc.${sandboxTone === 'scientific' ? 'scientific' : 'cinematic'}`)}</Note>
+        </Panel>
+      )}
+      <PerfPanel tel={tel} t={t} />
+    </div>
   );
 
   const i18nBase = EXPERIMENT_I18N[activeId as ExperimentId] ?? 'experiments.bhShowcase';
@@ -763,13 +818,40 @@ export function Hud({
       )}
     </>
   );
-  const captureTab: SideTab[] = capture
-    ? [{ id: 'capture', label: t('hud.side.tabs.capture'), content: <CapturePanel controller={capture} tel={tel} t={t} /> }]
-    : [];
-  const infoTab: SideTab = { id: 'info', label: t('hud.side.tabs.info'), content: <InfoPanel tel={tel} t={t} i18nBase={i18nBase} /> };
-  const perf = <PerfPanel tel={tel} t={t} />;
+  // 右のパネル：サンドボックスは「観測・環境（またはシーン・視点）／表示／天体」の 3 タブに整理（撮影・情報は ⋯ メニューからモーダルで開く）
   const tabs: SideTab[] = sandboxActive
     ? [
+        {
+          id: 'view',
+          label: t(sandboxStanding ? 'hud.side.tabs.observe' : 'hud.side.tabs.sceneView'),
+          content: (
+            <div className="flex flex-col gap-2">
+              <SandboxViewTab
+                tel={tel}
+                t={t}
+                send={send}
+                onOpenGallery={() => setDialog('gallery')}
+                skyPick={skyPick}
+                onToggleSkyPick={() => setSkyPick((v) => !v)}
+              />
+              {!sandboxStanding && <ExperimentValuesPanel tel={tel} t={t} collapsible />}
+            </div>
+          ),
+        },
+        {
+          id: 'display',
+          label: t('hud.side.tabs.display'),
+          content: (
+            <div className="flex flex-col gap-2">
+              <SandboxDisplayTab
+                tel={tel}
+                t={t}
+                send={send}
+                pocketWatch={{ open: watchOpen, toggle: () => setWatchPref(watchOpen ? 'closed' : 'open') }}
+              />
+            </div>
+          ),
+        },
         {
           id: 'bodies',
           label: t('hud.side.tabs.bodies'),
@@ -777,34 +859,10 @@ export function Hud({
             <div className="flex flex-col gap-2">
               <SandboxBodiesTab tel={tel} t={t} send={send} />
               {clocksPanels}
+              {sandboxStanding && <ExperimentValuesPanel tel={tel} t={t} collapsible />}
             </div>
           ),
         },
-        // 場面：プリセット・重力・置く面・シーンのファイル・計測値（ADR 0055 追記 4）
-        {
-          id: 'scene',
-          label: t('hud.side.tabs.scene'),
-          content: (
-            <div className="flex flex-col gap-2">
-              <SandboxSceneTab tel={tel} t={t} send={send} />
-              <ExperimentValuesPanel tel={tel} t={t} />
-            </div>
-          ),
-        },
-        { id: 'view', label: t('hud.side.tabs.view'), content: <SandboxViewTab tel={tel} t={t} send={send} /> },
-        {
-          id: 'display',
-          label: t('hud.side.tabs.display'),
-          content: (
-            <div className="flex flex-col gap-2">
-              <SandboxDisplayTab tel={tel} t={t} send={send} />
-              {displayControls}
-              {perf}
-            </div>
-          ),
-        },
-        ...captureTab,
-        infoTab,
       ]
     : [
         {
@@ -818,25 +876,33 @@ export function Hud({
             </div>
           ),
         },
-        {
-          id: 'display',
-          label: t('hud.side.tabs.display'),
-          content: (
-            <div className="flex flex-col gap-2">
-              {displayControls}
-              {perf}
-            </div>
-          ),
-        },
-        ...captureTab,
-        infoTab,
       ];
 
-  // ツールバーの ▾ メニュー
-  const experimentMenu = (): MenuItem[] => [
-    { header: t('hud.experiment') },
-    ...EXPERIMENT_IDS.map((id) => ({ label: t(EXPERIMENT_LABEL[id]), checked: id === activeId, action: () => onSelectExperiment(id) })),
-  ];
+  // シーンのギャラリー（ADR 0057 §11・12）
+  const openPreset = (id: SandboxPresetId) => {
+    if (sandboxActive) send('preset', id);
+    else onSelectExperiment('sandbox', { preset: id });
+  };
+  const pickPreset = (id: SandboxPresetId) => {
+    setChallenge(null);
+    setDialog(null);
+    openPreset(id);
+  };
+  const pickExperiment = (id: ExperimentId) => {
+    setChallenge(null);
+    setDialog(null);
+    onSelectExperiment(id);
+  };
+  const pickChallenge = (c: Challenge) => {
+    setDialog(null);
+    setChallenge(c);
+    openPreset(c.preset);
+  };
+  const sceneEntry = experimentEntries(true).find((e) => e.id === activeId);
+  const presetTitle = activePreset ? t(`sandbox.presets.${activePreset}.title`) : null;
+  const sceneLabel = presetTitle && presetTitle !== `sandbox.presets.${activePreset}.title` ? presetTitle : t(EXPERIMENT_LABEL[activeId as ExperimentId] ?? 'experiments.selector.sandbox');
+  const sceneIcon = activePreset ? presetIcon(activePreset as SandboxPresetId) : (sceneEntry?.icon ?? '🪐');
+  const hintKey = sandboxActive ? 'app.controlsHintSandbox' : clocksActive ? 'app.controlsHintClocks' : surface ? 'app.controlsHintSurface' : 'app.controlsHint';
   const addMenu =
     activeId === 'bh-showcase'
       ? (): MenuItem[] => [
@@ -873,27 +939,97 @@ export function Hud({
           }
         : null;
   const editState = tel.experiment.edit;
+  const copyShareUrl = () => {
+    const shareUrl = buildShareUrl(
+      `${window.location.origin}${window.location.pathname}`,
+      permalinkFromState(activeId as ExperimentId, tel.experiment.state ?? {}),
+    );
+    const done = (status: 'copied' | 'failed') => {
+      setShareNotice({ status, url: shareUrl });
+      window.clearTimeout(shareTimer.current);
+      if (status === 'copied') shareTimer.current = window.setTimeout(() => setShareNotice(null), 2200);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(
+        () => done('copied'),
+        () => done('failed'),
+      );
+    } else {
+      done('failed');
+    }
+  };
+  const moreMenu = (): MenuItem[] => [
+    { label: t('hud.shareUrl'), hint: t('hud.shareHint'), action: copyShareUrl },
+    ...(capture ? [{ label: `🎬 ${t('hud.side.tabs.capture')}`, action: () => setDialog('capture') }] : []),
+    { label: `ℹ️ ${t('hud.side.tabs.info')}`, action: () => setDialog('info') },
+    'separator',
+    { label: t('hud.hideHud'), shortcut: 'H', action: () => setVisible(false) },
+  ];
 
   const side = sideLayout.occupied;
   const centerStyle = { left: explorerLayout.occupied + 12, right: side + 12 };
+  const shaderPending = tel.experiment.state?.shaderPending === true;
+  const shaderCompileActive = tel.experiment.state?.shaderCompileActive === true;
+  const shaderCompileDone = typeof tel.experiment.state?.shaderCompileDone === 'number' ? tel.experiment.state.shaderCompileDone : 0;
+  const shaderCompileTotal = typeof tel.experiment.state?.shaderCompileTotal === 'number' ? tel.experiment.state.shaderCompileTotal : 0;
+  const shaderCompilePct = shaderCompileTotal > 0 ? formatLoadPercent(shaderCompileDone / shaderCompileTotal) : 0;
 
   return (
     <div className="pointer-events-none absolute inset-0 text-slate-200">
       {overlays}
 
-      {/* 上：ツールバー（画面の左端と右のパネルのあいだの真ん中） */}
+      {/* 上：ツールバー（地上視点では宇宙専用の編集・配置ボタンを隠し、常に 1 段に収める） */}
       <div className="pointer-events-none absolute top-3 flex flex-col items-center gap-2" style={centerStyle}>
         <Toolbar
           t={t}
-          experimentLabel={t(EXPERIMENT_LABEL[activeId as ExperimentId] ?? 'experiments.selector.bhShowcase')}
-          experimentMenu={experimentMenu}
-          edit={editState ? { canUndo: editState.canUndo, canRedo: editState.canRedo, run: edit } : null}
-          addMenu={addMenu}
+          sceneLabel={sceneLabel}
+          sceneIcon={sceneIcon}
+          onOpenGallery={() => setDialog('gallery')}
+          viewSwitch={sandboxActive ? <ViewSwitch tel={tel} t={t} send={send} /> : undefined}
+          edit={sandboxStanding ? null : editState ? { canUndo: editState.canUndo, canRedo: editState.canRedo, run: edit } : null}
+          addMenu={sandboxStanding ? null : addMenu}
           onResetCamera={() => engine?.dispatch({ type: 'resetCamera' })}
-          share={<ShareButton tel={tel} experimentId={activeId as ExperimentId} t={t} />}
-          onHide={() => setVisible(false)}
+          onOpenSettings={() => setDialog('settings')}
+          onOpenHelp={() => setDialog('help')}
+          moreMenu={moreMenu}
         />
-        {sandboxActive && <SandboxBanners tel={tel} t={t} />}
+        {shareNotice && <ShareNotice status={shareNotice.status} url={shareNotice.url} onClose={() => setShareNotice(null)} t={t} />}
+        {challenge && (
+          <div role="status" className="pointer-events-auto flex max-w-xl items-start gap-2 rounded-md border border-amber-300/60 bg-slate-950/90 px-3 py-2 shadow-lg">
+            <span className="text-xl leading-none" aria-hidden="true">
+              {challenge.icon}
+            </span>
+            <div className="min-w-0 text-sm leading-snug">
+              <div className="font-semibold text-amber-200">
+                {t('ui.challenge.label')}：{t(`ui.challenges.${challenge.id}.title`)}
+              </div>
+              <div className="mt-0.5 text-slate-200">{t(`ui.challenges.${challenge.id}.hint`)}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setChallenge(null)}
+              aria-label={t('ui.challenge.dismiss')}
+              title={t('ui.challenge.dismiss')}
+              className="ml-1 h-7 w-7 shrink-0 rounded text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            >
+              ×
+            </button>
+          </div>
+        )}
+        {sandboxActive && <SandboxBanners tel={tel} t={t} send={send} />}
+        {skyPick && (
+          <div role="status" className="pointer-events-auto flex items-center gap-2 rounded-md border border-cyan-400/70 bg-slate-950/90 px-3 py-1.5 text-xs text-cyan-100 shadow-lg">
+            <span>🎯 {t('sandbox.telescope.pickBanner')}</span>
+            <button
+              type="button"
+              onClick={() => setSkyPick(false)}
+              aria-label={t('ui.gallery.close')}
+              className="rounded border border-slate-700 px-1.5 py-0.5 text-[11px] text-slate-300 hover:border-slate-500 hover:text-white"
+            >
+              ×
+            </button>
+          </div>
+        )}
         {/* スケール表示モードの常時表示（SPEC §7） */}
         {scaleMode && (
           <div
@@ -928,33 +1064,119 @@ export function Hud({
       )}
 
       {/* シェーダーを裏でコンパイル中（ADR 0053）：画面が黒いあいだの知らせ */}
-      {tel.experiment.state?.shaderPending === true && (
-        <div role="status" className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-950/80 px-4 py-2 text-sm text-slate-200">
-          {t('app.shaderPreparing')}
+      {shaderPending && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute left-1/2 top-1/2 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border border-slate-700/80 bg-slate-950/90 px-4 py-3 text-sm text-slate-200 shadow-lg backdrop-blur-sm"
+        >
+          <div>{t('app.shaderPreparing')}</div>
+          {shaderCompileTotal > 0 ? (
+            <>
+              <div className="mt-2 flex items-center justify-between text-xs">
+                <span className="font-mono-num text-slate-400">
+                  {t('app.shaderProgress', { done: shaderCompileDone, total: shaderCompileTotal })}
+                </span>
+                <span className="font-mono-num text-cyan-300">{shaderCompilePct}%</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={shaderCompilePct}
+                aria-label={t('app.shaderPreparing')}
+                className="relative mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+              >
+                <div className="h-full rounded-full bg-cyan-400" style={{ width: `${shaderCompilePct}%` }} />
+                {shaderCompilePct < 100 && <div className="loading-bar-shimmer pointer-events-none absolute inset-0" aria-hidden="true" />}
+              </div>
+            </>
+          ) : (
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800" aria-hidden="true">
+              <div className="loading-bar-indeterminate h-full w-1/3 rounded-full bg-cyan-400/80" />
+            </div>
+          )}
+          <ShaderCompileWhat state={tel.experiment.state} t={t} className="mt-2" />
         </div>
       )}
 
-      {/* 右下（右のパネルの左）：操作の説明・エラー */}
+      {/* 左下（エクスプローラーの右）：デュアル懐中時計・望遠鏡モード中の倍率ミニ HUD */}
+      {(sandboxActive || watchData) && (
+        <div
+          className={`pointer-events-none absolute flex flex-col items-start gap-2 ${tel.experiment.time ? 'bottom-16' : 'bottom-3'}`}
+          style={{ left: explorerLayout.occupied + 12 }}
+        >
+          {watchData &&
+            (watchOpen ? (
+              <DualPocketWatch
+                tel={tel}
+                sceneKey={watchSceneKey}
+                t={t}
+                onCollapse={() => setWatchPref('closed')}
+                onSetRate={(log10Rate) => engine?.dispatch({ type: 'time', action: { kind: 'rate', log10Rate } })}
+                onSelectTarget={
+                  activeId === 'sandbox' || activeId === 'bh-showcase'
+                    ? (slot: 'left' | 'right', target: WatchTargetSelection) => {
+                        if (target.kind === 'body') {
+                          send(
+                            'watchTarget',
+                            target.radiusRs !== undefined
+                              ? { slot, kind: 'body', id: target.id, radiusRs: target.radiusRs }
+                              : { slot, kind: 'body', id: target.id },
+                          );
+                        } else {
+                          send('watchTarget', { slot, ...target });
+                        }
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              (watchData.strong || activeId !== 'sandbox') && (
+                <PocketWatchTrigger onOpen={() => setWatchPref('open')} t={t} />
+              )
+            ))}
+          {sandboxActive && <TelescopeBadge tel={tel} t={t} send={send} floating />}
+        </div>
+      )}
+
+      {/* 右下（右のパネルの左）：裏のシェーダー準備進捗・表示のボタン（サンドボックス）・エラー（ADR 0057 §8）。操作の説明はツールバーの「? 操作」と ? キー */}
       <div
-        role={tel.contextLost ? 'alert' : undefined}
-        className={`absolute max-w-[18rem] rounded bg-slate-950/70 px-2 py-1 text-right text-[11px] leading-snug ${
-          tel.contextLost ? 'text-amber-300' : 'text-slate-400'
-        } ${tel.experiment.time ? 'bottom-16' : 'bottom-3'}`}
+        className={`absolute flex flex-col items-end gap-1.5 ${tel.experiment.time ? 'bottom-16' : 'bottom-3'}`}
         style={{ right: side + 12 }}
       >
-        {tel.contextLost
-          ? t('app.contextLost')
-          : tel.error
-            ? t('app.runtimeError', { message: tel.error })
-            : t(
-                sandboxActive
-                  ? 'app.controlsHintSandbox'
-                  : clocksActive
-                    ? 'app.controlsHintClocks'
-                    : surface
-                      ? 'app.controlsHintSurface'
-                      : 'app.controlsHint',
-              )}
+        {!shaderPending && shaderCompileActive && shaderCompileTotal > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none w-60 rounded-md border border-slate-700/80 bg-slate-950/85 px-3 py-2 shadow-lg backdrop-blur-sm"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="truncate text-slate-300">{t('app.shaderPrewarming')}</span>
+              <span className="shrink-0 font-mono-num text-cyan-300">
+                {t('app.shaderProgress', { done: shaderCompileDone, total: shaderCompileTotal })} ({shaderCompilePct}%)
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={shaderCompilePct}
+              aria-label={t('app.shaderPrewarming')}
+              className="relative mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+            >
+              <div className="h-full rounded-full bg-cyan-400" style={{ width: `${shaderCompilePct}%` }} />
+              {shaderCompilePct < 100 && <div className="loading-bar-shimmer pointer-events-none absolute inset-0" aria-hidden="true" />}
+            </div>
+            <ShaderCompileWhat state={tel.experiment.state} t={t} className="mt-1.5" />
+          </div>
+        )}
+        {(tel.contextLost || tel.error) && (
+          <div role="alert" className="max-w-[18rem] rounded bg-slate-950/80 px-2 py-1 text-right text-xs leading-snug text-amber-300">
+            {tel.contextLost ? t('app.contextLost') : t('app.runtimeError', { message: tel.error ?? '' })}
+          </div>
+        )}
+        {sandboxActive && <QuickToggles tel={tel} t={t} send={send} skyPick={skyPick} onToggleSkyPick={() => setSkyPick((v) => !v)} />}
       </div>
 
       {/* 左：天体の一覧（エクスプローラー、sandbox だけ。ADR 0055 追記 3） */}
@@ -966,6 +1188,37 @@ export function Hud({
 
       {/* 右：設定のパネル（タブ、畳める、幅を変えられる） */}
       <SidePanel layout={sideLayout} tabs={tabs} t={t} />
+
+      {/* 窓（ADR 0057）：シーンのギャラリー・操作と遊び方・設定 */}
+      {dialog === 'gallery' && (
+        <SceneGallery
+          t={t}
+          activeId={activeId as ExperimentId}
+          activePreset={activePreset}
+          onClose={() => setDialog(null)}
+          onPreset={pickPreset}
+          onExperiment={pickExperiment}
+          onChallenge={pickChallenge}
+        />
+      )}
+      {dialog === 'help' && <HelpDialog t={t} hintKeys={sandboxActive ? [hintKey, 'sandbox.addHint'] : [hintKey]} onClose={() => setDialog(null)} onChallenge={pickChallenge} />}
+      {dialog === 'settings' && (
+        <Modal title={t('ui.settings.title')} onClose={() => setDialog(null)} closeLabel={t('ui.settings.close')}>
+          {settingsContent}
+        </Modal>
+      )}
+      {dialog === 'capture' && capture && (
+        <Modal title={t('hud.side.tabs.capture')} onClose={() => setDialog(null)} closeLabel={t('ui.settings.close')} wide>
+          <CapturePanel controller={capture} tel={tel} t={t} />
+        </Modal>
+      )}
+      {dialog === 'info' && (
+        <Modal title={t('hud.side.tabs.info')} onClose={() => setDialog(null)} closeLabel={t('ui.settings.close')} wide>
+          <div className="flex flex-col gap-2">
+            <InfoPanel tel={tel} t={t} i18nBase={i18nBase} />
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

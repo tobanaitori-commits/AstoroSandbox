@@ -108,7 +108,7 @@ float gridLine(float angle, float period, float width) {
   return 1.0 - smoothstep(0.5 * width, 1.5 * width, d);
 }
 
-vec3 shadeSurface(vec3 n, vec3 q, float eInf) {
+vec3 shadeSurface(vec3 hitPos, vec3 n, vec3 q, float eInf) {
   float lapse = sqrt(1.0 - 1.0 / uStarRadius);
   // 表面の静止系で見た光子の向き：接線成分は −q_t·lapse/E_∞（sin α = b·lapse/R）
   vec3 nT = -(q - dot(q, n) * n) * lapse / eInf;
@@ -120,8 +120,15 @@ vec3 shadeSurface(vec3 n, vec3 q, float eInf) {
 
   vec3 body = rotY(n, -uPhase);
   vec3 mBody = vec3(0.0, cos(uMagTilt), sin(uMagTilt));
+  bool onSurface = length(uObsPos) < uStarRadius * 1.15;
   float plates = p1FbmRot(body * 1.9 + vec3(2.7, 0.4, 5.1), 5);
   float cracks = 1.0 - abs(2.0 * p1FbmRot(body * 4.3 + vec3(8.1, 3.3, 1.2), 4) - 1.0);
+  if (onSurface) {
+    float fine = p1FbmRot(body * 28.0 + vec3(1.1, 4.7, 2.9), 4);
+    float ridge = 1.0 - abs(2.0 * p1FbmRot(body * 110.0 + vec3(3.3, 0.8, 6.2), 3) - 1.0);
+    plates = mix(plates, fine, 0.45);
+    cracks = max(cracks, ridge * 0.72);
+  }
   float cm = clamp(dot(body, mBody), -1.0, 1.0);
   // 磁極から放射状に伸びる筋（磁化した地殻の演出）
   vec3 e1 = normalize(cross(mBody, vec3(1.0, 0.0, 0.0)));
@@ -147,7 +154,7 @@ vec3 shadeSurface(vec3 n, vec3 q, float eInf) {
 
   if (uShowGrid > 0.5) {
     // 1 ピクセルが覆う表面の角度（偏導関数は分岐内で使えないため解析的に見積もる）
-    float width = uPixelAngle * length(uObsPos) / (uStarRadius * max(mu, 0.2));
+    float width = uPixelAngle * length(hitPos - uObsPos) / (uStarRadius * max(mu, 0.15));
     float lat = asin(clamp(body.y, -1.0, 1.0));
     float lon = atan(body.x, body.z + 1e-7);
     float cl = max(cos(lat), 0.05);
@@ -155,8 +162,9 @@ vec3 shadeSurface(vec3 n, vec3 q, float eInf) {
     float lines = max(gridLine(lat, stepA, width), gridLine(lon, stepA, width / cl) * step(0.06, cl));
     float equator = 1.0 - smoothstep(width, 2.5 * width, abs(lat));
     float prime = (1.0 - smoothstep(width / cl, 2.5 * width / cl, abs(lon))) * step(0.06, cl);
-    // 重力がなければ見えない側（平坦な空間で n·x_obs < R）を橙色にする
-    if (dot(n, uObsPos) < uStarRadius) col = mix(col, col * vec3(1.6, 0.65, 0.2) + vec3(0.12, 0.04, 0.0), 0.7);
+    // 重力がなければ見えない領域（表面上では反対側の半球、宇宙からは円錐の外側）を橙色にする
+    bool farSide = onSurface ? (dot(n, normalize(uObsPos)) < 0.0) : (dot(n, uObsPos) < uStarRadius);
+    if (farSide) col = mix(col, col * vec3(1.6, 0.65, 0.2) + vec3(0.12, 0.04, 0.0), 0.7);
     vec3 lineCol = uBand == 0 ? vec3(0.1, 0.9, 1.0) : vec3(0.7);
     col = mix(col, lineCol, 0.75 * lines);
     col = mix(col, uBand == 0 ? vec3(1.0, 0.55, 0.08) : vec3(1.0), equator);
@@ -194,6 +202,7 @@ void main() {
   vec3 m = vec3(sin(uMagTilt) * sin(uPhase), cos(uMagTilt), sin(uMagTilt) * cos(uPhase));
   float beam = 0.0;
   bool hit = false;
+  vec3 hitPos = x;
   vec3 hitN = vec3(0.0, 0.0, 1.0);
   vec3 hitQ = q;
 
@@ -203,7 +212,10 @@ void main() {
     vec3 k1x; vec3 k1q;
     pgDeriv(x, q, eInf, k1x, k1q);
     if (r > uEscapeRadius && dot(x, k1x) > 0.0) break;
-    float stepLen = uStepScale * max(r - 0.6, 0.15) * (1.0 + 0.012 * r);
+    float nearSurf = max((r - uStarRadius) * 0.55, 0.04);
+    float nearPh = abs(r - 1.5) * 0.45 + 0.08;
+    float baseStep = min(max(r - 0.6, 0.15), min(nearSurf, nearPh));
+    float stepLen = uStepScale * baseStep * (1.0 + 0.012 * r);
     float h = stepLen / max(length(k1x), 1e-6);
 
     vec3 xn; vec3 qn;
@@ -228,6 +240,7 @@ void main() {
       }
       rk4(x, q, eInf, h * hi, k1x, k1q, xm, qm);
       hit = true;
+      hitPos = xm;
       hitN = normalize(xm);
       hitQ = qm;
       beam += beamDensity(mix(x, xm, ign), m) * length(xm - x);
@@ -245,9 +258,17 @@ void main() {
   vec3 skyDir = normalize(dxF);
   float fp = clamp(max(length(dFdx(skyDir)), length(dFdy(skyDir))), uPixelAngle * 0.2, 0.06);
 
+  float bImpact = length(cross(x, q)) / max(eInf, 1e-6);
+  if (!hit && uStarRadius < 1.52 && length(x) < 1.55 && (dot(x, dxF) <= 0.1 || bImpact > 2.59807621)) {
+    hit = true;
+    hitPos = x;
+    hitN = normalize(x);
+    hitQ = q;
+  }
+
   vec3 col;
   if (hit) {
-    col = shadeSurface(hitN, hitQ, eInf);
+    col = shadeSurface(hitPos, hitN, hitQ, eInf);
   } else {
     col = 0.7 * p1Sky(skyDir, fp, uPixelAngle, gObs, uBand, vec4(0.0));
   }
@@ -255,11 +276,21 @@ void main() {
   vec3 beamCol = uBand == 0 ? vec3(0.28, 0.5, 1.0) : vec3(0.55);
   col += beamCol * beam / uStarRadius * 0.55;
 
-  // ビームがこちらを向いた瞬間のまぶしさ（音量と同じ uBeamFlux）
-  float angC = acos(clamp(dot(d, -uObsPos / r0), -1.0, 1.0));
-  float angR = uStarRadius / sqrt(1.0 - 1.0 / uStarRadius) / r0;
-  float gx = angC / (1.7 * angR);
-  col += beamCol * uBeamFlux * 0.3 * exp(-gx * gx);
+  // ビームがこちらを向いた瞬間のまぶしさ（遠方からの観測時のみ、音量と同じ uBeamFlux）
+  if (r0 >= uStarRadius * 1.15) {
+    float angC = acos(clamp(dot(d, -uObsPos / r0), -1.0, 1.0));
+    float angR = uStarRadius / sqrt(1.0 - 1.0 / uStarRadius) / r0;
+    float gx = angC / (1.7 * angR);
+    col += beamCol * uBeamFlux * 0.3 * exp(-gx * gx);
+  }
+
+  // 表面視点のとき、平坦な空間での水平線（0°）の基準線を薄く描く（すり鉢状のせり上がりと比較できる）
+  if (uShowGrid > 0.5 && r0 < uStarRadius * 1.15) {
+    float hAngle = abs(dot(d, normalize(uObsPos)));
+    float hLine = 1.0 - smoothstep(0.6 * uPixelAngle, 1.8 * uPixelAngle, hAngle);
+    vec3 hCol = uBand == 0 ? vec3(0.15, 0.85, 1.0) : vec3(0.8);
+    col = mix(col, hCol, 0.55 * hLine);
+  }
 
   col = max(col, vec3(0.0));
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);

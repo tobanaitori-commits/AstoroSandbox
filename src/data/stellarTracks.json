@@ -1,5 +1,5 @@
 {
-  "source": "MIST v1.2 ([Fe/H] = 0, v/v_crit = 0.4) の EEP トラックを参考に丸めた代表値（Choi et al. 2016, ApJ 823, 102; Dotter 2016, ApJS 222, 8）。白色矮星の冷却は半径一定（L ∝ R²T⁴）で外挿。原典ファイルとの照合は docs/TODO.md §4 を参照。",
+  "source": "MIST v1.2 ([Fe/H] = 0, v/v_crit = 0.4) の EEP トラックを参考に丸めた代表値（Choi et al. 2016, ApJ 823, 102; Dotter 2016, ApJS 222, 8）。白色矮星の冷却は半径一定（L ∝ R²T⁴）で外挿。1 M☉ の AGB の後の時間は Miller Bertolami (2016, A&A 588, A25) Table 3（M_i = 1.00、Z₀ = 0.02：τ_tr 9.14 kyr・τ_cross 24.9 kyr）と本文（≲0.55 M☉ は明るさが 2 桁落ちるのに 100 kyr 超）に合わせた（ADR 0085）。原典ファイルとの照合は docs/TODO.md §4 を参照。",
   "units": { "ageYr": "yr (ZAMS = 0)", "logL": "log10(L / L_sun)", "logTeff": "log10(T_eff / K)", "massSolar": "M_sun" },
   "tracks": [
     {
@@ -19,9 +19,10 @@
         { "ageYr": 12.4e9, "logL": 2.6, "logTeff": 3.58, "massSolar": 0.73, "phase": "agb" },
         { "ageYr": 12.415e9, "logL": 3.3, "logTeff": 3.5, "massSolar": 0.7, "phase": "agb" },
         { "ageYr": 12.4185e9, "logL": 3.75, "logTeff": 3.44, "massSolar": 0.57, "phase": "post_agb", "marker": "agbTip" },
-        { "ageYr": 12.41851e9, "logL": 3.7, "logTeff": 3.9, "massSolar": 0.57, "phase": "post_agb" },
-        { "ageYr": 12.41853e9, "logL": 3.6, "logTeff": 5.0, "massSolar": 0.57, "phase": "post_agb", "marker": "planetaryNebula" },
-        { "ageYr": 12.4188e9, "logL": 1.36, "logTeff": 5.0, "massSolar": 0.57, "phase": "white_dwarf", "marker": "whiteDwarf" },
+        { "ageYr": 12.41850914e9, "logL": 3.7, "logTeff": 3.85, "massSolar": 0.57, "phase": "post_agb" },
+        { "ageYr": 12.41853404e9, "logL": 3.6, "logTeff": 5.0, "massSolar": 0.57, "phase": "post_agb", "marker": "planetaryNebula" },
+        { "ageYr": 12.41856404e9, "logL": 2.6, "logTeff": 5.0, "massSolar": 0.57, "phase": "post_agb" },
+        { "ageYr": 12.41865404e9, "logL": 1.36, "logTeff": 5.0, "massSolar": 0.57, "phase": "white_dwarf", "marker": "whiteDwarf" },
         { "ageYr": 12.4288e9, "logL": -0.44, "logTeff": 4.602, "massSolar": 0.57, "phase": "white_dwarf" },
         { "ageYr": 13.42e9, "logL": -2.85, "logTeff": 4.0, "massSolar": 0.57, "phase": "white_dwarf" },
         { "ageYr": 20.42e9, "logL": -4.06, "logTeff": 3.699, "massSolar": 0.57, "phase": "white_dwarf" }

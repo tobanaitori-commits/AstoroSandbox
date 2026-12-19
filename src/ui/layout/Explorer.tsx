@@ -14,8 +14,8 @@ const WIDTH_KEY = 'astro-explorer-width';
 export const EXPLORER_WIDTH_DEFAULT = 220;
 const EXPLORER_WIDTH_MIN = 170;
 const EXPLORER_WIDTH_MAX = 420;
-/** 畳んだときに残るボタンの幅 [px] */
-export const EXPLORER_COLLAPSED_WIDTH = 32;
+/** 畳んだときに残るボタンの幅 [px]（「▸ 天体」の文字が入る幅） */
+export const EXPLORER_COLLAPSED_WIDTH = 76;
 
 export function clampExplorerWidth(w: number): number {
   return Math.round(Math.min(EXPLORER_WIDTH_MAX, Math.max(EXPLORER_WIDTH_MIN, w)));
@@ -52,8 +52,16 @@ export interface ExplorerLayout {
   toggle: () => void;
 }
 
-/** enabled：エクスプローラーを出すか（sandbox だけ）。autoHide：地表・光球に立つあいだ畳む */
-export function useExplorerLayout(enabled: boolean, autoHide: boolean): ExplorerLayout {
+/**
+ * 立っていて畳む場面でも、シーンを開いた直後はシーンの説明と見どころを読めるよう開く（ADR 0088）。
+ * openScene：開いたシーン、sceneKey：いまのシーン。自分で畳んだまま覚えている（saved）ときは開かない
+ */
+export function sceneOpenOverride(openScene: string | null, sceneKey: string): boolean | null {
+  return openScene !== null && sceneKey !== '' && openScene === sceneKey ? false : null;
+}
+
+/** enabled：エクスプローラーを出すか（sandbox だけ）。autoHide：地表・光球に立つあいだ畳む。sceneKey：開いたシーン（変わったら一度開く） */
+export function useExplorerLayout(enabled: boolean, autoHide: boolean, sceneKey = ''): ExplorerLayout {
   const [width, setW] = useState(() => {
     const v = Number(load(WIDTH_KEY));
     return clampExplorerWidth(v > 0 ? v : EXPLORER_WIDTH_DEFAULT);
@@ -61,8 +69,17 @@ export function useExplorerLayout(enabled: boolean, autoHide: boolean): Explorer
   const [saved, setSaved] = useState(() => load(COLLAPSED_KEY) === '1');
   // 立っているあいだだけの開閉（立つ・降りるたびに消す）
   const [override, setOverride] = useState<boolean | null>(null);
-  useEffect(() => setOverride(null), [autoHide]);
-  const collapsed = explorerCollapsed(saved, autoHide, override);
+  // シーンを開いたら一度開く。地上から宇宙へ出たら、その後は立つたびに畳む決まりに戻す
+  const [openScene, setOpenScene] = useState<string | null>(null);
+  useEffect(() => {
+    setOverride(null);
+    if (!autoHide) setOpenScene(null);
+  }, [autoHide]);
+  useEffect(() => {
+    if (sceneKey !== '' && !saved) setOpenScene(sceneKey);
+    // saved は読むだけ：シーンが変わったときだけ動かす
+  }, [sceneKey]);
+  const collapsed = explorerCollapsed(saved, autoHide, override ?? sceneOpenOverride(openScene, sceneKey));
   const setWidth = useCallback((w: number, remember: boolean) => {
     const px = clampExplorerWidth(w);
     setW(px);
@@ -102,10 +119,10 @@ export function Explorer({ layout, title, t, children }: { layout: ExplorerLayou
         onClick={layout.toggle}
         title={t('hud.explorer.expand')}
         aria-label={t('hud.explorer.expand')}
-        className="pointer-events-auto absolute left-0 top-0 h-8 rounded-br-md border-b border-r border-slate-700/70 bg-slate-950/85 text-xs text-slate-300 hover:text-slate-100"
+        className="pointer-events-auto absolute left-0 top-0 h-9 rounded-br-md border-b border-r border-slate-600 bg-slate-900/90 text-sm text-slate-200 hover:border-cyan-400/70 hover:text-white"
         style={{ width: EXPLORER_COLLAPSED_WIDTH }}
       >
-        ▸
+        ▸ {t('hud.explorer.expandShort')}
       </button>
     );
   }

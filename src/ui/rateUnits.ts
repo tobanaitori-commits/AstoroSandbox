@@ -2,9 +2,11 @@
  * 時間の速さを単位つきで入れる（ユーザーの要望 2026-12-11「時間の進め方を y/d/m/s 単位で調整したい」）。
  * 速さは「実時間 1 秒あたりに進む時間 [s]」。1 年 = 365.25 日（ユリウス年）
  */
-export type RateUnit = 's' | 'min' | 'h' | 'd' | 'yr';
+export type RateUnit = 'us' | 'ms' | 's' | 'min' | 'h' | 'd' | 'yr';
 
 export const RATE_UNITS: readonly { key: RateUnit; sec: number }[] = [
+  { key: 'us', sec: 1e-6 },
+  { key: 'ms', sec: 1e-3 },
   { key: 's', sec: 1 },
   { key: 'min', sec: 60 },
   { key: 'h', sec: 3600 },
@@ -36,7 +38,7 @@ const YEAR = 365.25 * DAY;
  * 1 秒未満は 1・2・5 × 10 のべき（ブラックホールの近くなど）、それより上は秒・分・時間・日・年のきりのよい数。上限は 30 年（つまみの 10⁹ 秒の手前）
  */
 export const NICE_RATES: readonly number[] = [
-  ...[-4, -3, -2, -1].flatMap((e) => [1, 2, 5].map((m) => m * 10 ** e)),
+  ...[-6, -5, -4, -3, -2, -1].flatMap((e) => [1, 2, 5].map((m) => m * 10 ** e)),
   1, 2, 5, 10, 15, 30,
   MIN, 2 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 30 * MIN,
   HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR,

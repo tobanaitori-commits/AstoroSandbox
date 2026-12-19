@@ -144,3 +144,40 @@ body,
 .context-menu .cm-search:focus {
   border-color: #3987e5;
 }
+
+/* 起動・実験切り替え・シェーダー準備の進捗バー用（合成スレッドのみで動き、CPU 負荷中も止まって見えない） */
+@keyframes loading-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+@keyframes loading-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.loading-bar-shimmer {
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.24) 50%, transparent 100%);
+  animation: loading-shimmer 1.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.loading-bar-indeterminate {
+  animation: loading-indeterminate 1.3s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-bar-shimmer,
+  .loading-bar-indeterminate {
+    animation: none;
+  }
+}

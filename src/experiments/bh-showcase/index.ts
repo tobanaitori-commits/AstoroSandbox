@@ -87,6 +87,7 @@ import {
   distantClockFinalSeen,
   distantClockSeenBy,
   seenByDistantObserver,
+  seenDistantFromInfinity,
   type ClockEvent,
   type ClockWorldline,
   type SeenEmission,
@@ -366,6 +367,7 @@ class BhShowcaseExperiment implements ExperimentModule {
   private pickSplitFrac: number | null = null;
   private distantRadius = DISTANT_RADIUS_RANGE.default;
   private selectedClock = 0;
+  private watchTarget: { kind: 'camera' } | { kind: 'clock'; index: number } = { kind: 'camera' };
   private probeLut: ClockProbeLut | null = null;
   private probeTick = 1;
 
@@ -594,6 +596,7 @@ class BhShowcaseExperiment implements ExperimentModule {
       case 'view':
         if (typeof v === 'string' && (VIEWS as readonly string[]).includes(v) && v !== this.view) {
           this.view = v as ViewMode;
+          this.watchTarget = { kind: 'camera' };
           if (this.isFallView || this.view === 'clocks') this.restartFall(false);
           this.activateCamera(ctx);
         }
@@ -615,9 +618,20 @@ class BhShowcaseExperiment implements ExperimentModule {
         // プリセットは時計の配置も決める（時計視点のプリセットだけ既定の 3 個、他は 0 個）
         this.board.reset(params.view === 'clocks' ? DEFAULT_CLOCKS : [], this.simTime);
         this.cameraOnId = null;
+        this.watchTarget = { kind: 'camera' };
         this.restartFall();
         this.activateCamera(ctx);
         break;
+      }
+      case 'watchTarget': {
+        const rec = isRecord(v) ? v : null;
+        if (rec?.kind === 'clock' && typeof rec.index === 'number') {
+          const index = Math.floor(rec.index);
+          if (index >= 0 && index < this.clockSpecs.length) this.watchTarget = { kind: 'clock', index };
+          return;
+        }
+        this.watchTarget = { kind: 'camera' };
+        return;
       }
       case 'startRadius':
         if (typeof v === 'number' && this.isFallView) {
@@ -1346,6 +1360,7 @@ class BhShowcaseExperiment implements ExperimentModule {
         singularity: (this.isFallView || this.view === 'clocks') && this.singularity,
         insideHorizon: (this.isFallView || this.view === 'clocks') && r <= 1,
         ...this.clocksState(tUnit),
+        ...this.watchState(tUnit),
       },
       time: this.timeTelemetry(tUnit),
       edit: { canUndo: this.board.canUndo, canRedo: this.board.canRedo, canPaste: this.board.canPaste },
@@ -1393,6 +1408,134 @@ class BhShowcaseExperiment implements ExperimentModule {
     };
     Object.assign(st, clockRowsState(this.clockSpecs, this.clockNow, this.board.state.origin, tUnit));
     return st;
+  }
+
+  /** デュアル懐中時計 HUD 用の統一テレメトリ */
+  private watchState(tUnit: number): Record<string, TelemetryValue> {
+    if (this.watchTarget.kind === 'clock') {
+      const idx = this.watchTarget.index;
+      const ride = this.clockNow[idx];
+      const spec = this.clockSpecs[idx];
+      const wl = this.clockLines[idx];
+      if (ride && spec && wl) {
+        const localT = Math.min(clockLocalTime(spec, this.simTime), wl.endT);
+        const coordS = localT * tUnit;
+        const localTauS = ride.event.tau * tUnit;
+        const rate = 1 / ride.event.uT;
+        const uR = ride.event.ended ? 0 : ride.event.uR;
+        const inf = seenDistantFromInfinity(localT, ride.event.r, spec.radius, ride.event.uT, uR);
+        return {
+          watchCoordS: coordS,
+          watchLocalTauS: localTauS,
+          watchLagS: localTauS - coordS,
+          watchRate: rate,
+          watchRateMinus1: rate - 1,
+          watchSeenDistantS: inf.elapsedDistant * tUnit,
+          watchSeenDistantRate: ride.event.ended ? Number.NaN : inf.freqRatio,
+          watchMode: spec.kind,
+          watchInsideHorizon: ride.event.r <= 1,
+          watchRadiusRs: ride.event.r,
+          watchStrong: true,
+          watchScaleS: Math.abs(this.clockT * tUnit),
+          watchTargetKind: 'clock',
+          watchTargetId: idx,
+        };
+      }
+      this.watchTarget = { kind: 'camera' };
+    }
+    if (this.view === 'clocks') {
+      const ride = this.cameraOn >= 0 ? this.clockNow[this.cameraOn] : undefined;
+      const spec = this.cameraOn >= 0 ? this.clockSpecs[this.cameraOn] : undefined;
+      const wl = this.cameraOn >= 0 ? this.clockLines[this.cameraOn] : undefined;
+      if (ride && spec && wl) {
+        const localT = Math.min(clockLocalTime(spec, this.simTime), wl.endT);
+        const coordS = localT * tUnit;
+        const localTauS = ride.event.tau * tUnit;
+        const rate = 1 / ride.event.uT;
+        const uR = ride.event.ended ? 0 : ride.event.uR;
+        const inf = seenDistantFromInfinity(localT, ride.event.r, spec.radius, ride.event.uT, uR);
+        return {
+          watchCoordS: coordS,
+          watchLocalTauS: localTauS,
+          watchLagS: localTauS - coordS,
+          watchRate: rate,
+          watchRateMinus1: rate - 1,
+          watchSeenDistantS: inf.elapsedDistant * tUnit,
+          watchSeenDistantRate: ride.event.ended ? Number.NaN : inf.freqRatio,
+          watchMode: spec.kind,
+          watchInsideHorizon: ride.event.r <= 1,
+          watchRadiusRs: ride.event.r,
+          watchStrong: true,
+          watchScaleS: Math.abs(this.clockT * tUnit),
+          watchTargetKind: 'camera',
+          watchTargetId: -1,
+        };
+      }
+      const coordS = this.clockT * tUnit;
+      const rate = staticClockRate(this.distantRadius);
+      const localTauS = coordS * rate;
+      return {
+        watchCoordS: coordS,
+        watchLocalTauS: localTauS,
+        watchLagS: localTauS - coordS,
+        watchRate: rate,
+        watchRateMinus1: rate - 1,
+        watchSeenDistantS: coordS,
+        watchSeenDistantRate: 1 / rate,
+        watchMode: 'hover',
+        watchInsideHorizon: false,
+        watchRadiusRs: this.distantRadius,
+        watchStrong: true,
+        watchScaleS: Math.abs(coordS),
+        watchTargetKind: 'camera',
+        watchTargetId: -1,
+      };
+    }
+    if (this.isFallView) {
+      const coordS = this.fall.T * tUnit;
+      const localTauS = this.fall.tau * tUnit;
+      const uT = this.obsTetrad ? this.obsTetrad.u[0] : Number.NaN;
+      const rate = Number.isFinite(uT) && uT > 0 ? 1 / uT : Number.NaN;
+      const uR = this.singularity ? 0 : -Math.sqrt(Math.max(0, 1 / this.fall.r - 1 / this.fall.r0));
+      const inf = Number.isFinite(uT) ? seenDistantFromInfinity(this.fall.T, this.fall.r, this.fall.r0, uT, uR) : null;
+      return {
+        watchCoordS: coordS,
+        watchLocalTauS: localTauS,
+        watchLagS: localTauS - coordS,
+        watchRate: rate,
+        watchRateMinus1: Number.isFinite(rate) ? rate - 1 : Number.NaN,
+        watchSeenDistantS: inf ? inf.elapsedDistant * tUnit : Number.NaN,
+        watchSeenDistantRate: inf && !this.singularity ? inf.freqRatio : Number.NaN,
+        watchMode: 'fall',
+        watchInsideHorizon: this.fall.r <= 1,
+        watchRadiusRs: this.fall.r,
+        watchStrong: true,
+        watchScaleS: Math.abs(coordS),
+        watchTargetKind: 'camera',
+        watchTargetId: -1,
+      };
+    }
+    const r = vec3Length(this.obsPos);
+    const coordS = this.simTime * tUnit;
+    const localTauS = this.properTime * tUnit;
+    const uT = this.obsTetrad ? this.obsTetrad.u[0] : Number.NaN;
+    const rate = Number.isFinite(uT) && uT > 0 ? 1 / uT : Number.NaN;
+    return {
+      watchCoordS: coordS,
+      watchLocalTauS: localTauS,
+      watchLagS: localTauS - coordS,
+      watchRate: rate,
+      watchRateMinus1: Number.isFinite(rate) ? rate - 1 : Number.NaN,
+      watchSeenDistantS: coordS,
+      watchSeenDistantRate: uT,
+      watchMode: this.view === 'overview' ? 'hover' : 'surface',
+      watchInsideHorizon: false,
+      watchRadiusRs: r,
+      watchStrong: true,
+      watchScaleS: Math.abs(coordS),
+      watchTargetKind: 'camera',
+      watchTargetId: -1,
+    };
   }
 
   /** 時計視点（Phase 6 / 6A）：カメラの観測者の値と、カメラから見た遠方の時計 */

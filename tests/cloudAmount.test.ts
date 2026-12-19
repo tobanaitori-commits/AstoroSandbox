@@ -1,10 +1,12 @@
 // 雲の量のスライダー（地球型・凍結の岩石惑星、ADR 0027 追記）
 import { describe, expect, it } from 'vitest';
-import { CLOUD_AMOUNT_DEFAULT, cloudCoverWithAmount, cloudLatitudeBias, cloudMarchSteps, interleavedGradientNoise, localWeatherWeight, standSiteBody } from '../src/render/rocky/cloudAmount';
+import { CLOUD_AMOUNT_CLIMATE, CLOUD_AMOUNT_DEFAULT, cloudCoverWithAmount, cloudLatitudeBias, cloudMarchSteps, interleavedGradientNoise, localWeatherWeight, standSiteBody } from '../src/render/rocky/cloudAmount';
 
 describe('cloudCoverWithAmount', () => {
-  it('既定（0.5）は気候の雲の量のまま、0 で快晴、1 で全天の雲', () => {
-    expect(CLOUD_AMOUNT_DEFAULT).toBe(0.5);
+  it('初期値は 0.02（ほぼ快晴）。0.5 は気候の雲の量のまま、0 で快晴、1 で全天の雲', () => {
+    expect(CLOUD_AMOUNT_DEFAULT).toBe(0.02);
+    expect(CLOUD_AMOUNT_CLIMATE).toBe(0.5);
+    expect(cloudCoverWithAmount(0.6, CLOUD_AMOUNT_DEFAULT)).toBeCloseTo(0.024, 12);
     for (const c of [0, 0.2, 0.7, 1]) {
       expect(cloudCoverWithAmount(c, 0.5)).toBeCloseTo(c, 12);
       expect(cloudCoverWithAmount(c, 0)).toBe(0);

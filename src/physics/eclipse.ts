@@ -76,6 +76,16 @@ export function limbDarkenedVisibility(alpha: number, beta: number, theta: numbe
 function sub(a: Vec3, b: Vec3): [number, number, number] {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function cross(a: Vec3, b: Vec3): [number, number, number] {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function nrm(a: Vec3): [number, number, number] {
+  const l = Math.hypot(a[0], a[1], a[2]);
+  return [a[0] / l, a[1] / l, a[2] / l];
+}
 function len(a: Vec3): number {
   return Math.hypot(a[0], a[1], a[2]);
 }
@@ -114,6 +124,101 @@ export const AUREOLE_K = 3e-4;
 /** 光暈の面輝度（太陽円盤の面輝度に対する比）：v π K θs² / θ²。v は見えている円盤の割合、θs は太陽の見かけの半径 [rad] */
 export function aureoleRatio(theta: number, thetaSun: number, visible: number): number {
   return (visible * Math.PI * AUREOLE_K * thetaSun * thetaSun) / Math.max(theta * theta, thetaSun * thetaSun);
+}
+
+/**
+ * 目（カメラ）の中のにじみ（グレア）の定数 [sr⁻¹ rad²]：L = K E / θ²。Stiles–Holladay の式 L = 10 E / θ²（θ は度、1〜30°、
+ * CIE 146:2002 の一般のグレアの式の主項）を rad に直した 10 / (180/π)² ≈ 3.05×10⁻³ [ESTABLISHED：式]。
+ * 日食のあいだだけ見えている円盤の光の点から足す（ADR 0029 追記 2026-12-16）。普段の太陽のにじみは後処理のブルームが受け持つ [APPROXIMATION]。
+ * 1° より内側も同じ θ⁻² で延ばし、太陽の半径の 0.2 倍で頭打ち [APPROXIMATION]
+ */
+export const EYE_GLARE_K = 10 / (180 / Math.PI) ** 2;
+
+/**
+ * 写真のレンズの中のにじみの定数 [sr⁻¹ rad²]：目のにじみ EYE_GLARE_K の 1/10 とする [ILLUSTRATIVE]
+ * （良いレンズの散乱は目より 1 桁ほど少ないという目安。写真ごとに大きく違う）。
+ * 描画はこちらを使う：目の値だと皆既の数秒前でも月の円盤の手前がにじみでコロナより明るくなり、写真のような黒い月にならない
+ * （ADR 0029 追記 2026-12-16）
+ */
+export const LENS_GLARE_K = EYE_GLARE_K / 10;
+
+/** 光暈の光の点の最大数（シェーダーの uAur の数と同じ） */
+export const AUREOLE_SPOTS_MAX = 8;
+
+/**
+ * 光暈を出す光の点（ADR 0029 追記 2026-12-16）：見えている恒星の円盤を、位置角 8 区分の光の点（単位の向き xyz・重み w、重みの和 1）にまとめる。
+ * 光暈 K E / θ² は円盤の各点からの和なので、細い三日月・ダイヤモンドリングでは残った光のそばだけが明るく、月の反対側は暗い
+ * （以前は太陽の中心からの角で計算し、月の円盤の上が一様に明るかった）。
+ * 円盤は等面積の極格子（6 環 × 24）と縁の環（半径 0.99、48 点）、重みは面積 × 周縁減光 1 − u(1 − μ)（u = 0.6）。どの標本も隠れているのに円盤がわずかに見えるとき
+ * （格子より細いビーズ）は、いちばん近い遮蔽天体の中心から最も遠い縁の 1 点。円盤がすべて隠れていれば空。
+ * obs・occ の位置は同じ座標系、sunDir は単位の向き、alpha は恒星の見かけの半径 [rad]
+ */
+export function aureoleSpots(
+  obs: Vec3,
+  sunDir: Vec3,
+  alpha: number,
+  occ: readonly { pos: Vec3; radius: number }[],
+): [number, number, number, number][] {
+  if (occ.length === 0) return [[sunDir[0], sunDir[1], sunDir[2], 1]];
+  // 太陽の向きに垂直な基底
+  const ref: Vec3 = Math.abs(sunDir[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const e1 = nrm(cross(ref, sunDir));
+  const e2 = cross(sunDir, e1);
+  const oc = occ.map((o) => {
+    const d = sub(o.pos, obs);
+    const l = len(d);
+    return { c: [d[0] / l, d[1] / l, d[2] / l] as Vec3, cosB: Math.cos(Math.asin(Math.min(1, o.radius / l))), beta: Math.asin(Math.min(1, o.radius / l)) };
+  });
+  // 円盤がすべて隠れている
+  for (const o of oc) {
+    const th = Math.acos(Math.min(1, Math.max(-1, dot(o.c, sunDir))));
+    if (th + alpha <= o.beta) return [];
+  }
+  // 等面積の 6 環（各 1/6 の面積を 24 点）と、細い三日月を拾う縁の環（0.98〜1 の帯、面積 4%、48 点）
+  const rings: { q: number; per: number; area: number }[] = [];
+  for (let k = 0; k < 6; k++) rings.push({ q: Math.sqrt((k + 0.5) / 6), per: 24, area: 1 / 6 });
+  rings.push({ q: 0.99, per: 48, area: 0.0396 });
+  const sw = new Array<number>(AUREOLE_SPOTS_MAX).fill(0);
+  const sd = Array.from({ length: AUREOLE_SPOTS_MAX }, (): [number, number, number] => [0, 0, 0]);
+  let total = 0;
+  for (const { q, per, area } of rings) {
+    const rho = alpha * q;
+    const w = ((1 - 0.6 * (1 - Math.sqrt(Math.max(0, 1 - q * q)))) * area) / per;
+    for (let m = 0; m < per; m++) {
+      const phi = (2 * Math.PI * (m + 0.5)) / per;
+      const ox = rho * Math.cos(phi);
+      const oy = rho * Math.sin(phi);
+      const d = nrm([sunDir[0] + ox * e1[0] + oy * e2[0], sunDir[1] + ox * e1[1] + oy * e2[1], sunDir[2] + ox * e1[2] + oy * e2[2]]);
+      if (oc.some((o) => dot(d, o.c) > o.cosB)) continue;
+      const s = Math.min(AUREOLE_SPOTS_MAX - 1, Math.floor((phi / (2 * Math.PI)) * AUREOLE_SPOTS_MAX));
+      sw[s] += w;
+      sd[s][0] += w * d[0];
+      sd[s][1] += w * d[1];
+      sd[s][2] += w * d[2];
+      total += w;
+    }
+  }
+  if (total > 0) {
+    const out: [number, number, number, number][] = [];
+    for (let s = 0; s < AUREOLE_SPOTS_MAX; s++) {
+      if (sw[s] <= 0) continue;
+      const d = nrm(sd[s]);
+      out.push([d[0], d[1], d[2], sw[s] / total]);
+    }
+    return out;
+  }
+  // 格子より細いビーズ：いちばん近い遮蔽天体の中心から最も遠い縁の点
+  let near = oc[0];
+  for (const o of oc) if (dot(o.c, sunDir) > dot(near.c, sunDir)) near = o;
+  // 月の中心から太陽の中心への向きの、太陽の向きに垂直な成分
+  const t: Vec3 = [sunDir[0] - near.c[0], sunDir[1] - near.c[1], sunDir[2] - near.c[2]];
+  const tp = dot(t, sunDir);
+  const tv: Vec3 = [t[0] - tp * sunDir[0], t[1] - tp * sunDir[1], t[2] - tp * sunDir[2]];
+  const tl = len(tv);
+  if (!(tl > 0)) return [];
+  const ta = Math.tan(alpha);
+  const d = nrm([sunDir[0] + (ta * tv[0]) / tl, sunDir[1] + (ta * tv[1]) / tl, sunDir[2] + (ta * tv[2]) / tl]);
+  return [[d[0], d[1], d[2], 1]];
 }
 
 /** 日食の遮蔽天体の最大数（シェーダーの uOcc の数と同じ） */

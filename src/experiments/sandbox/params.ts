@@ -20,6 +20,7 @@ import kerrHighSpinShadow from '../../data/scenes/kerr-high-spin-shadow.json';
 import kerrRelativisticJet from '../../data/scenes/kerr-relativistic-jet.json';
 import pythagorean from '../../data/scenes/pythagorean.json';
 import pulsarLensing from '../../data/scenes/pulsar-lensing.json';
+import nsSurface from '../../data/scenes/ns-surface.json';
 import nsBinary from '../../data/scenes/neutron-star-binary.json';
 import sunEarth from '../../data/scenes/sun-earth.json';
 import totalSolarEclipse from '../../data/scenes/total-solar-eclipse.json';
@@ -33,6 +34,9 @@ import cometGreatClose from '../../data/scenes/comet-great-close.json';
 import cometHyakutake from '../../data/scenes/comet-hyakutake-1996.json';
 import cometNeowise from '../../data/scenes/comet-neowise-2020.json';
 import cometGreat from '../../data/scenes/comet-great-fictional.json';
+import cometFragmentImpact from '../../data/scenes/comet-fragment-impact.json';
+import binaryTransferDisk from '../../data/scenes/binary-transfer-disk.json';
+import binaryTransferDirect from '../../data/scenes/binary-transfer-direct.json';
 import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../../world/scene';
 import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem';
 
@@ -78,9 +82,9 @@ import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem
  *     - solar-overview・photosphere-halpha・solar-interior-walk：sun-showcase の同名のプリセット（1 M☉・4.6 Gyr の恒星（MIST）、
  *       カメラは恒星の半径の単位の距離・方位・仰角・視野角、光球に立つ・断面、ADR 0025）。
  *     - pulsar-lensing：compact-objects の同名のプリセット（1.4 M☉・12 km・30 Hz・磁軸 80°、カメラは星の半径の 5.5 倍、視野角 40°）。
- *   - total-solar-eclipse（ADR 0029）：太陽（1 M☉・4.6 Gyr）・地球（1 au の円軌道、赤道傾斜 23.44°、1 恒星日 23.9345 h）・
- *     月（近地点 363,300 km、相対速度 1.082 km/s、質量 0.0123 M⊕・半径 1737.4 km）。地表の観測者（緯度 35°）から見て 600 秒後に
- *     月と太陽の中心が重なるよう scripts/genEclipsePreset.ts で作った（N 体計算で確かめて直す）。観測の日付ではない。
+ *   - total-solar-eclipse（ADR 0029 追記 2026-12-16）：2035 年 9 月 2 日の日本の皆既日食。太陽系は天体暦（Astronomy Engine）の
+ *     主な 15 天体、観測地は茨城県（北緯 36.24°・東経 140.47°、球の地球では地心緯度 36.05°）。始めは皆既の 8 分前（10:00:29 JST）、
+ *     皆既は天体暦で 160.9 秒（N 体計算では約 152 秒）、太陽の高度 55°。scripts/genEclipsePreset.ts で作った。
  *   - total-lunar-eclipse（ADR 0038）：total-solar-eclipse と同じ太陽・地球に、平均距離 384,400 km の月。4,000 秒後に月の中心が地球の影の軸から
  *     北へ 1,500 km の所を通るよう scripts/genLunarEclipsePreset.ts で作った（皆既 約 1,300〜6,700 秒）。観測地は北緯 48.7°・経度 163.3°。観測の日付ではない。
  *   - meteor-geminids（ADR 0030）：太陽と地球（1 au の円軌道）、地球はふたご座流星群の極大（λ☉ = 262.2°）の位置。北緯 35° で放射点が東の空の高さ 61°。
@@ -94,10 +98,16 @@ import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem
  *   - comet-great-close（ADR 0044 §6、6D-5 の目標シーン）：架空の大彗星が地球から 0.0151 au（記録の上で最も近づいたレクセル彗星の距離）を通る。
  *     太陽・地球はネオワイズのときの位置、月は新月の向き。最接近の 1.5 時間前の夕方の北緯 35° から。scripts/genGreatCometClosePreset.ts で作った。
  *   - comet-great-fictional（ADR 0032）：架空の大彗星。地球の位置はネオワイズと同じ JPL の値、彗星は scripts/genCometPresets.ts の design で置いた放物線軌道
+ *   - comet-fragment-impact（ADR 0075）：架空の大彗星と、前の回帰で割れたかけら（半径 0.25 km）が同じ軌道を 6 時間ずれて進む。親は地球から約 58 万 km を通り、
+ *     その約 4 時間後にかけらが大気に突入する。scripts/genCometFragmentPreset.ts で解いた
  *   - solar-system（ADR 0040）：開いた時刻（分の単位で切り捨て）の太陽系。太陽・8 惑星・月・ガリレオ衛星・冥王星の位置と速度は
  *     Astronomy Engine の太陽系の重心に対する値、自転軸と自転角は IAU WGCCRE 2015（src/world/solarSystem.ts）。JSON ではなくその場で作る。
  *   - comet-hyakutake-1996・comet-neowise-2020（ADR 0032）：太陽・地球・彗星の位置と速度は JPL Horizons のベクトル
  *     （1996-03-25 00:00 TDB・2020-07-15 20:00 TDB）。観測地の地方恒星時は地球の自転の位相で選んだ（scripts/genCometPresets.ts）。
+ *   - binary-transfer-disk・binary-transfer-direct（ADR 0076）：円軌道の連星で、あふれる側の半径がロッシュ・ローブ（Eggleton 1983）の 1.02 倍。
+ *     disk は赤色巨星（MIST 1 M☉、半径 20 R☉）→ BH 12.4 M☉（GRS 1915+105 に似た組、周期 約 33 日、円盤ができる。q ≈ 0.08 で安定）、
+ *     direct は準巨星（1 M☉、半径 2.6 R☉）→ 主系列 5 M☉（アルゴル型に似た組、周期 約 1.5 日、流れが表面に当たる）。
+ *     scripts/genMassTransferPresets.ts で作った。観測された組の再現ではない
  */
 
 export const SANDBOX_PRESET_IDS = [
@@ -111,10 +121,13 @@ export const SANDBOX_PRESET_IDS = [
   'bh-tde',
   'bh-companion',
   'neutron-star-binary',
+  'binary-transfer-disk',
+  'binary-transfer-direct',
   'kerr-high-spin-shadow',
   'kerr-relativistic-jet',
   'kerr-extreme-time-dilation',
   'pulsar-lensing',
+  'ns-surface',
   'white-dwarf',
   'brown-dwarf',
   'gas-giant-ring',
@@ -130,6 +143,7 @@ export const SANDBOX_PRESET_IDS = [
   'comet-hyakutake-1996',
   'comet-neowise-2020',
   'comet-great-fictional',
+  'comet-fragment-impact',
   'meteor-geminids',
   'asteroid-airburst',
   'sl9-tidal-breakup',
@@ -140,16 +154,29 @@ export const SANDBOX_PRESET_IDS = [
 ] as const;
 export type SandboxPresetId = (typeof SANDBOX_PRESET_IDS)[number];
 
-/** 右のパネルのドロップダウンの分類（名前は i18n の sandbox.presetGroups.<id>） */
+/** 互換性（旧共有リンク・等価性テスト）のために読み込みだけ維持し、UI の一覧からは外した重複・旧展示プリセット */
+export const LEGACY_SANDBOX_PRESET_IDS: readonly SandboxPresetId[] = [
+  'sun-earth',
+  'inner-solar-system',
+  'solar-overview',
+  'comet-earth-orbit',
+  'comet-surface-tail',
+  'comet-great-fictional',
+  'gas-giant-ring',
+  'bh-hover-vs-fall',
+  'kerr-high-spin-shadow',
+] as const;
+
+/** 右のパネルのドロップダウンとギャラリーに表示する分類（名前は i18n の sandbox.presetGroups.<id>） */
 export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly SandboxPresetId[] }[] = [
-  { id: 'solar', ids: ['solar-system', 'sun-earth', 'inner-solar-system', 'total-solar-eclipse', 'total-lunar-eclipse', 'solar-overview', 'photosphere-halpha', 'solar-interior-walk'] },
-  { id: 'comet', ids: ['comet-hyakutake-1996', 'comet-neowise-2020', 'comet-great-fictional', 'meteor-geminids', 'asteroid-airburst', 'sl9-tidal-breakup', 'comet-earth-orbit', 'comet-surface-tail', 'comet-great-close'] },
+  { id: 'solar', ids: ['solar-system', 'total-solar-eclipse', 'total-lunar-eclipse', 'photosphere-halpha', 'solar-interior-walk'] },
+  { id: 'comet', ids: ['comet-neowise-2020', 'comet-hyakutake-1996', 'comet-great-close', 'comet-fragment-impact', 'sl9-tidal-breakup', 'meteor-geminids', 'asteroid-airburst'] },
   { id: 'nbody', ids: ['figure-eight', 'pythagorean'] },
   {
     id: 'blackHole',
-    ids: ['bh-precession', 'bh-gw-chirp', 'bh-tde', 'bh-companion', 'bh-infall', 'bh-hover-vs-fall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-high-spin-shadow', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
+    ids: ['bh-precession', 'bh-gw-chirp', 'bh-tde', 'bh-companion', 'bh-infall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
   },
-  { id: 'compact', ids: ['neutron-star-binary', 'pulsar-lensing', 'white-dwarf', 'brown-dwarf', 'gas-giant-ring'] },
+  { id: 'compact', ids: ['neutron-star-binary', 'binary-transfer-disk', 'binary-transfer-direct', 'ns-surface', 'pulsar-lensing', 'white-dwarf', 'brown-dwarf'] },
   { id: 'other', ids: ['empty'] },
 ];
 export const DEFAULT_SANDBOX_PRESET_ID: SandboxPresetId = 'sun-earth';
@@ -171,6 +198,7 @@ const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'kerr-relativistic-jet': kerrRelativisticJet,
   'kerr-extreme-time-dilation': kerrExtremeTimeDilation,
   'pulsar-lensing': pulsarLensing,
+  'ns-surface': nsSurface,
   'white-dwarf': whiteDwarf,
   'brown-dwarf': brownDwarf,
   'gas-giant-ring': gasGiantRing,
@@ -192,6 +220,9 @@ const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'comet-hyakutake-1996': cometHyakutake,
   'comet-neowise-2020': cometNeowise,
   'comet-great-fictional': cometGreat,
+  'comet-fragment-impact': cometFragmentImpact,
+  'binary-transfer-disk': binaryTransferDisk,
+  'binary-transfer-direct': binaryTransferDirect,
   empty,
 };
 
@@ -225,3 +256,6 @@ export function sceneCamera(view: SceneView | undefined): { distance: number; ya
     fovDeg: view?.fovDeg ?? DEFAULT_SCENE_CAMERA.fovDeg,
   };
 }
+
+/** ニュートリノの絵のゲインの上限（桁、ADR 0089） */
+export const NU_GAIN_MAX = 16;

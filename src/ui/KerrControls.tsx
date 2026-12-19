@@ -4,7 +4,7 @@ import { logSliderToRadius, radiusToLogSlider } from '../experiments/bh-showcase
 import { KERR_OBSERVER_MODES, KERR_PRESETS, TILT_RANGE, orbitRadiusRange } from '../experiments/kerr-bh/params';
 import type { TranslateFn } from '../i18n';
 import { KERR_SPIN_MAX } from '../physics/kerr';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
 
 const SLIDER_STEPS = 1000;
 const MASSES = ['stellar', 'sgrA', 'supermassive'] as const;
@@ -91,7 +91,7 @@ export function KerrControls({
           </ToggleButton>
         ))}
       </div>
-      {preset && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(preset.descKey)}</p>}
+      {preset && <Note>{t(preset.descKey)}</Note>}
 
       <SubHeading>{t('hud.view')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -101,7 +101,7 @@ export function KerrControls({
           </ToggleButton>
         ))}
       </div>
-      <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`kerrBh.observerDesc.${mode}`)}</p>
+      <Note>{t(`kerrBh.observerDesc.${mode}`)}</Note>
       {mode === 'prograde' && (
         <Slider
           label={t('kerrBh.orbitRadius')}

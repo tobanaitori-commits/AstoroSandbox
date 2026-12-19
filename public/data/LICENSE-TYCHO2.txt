@@ -1,0 +1,16 @@
+stars-tycho2-deep.bin
+=====================
+
+Derived from the Tycho-2 Catalogue:
+  Høg, E., Fabricius, C., Makarov, V. V., Urban, S., Corbin, T., Wycoff, G., Bastian, U.,
+  Schwekendiek, P., Wicenec, A. (2000), "The Tycho-2 catalogue of the 2.5 million brightest stars",
+  Astronomy & Astrophysics 355, L27-L30.
+  ESA Hipparcos/Tycho project. Distributed by the CDS (VizieR catalogue I/259) and mirrored by ESO
+  (https://archive.eso.org/ASTROM/TYC-2/data/catalog.dat).
+
+Contents: stars without a Hipparcos number and V <= 11.0 (819,451 stars; positions J2000,
+V = VT - 0.090 (BT - VT), B-V = 0.850 (BT - VT)), arranged into cube-face cells, plus the
+sky density of all Tycho-2 stars with 10 < V <= 11 (scripts/buildDeepStars.ts).
+
+Use: free use with acknowledgement of the source (ESA / CDS terms of use,
+https://cds.unistra.fr/vizier-org/licences_vizier.html).

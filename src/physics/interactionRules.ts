@@ -12,7 +12,8 @@ import { BODY_CLASSES, type BodyClass } from '../world/bodies';
 
 export const INTERACTION_TRIGGERS = ['contact', 'tidal'] as const;
 export type InteractionTrigger = (typeof INTERACTION_TRIGGERS)[number];
-export const INTERACTION_OUTCOMES = ['merge', 'swallow', 'tidal_disruption', 'breakup', 'atmospheric_entry', 'uncomputed'] as const;
+// split：彗星の核の一部が惑星のそばではがれる（規則の表ではなく world が起こす、ADR 0075）
+export const INTERACTION_OUTCOMES = ['merge', 'swallow', 'tidal_disruption', 'breakup', 'atmospheric_entry', 'split', 'uncomputed'] as const;
 export type InteractionOutcome = (typeof INTERACTION_OUTCOMES)[number];
 
 type ClassSel = BodyClass | '*' | BodyClass[];

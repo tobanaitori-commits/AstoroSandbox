@@ -13,7 +13,7 @@ describe('DATA_CREDITS', () => {
     expect(DATA_CREDITS.length).toBeGreaterThan(0);
     for (const c of DATA_CREDITS) {
       expect(c.attribution.length).toBeGreaterThan(0);
-      expect(c.license).toMatch(/^CC|Public Domain|MIT License/);
+      expect(c.license).toMatch(/^CC|Public Domain|MIT License|Free use with acknowledgement/);
       expect(c.url).toMatch(/^https:\/\//);
       for (const f of c.files) expect(PUBLIC_FILES, f).toContain(f);
     }
@@ -27,6 +27,17 @@ describe('DATA_CREDITS', () => {
 });
 
 describe('深宇宙天体の画像のアトラス（public/data/dso-atlas.json）', () => {
+  it('どの区画にも縁の明るさ edge（0〜1）があり、白黒の星雲の写真（ばら星雲）には色がある（ADR 0072）', async () => {
+    const atlas = (await import('../public/data/dso-atlas.json')).default as { patches: { eso: string; edge?: number; tint?: number[] }[] };
+    for (const p of atlas.patches) {
+      expect(typeof p.edge, p.eso).toBe('number');
+      expect(p.edge!, p.eso).toBeGreaterThanOrEqual(0);
+      expect(p.edge!, p.eso).toBeLessThan(1);
+    }
+    const rosette = atlas.patches.find((p) => p.eso === 'noao-02190')!;
+    expect(rosette.tint?.length).toBe(3);
+    expect(rosette.tint![0]).toBeGreaterThan(rosette.tint![1]);
+  });
   it('区画は GPU の上限以内でタイル番号が重ならず、どの画像にも出典がありライセンスの一覧に載っている', async () => {
     const { MAX_DSO_PATCHES } = await import('../src/render/raytracer/skyCatalogGpu');
     const atlas = (await import('../public/data/dso-atlas.json')).default;

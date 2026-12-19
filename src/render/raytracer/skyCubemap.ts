@@ -132,11 +132,11 @@ export class SkyCubemap {
         uBand: this.material.uniforms.uBand,
         uFrameFromEq: this.frameFromEq,
       };
-      const stars = new THREE.Points(faintStarsGeometry(d.faint), faintStarsBakeMaterial(GLSL_P1_COMMON, GLSL_SKYFIELD_CORE, shared));
+      const stars = d.faint.length > 0 ? new THREE.Points(faintStarsGeometry(d.faint), faintStarsBakeMaterial(GLSL_P1_COMMON, GLSL_SKYFIELD_CORE, shared)) : null;
       this.dsos = d.dsos;
       const dso = new THREE.Mesh(dsoGeometry(this.visibleDsos()), dsoBakeMaterial(GLSL_P1_COMMON, shared));
       this.dsoMesh = dso;
-      for (const o of [stars, dso]) {
+      for (const o of [...(stars ? [stars] : []), dso]) {
         o.frustumCulled = false;
         o.renderOrder = 1;
         this.scene.add(o);

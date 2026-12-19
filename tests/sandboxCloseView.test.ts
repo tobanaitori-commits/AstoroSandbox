@@ -4,8 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BROWN_DWARF, EARTH_RADIUS_KM, GAS_GIANT, JUPITER_RADIUS_KM, WHITE_DWARF, gasGiantProperties, keplerAngularVelocity } from '../src/physics/compactCatalog';
-import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBody, closeKindOf, closeViewParams, rockyEyeHeight, rockyStandPose, standKindOf } from '../src/render/sandbox/closeRouting';
+import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBody, closeCameraRange, inViewCone, scopeCloseZoom, closeKindOf, closeViewParams, prewarmRegimeOrder, rockyEyeHeight, rockyStandPose, standKindOf } from '../src/render/sandbox/closeRouting';
 import { GAS_GIANT_TIME_SCALE } from '../src/render/compact/compactScene';
+import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, TITAN_HAZE_ATMOSPHERE, resolveAtmosphereParams } from '../src/physics/atmosphereScattering';
+import { AURORA_MODE_CODE, AURORA_PALETTE_CODE } from '../src/physics/aurora';
 import { equatorialFromSandbox, mat3MulVec } from '../src/physics/starCatalog';
 import { clampSpec, deriveBody, type BodySpec } from '../src/world/bodies';
 import { EARTH_MASS, EARTH_RADIUS, JUPITER_MASS, KM } from '../src/world/units';
@@ -55,6 +57,55 @@ describe('chooseCloseBody', () => {
   });
   it('距離 / 半径がいちばん小さい天体', () => {
     expect(chooseCloseBody(c, [900, 0, 0], null)).toBe(2);
+  });
+  it('注視中の天体が近接範囲内なら、主星側のヒステリシスより先に切り替える', () => {
+    const giantAndMoon = [
+      { id: 1, pos: [0, 0, 0] as [number, number, number], radius: 10 },
+      { id: 2, pos: [60, 0, 0] as [number, number, number], radius: 0.2 },
+    ];
+    // 主星（id=1）に留まる距離（60/10 = 6 < 40）でも、衛星（id=2）を注視して 5*R の位置にいれば衛星へ切り替える
+    expect(chooseCloseBody(giantAndMoon, [60 + 1, 0, 0], 1, 2)).toBe(2);
+    // ただし注視中の衛星でも 30*R より遠ければ主星を維持する
+    expect(chooseCloseBody(giantAndMoon, [60 + CLOSE_ENTER_RADII * 0.2 + 0.5, 0, 0], 1, 2)).toBe(1);
+  });
+  it('望遠鏡（ユーザーの要望 2026-12-19）：距離 / 半径に倍率の係数を掛け、画面で同じ大きさに見えるなら近接描画', () => {
+    // 半径の 3000 倍の距離でも、視野が 1/200 なら 15 倍の距離と同じ大きさに見える
+    const one = [c[0]!];
+    expect(chooseCloseBody(one, [-3000, 0, 0], null)).toBeNull();
+    expect(chooseCloseBody(one, [-3000, 0, 0], null, null, 1 / 200)).toBe(1);
+    // 離れるときの余裕（40 倍）にも同じ係数
+    expect(chooseCloseBody(one, [-(CLOSE_LEAVE_RADII - 1) * 200, 0, 0], 1, null, 1 / 200)).toBe(1);
+    expect(chooseCloseBody(one, [-(CLOSE_LEAVE_RADII + 1) * 200, 0, 0], 1, null, 1 / 200)).toBeNull();
+  });
+});
+
+describe('望遠鏡で近接描画に切り替える（ユーザーの要望 2026-12-19）', () => {
+  it('scopeCloseZoom：視野の半角の tan の比（1 を超えない）', () => {
+    expect(scopeCloseZoom(1, 40)).toBeCloseTo(Math.tan((0.5 * Math.PI) / 180) / Math.tan((20 * Math.PI) / 180), 12);
+    expect(scopeCloseZoom(60, 40)).toBe(1);
+    expect(scopeCloseZoom(Number.NaN, 40)).toBe(1);
+  });
+  it('inViewCone：視野の円錐（天体の見かけの半径を足す）に入るか', () => {
+    const half = (0.5 * Math.PI) / 180;
+    expect(inViewCone([0, 0, 0], [0, 0, -1], [0, 0, -1000], 1, half)).toBe(true);
+    // 1° ずれた向き：見かけの半径 0.057° を足しても 0.5° の外
+    const off = [Math.sin(Math.PI / 180) * 1000, 0, -Math.cos(Math.PI / 180) * 1000] as [number, number, number];
+    expect(inViewCone([0, 0, 0], [0, 0, -1], off, 1, half)).toBe(false);
+    // 大きな天体なら縁が入る
+    expect(inViewCone([0, 0, 0], [0, 0, -1], off, 10, half)).toBe(true);
+    // 中に入っている
+    expect(inViewCone([0, 0, 0], [0, 0, -1], [0, 0, 5], 10, half)).toBe(true);
+  });
+  it('closeCameraRange：ふだんの距離では near・far を変えず、遠くでは天体のまわりだけを挟む', () => {
+    expect(closeCameraRange(20, 4, 0.002)).toEqual({ near: 0.002, far: 200, domeScale: 1 });
+    const r = closeCameraRange(1e4, 4, 0.002);
+    expect(r.near).toBeLessThan(1e4 - 4);
+    expect(r.far).toBeGreaterThan(1e4 + 4);
+    // 全天の球（半径 50 × 倍率）は near と far の間
+    expect(50 * r.domeScale).toBeGreaterThan(r.near);
+    expect(50 * r.domeScale).toBeLessThan(r.far);
+    // 深さの精度のため near / far を大きく（1/3 以上）
+    expect(r.near / r.far).toBeGreaterThan(1 / 3);
   });
 });
 
@@ -173,11 +224,14 @@ describe('岩石惑星の地表に立つ観測者の姿勢（ADR 0027 V4）', ()
 });
 
 describe('立てる天体（ADR 0025・0027 V4）', () => {
-  it('太陽に似た恒星は光球、岩石惑星は地表、ガス惑星・白色矮星は立てない', () => {
+  it('太陽に似た恒星は光球、岩石惑星・ガス惑星は地表/雲頂、探査機は視点、白色矮星は立てない', () => {
     const sun = clampSpec({ id: 9, name: '', class: 'star', initialMass: 1, ageYr: 4.6e9 } as BodySpec);
+    const probe = clampSpec({ id: 10, name: 'ISS', class: 'probe' } as BodySpec);
     expect(standKindOf(sun)).toBe('sun');
     expect(standKindOf(earth)).toBe('rocky');
-    expect(standKindOf(gg)).toBeNull();
+    // ガス惑星も雲頂に浮かぶ（ADR 0058）
+    expect(standKindOf(gg)).toBe('rocky');
+    expect(standKindOf(probe)).toBe('probe');
     expect(standKindOf(wd)).toBeNull();
   });
   it('目の高さ 50 m を地球の半径の単位で', () => {
@@ -196,5 +250,161 @@ describe('地球の実際の地表の画像を貼る惑星（ADR 0027 追記）'
     expect(closeViewParams(big, deriveBody(big), 0, light).rocky!.earth).toBe(false);
     const cold = { insolation: 0.2, starTeffK: 5772, starAngularRadius: 0.00465 };
     expect(closeViewParams(earthSpec, deriveBody(earthSpec), 0, cold).rocky!.earth).toBe(false);
+  });
+});
+
+describe('準惑星の固有の見た目と環パラメータの受け渡し', () => {
+  it('Pluto のような既知の準惑星は薄大気（火星色）に落とさず、airless と固有ルックを使う', () => {
+    const pluto: BodySpec = clampSpec({
+      id: 90, name: 'Pluto', class: 'planet',
+      mass: 0.00218 * EARTH_MASS, radius: 1188.3 * KM,
+      flattening: 0, rotationHours: 153.29, ring: 0, obliquityDeg: 122.53, spinPhaseDeg: 0, poleLonDeg: 223,
+    });
+    const p = closeViewParams(pluto, deriveBody(pluto), 0, { insolation: 0.00064, starTeffK: 5772 });
+    expect(p.view).toBe('rocky');
+    expect(p.rocky!.climate.regime).toBe('airless');
+    expect(p.look).not.toBeNull();
+  });
+  it('惑星の環パラメータ（ringInner/ringOuter/ringOpacity/ringIce）が closeViewParams に渡る', () => {
+    if (gg.class !== 'planet') throw new Error('expected planet');
+    const ringed = clampSpec({
+      ...gg,
+      ring: 1,
+      ringInner: 1.5,
+      ringOuter: 3.1,
+      ringOpacity: 1.8,
+      ringIce: 0.25,
+    });
+    const p = closeViewParams(ringed, deriveBody(ringed), 0);
+    expect(p.ring).toBe(true);
+    expect(p.ringParams).toEqual([1.5, 3.1, 1.8, 0.25]);
+  });
+});
+
+describe('一般化された大気と非地球オーロラ', () => {
+  const light = { insolation: 1, starTeffK: 5772, starAngularRadius: 0.00465 };
+
+  it('resolveAtmosphereParams が圧力・もや・タイタン成分をスケーリングする', () => {
+    const dense = resolveAtmosphereParams(EARTH_ATMOSPHERE, 0, 2, 3);
+    expect(dense.rayleighScatteringPerM[0]).toBeCloseTo(EARTH_ATMOSPHERE.rayleighScatteringPerM[0] * 2);
+    expect(dense.ozoneAbsorptionPerM[2]).toBeCloseTo(EARTH_ATMOSPHERE.ozoneAbsorptionPerM[2] * 2);
+    expect(dense.mieScatteringPerM).toBeCloseTo(EARTH_ATMOSPHERE.mieScatteringPerM * 6);
+    expect(dense.mieExtinctionPerM).toBeCloseTo(EARTH_ATMOSPHERE.mieExtinctionPerM * 6);
+
+    const titanized = resolveAtmosphereParams(MARS_ATMOSPHERE, 5, 1.5, 2);
+    expect(titanized.planetRadiusM).toBe(TITAN_HAZE_ATMOSPHERE.planetRadiusM);
+    expect(titanized.mieScatteringPerM).toBeCloseTo(TITAN_HAZE_ATMOSPHERE.mieScatteringPerM * 3);
+    expect(titanized.rayleighScaleHeightM).toBe(TITAN_HAZE_ATMOSPHERE.rayleighScaleHeightM);
+  });
+
+  it('atmoPressure: 0 で地球を airless に、atmoPressure > 0 で月を地形維持のまま thin 大気にできる', () => {
+    const airlessEarth = clampSpec({
+      id: 11, name: 'Earth', class: 'planet',
+      mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 23.9345,
+      ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0, poleLonDeg: 90,
+      atmoPressure: 0,
+    });
+    const ep = closeViewParams(airlessEarth, deriveBody(airlessEarth), 0, light);
+    expect(ep.rocky!.climate.regime).toBe('airless');
+    expect(ep.atmo).toBeNull();
+
+    const terraformedMoon = clampSpec({
+      id: 12, name: 'Moon', class: 'planet',
+      mass: 0.0123 * EARTH_MASS, radius: 1737.4 * KM, flattening: 0, rotationHours: 655.7,
+      ring: 0, obliquityDeg: 6.68, spinPhaseDeg: 0, poleLonDeg: 90,
+      atmoPressure: 1.5, atmoComp: 1,
+    });
+    const mp = closeViewParams(terraformedMoon, deriveBody(terraformedMoon), 0, light);
+    expect(mp.rocky!.moon).toBe(true);
+    expect(mp.rocky!.climate.regime).toBe('thin');
+    expect(mp.atmo).toEqual({ comp: 1, pressure: 1.5, haze: 1 });
+  });
+
+  it('木星・天王星の既定オーロラと magField: 0 での無効化', () => {
+    const jupiter = clampSpec({
+      id: 13, name: 'Jupiter', class: 'planet',
+      mass: 317.8 * EARTH_MASS, radius: 71492 * KM, flattening: 0.0649, rotationHours: 9.93,
+      ring: 0, obliquityDeg: 3.13, spinPhaseDeg: 0, poleLonDeg: 268.05,
+    });
+    const jp = closeViewParams(jupiter, deriveBody(jupiter), 0);
+    expect(jp.aurora.palette).toBe(AURORA_PALETTE_CODE.hydrogen);
+    expect(jp.aurora.strength).toBeGreaterThan(0);
+
+    const uranus = clampSpec({
+      id: 14, name: 'Uranus', class: 'planet',
+      mass: 14.54 * EARTH_MASS, radius: 25559 * KM, flattening: 0.0229, rotationHours: -17.24,
+      ring: 1, obliquityDeg: 97.77, spinPhaseDeg: 0, poleLonDeg: 257.31,
+    });
+    const up = closeViewParams(uranus, deriveBody(uranus), 0);
+    expect(up.aurora.palette).toBe(AURORA_PALETTE_CODE.iceGiant);
+    expect(up.aurora.mode).toBe(AURORA_MODE_CODE.offset);
+    expect(up.aurora.offset[1]).toBeLessThan(0);
+    expect(up.aurora.tiltDeg).toBeCloseTo(59, 0);
+
+    const mars = clampSpec({
+      id: 16, name: 'Mars', class: 'planet',
+      mass: 0.1074 * EARTH_MASS, radius: 3389.5 * KM, flattening: 0.0059, rotationHours: 24.62,
+      ring: 0, obliquityDeg: 25.19, spinPhaseDeg: 0, poleLonDeg: 317.68,
+    });
+    const mp2 = closeViewParams(mars, deriveBody(mars), 0, { insolation: 0.43, starTeffK: 5772 });
+    expect(mp2.aurora.mode).toBe(AURORA_MODE_CODE.crustal);
+    expect(mp2.aurora.palette).toBe(AURORA_PALETTE_CODE.co2);
+    expect(mp2.aurora.strength).toBeGreaterThan(0);
+
+    const venus = clampSpec({
+      id: 17, name: 'Venus', class: 'planet',
+      mass: 0.815 * EARTH_MASS, radius: 6051.8 * KM, flattening: 0, rotationHours: -5832.5,
+      ring: 0, obliquityDeg: 177.36, spinPhaseDeg: 0, poleLonDeg: 272.76,
+    });
+    const vp = closeViewParams(venus, deriveBody(venus), 0, { insolation: 1.91, starTeffK: 5772 });
+    expect(vp.aurora.mode).toBe(AURORA_MODE_CODE.diffuse);
+    expect(vp.aurora.strength).toBeGreaterThan(0);
+
+    const ganymede = clampSpec({
+      id: 18, name: 'Ganymede', class: 'planet',
+      mass: 0.0248 * EARTH_MASS, radius: 2634.1 * KM, flattening: 0, rotationHours: 171.7,
+      ring: 0, obliquityDeg: 0.2, spinPhaseDeg: 0, poleLonDeg: 268.2,
+    });
+    const gp = closeViewParams(ganymede, deriveBody(ganymede), 0, { insolation: 0.037, starTeffK: 5772 });
+    expect(gp.aurora.mode).toBe(AURORA_MODE_CODE.dipole);
+    expect(gp.aurora.palette).toBe(AURORA_PALETTE_CODE.earth);
+
+    const io = clampSpec({
+      id: 19, name: 'Io', class: 'planet',
+      mass: 0.015 * EARTH_MASS, radius: 1821.6 * KM, flattening: 0, rotationHours: 42.46,
+      ring: 0, obliquityDeg: 0.05, spinPhaseDeg: 0, poleLonDeg: 268.05,
+    });
+    const ip = closeViewParams(io, deriveBody(io), 0, { insolation: 0.037, starTeffK: 5772 });
+    expect(ip.aurora.mode).toBe(AURORA_MODE_CODE.diffuse);
+    expect(ip.aurora.palette).toBe(AURORA_PALETTE_CODE.volcanic);
+
+    const noField = clampSpec({
+      id: 15, name: 'Earth', class: 'planet',
+      mass: EARTH_MASS, radius: EARTH_RADIUS, flattening: 0, rotationHours: 23.9345,
+      ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0, poleLonDeg: 90,
+      magField: 0,
+    });
+    const np = closeViewParams(noField, deriveBody(noField), 0, light);
+    expect(np.aurora.strength).toBe(0);
+    expect(np.aurora.customField).toBe(true);
+  });
+});
+
+describe('prewarmRegimeOrder（裏の先回りコンパイルの順、ADR 0053 追記 2）', () => {
+  it('puts the regimes of Earth-like planets first, then the rest in world order, without duplicates', () => {
+    expect(
+      prewarmRegimeOrder([
+        { regime: 'thin', earth: false },
+        { regime: 'runaway', earth: false },
+        { regime: 'temperate', earth: true },
+        { regime: 'thin', earth: false },
+        { regime: 'airless', earth: false },
+      ]),
+    ).toEqual(['temperate', 'thin', 'runaway', 'airless']);
+  });
+
+  it('keeps world order when there is no Earth, and returns nothing for an empty world', () => {
+    expect(prewarmRegimeOrder([{ regime: 'icy', earth: false }, { regime: 'thin', earth: false }])).toEqual(['icy', 'thin']);
+    expect(prewarmRegimeOrder([])).toEqual([]);
   });
 });

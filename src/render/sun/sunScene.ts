@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { foldIntoOctant, type PhotonWalk } from '../../physics/photonRandomWalk';
-import { SOLAR_INTERIOR_LUT_SIZE, buildSolarInteriorLut } from '../../physics/solarModel';
+import { SOLAR_EFFECTIVE_TEMP_K, SOLAR_INTERIOR_LUT_SIZE, buildSolarInteriorLut } from '../../physics/solarModel';
 import {
   GLOBAL_SPOTS,
   LOCAL_SPOTS,
   PATCH_ANGLE,
   PROMINENCES,
+  SURFACE_CATALOG,
+  archFromDirs,
+  eastNorthAt,
   SPICULE_MAX,
+  SPICULE_TILE,
   buildSpicules,
   type ProminenceArch,
 } from './sunLayout';
@@ -26,6 +30,7 @@ import {
   walkVertex,
 } from './sunShaders';
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
+import { solarSurfaceZone } from '../../physics/solarSurfaceZones';
 
 /**
  * 太陽シーン（Three.js のラスタ描画。HdrPostPipeline.sceneTarget へ描く）。
@@ -57,6 +62,9 @@ export interface SunFlareRender {
   ribbonGain: number;
   whiteLight: number;
   arcadeGain: number;
+  /** ループのでき方の重み（solarFlare.loopFormationWeight）：極大の時刻と減衰の時間 [s] */
+  formPeakS: number;
+  formDecayS: number;
   /** δ 型の黒点の半影の角半径 [rad] */
   spotRad: number;
 }
@@ -66,6 +74,14 @@ const RIBBON_WIDTH = 0.0029;
 /** リボンの向かい合うずれ（長さの半分に対して） */
 const RIBBON_SHEAR = 0.18;
 const FAR_SPOT = new THREE.Vector4(0, -1, 0, 1e-4);
+
+/** 極冠フィラメントの列の明るさ（アーチが重なって加算されるので 1 本ずつは暗く） [ILLUSTRATIVE] */
+const CROWN_GAIN = 0.55;
+/** 立つ地点のまわりに描くプロミネンスの枠の数と、拾う角距離 [rad]（地平線 約 0.18 rad の少し先まで。高いアーチは地平線の上に頭を出す） */
+const ARCH_SLOTS = 12;
+const ARCH_REACH = 0.3;
+/** 黒点を拾う角距離 [rad]（光球の曲面パッチの内） */
+const SPOT_REACH = 0.38;
 
 /** 光球視点の太陽中心 */
 const LOCAL_CENTER = new THREE.Vector3(0, -1, 0);
@@ -140,6 +156,9 @@ export class SunScene {
   private readonly walkHead = { value: 0 };
   private readonly promSteps = { value: 48 };
   private readonly arcSteps = { value: 96 };
+  private readonly starTeffK = { value: SOLAR_EFFECTIVE_TEMP_K };
+  private readonly starGranScale = { value: 1 };
+  private readonly starContrast = { value: 1 };
   /** フレアの uniform（光球の全マテリアルで共有、ADR 0049） */
   private readonly flareU = {
     uFlareOn: { value: 0 },
@@ -150,8 +169,34 @@ export class SunScene {
     uFlareSpots: { value: [FAR_SPOT.clone(), FAR_SPOT.clone()] },
   };
   private readonly arcades: { mesh: THREE.Mesh; center: THREE.Vector3; u: Record<string, THREE.IUniform> }[] = [];
+  /** 光球視点のプロミネンス：立つ地点のないとき（sun-showcase）の固定の景色と、太陽の表面の目録から近い順に割り当てる枠（ADR 0083） */
+  private readonly fixedArches: THREE.Mesh[] = [];
+  private readonly slots: { mesh: THREE.Mesh; u: Record<string, THREE.IUniform> }[] = [];
+  private localSpots: { value: THREE.Vector4[] } = { value: [] };
+  private readonly holeLocal = { value: 0 };
+  private readonly spiculeHeight = { value: 1 };
+  /** 足元の座標系 → 日面の向き（光球の模様・黒点）と、スピキュールの東・北・移動（ADR 0083） */
+  private readonly siteRot = { value: new THREE.Matrix3() };
+  private readonly spic = {
+    uSpicEast: { value: new THREE.Vector3(1, 0, 0) },
+    uSpicNorth: { value: new THREE.Vector3(0, 0, -1) },
+    uSpicShift: { value: new THREE.Vector2(0, 0) },
+    uSpicTile: { value: SPICULE_TILE },
+  };
+  /** 前回の setSite の値（同じなら割り当て直さない） */
+  private siteKey = '';
 
   private readonly overview = new THREE.Group();
+
+  /** 外から見る形（overview）の材質（天体ごとの準備の印、ユーザーの要望 2026-12-19） */
+  overviewMaterials(): THREE.Material[] {
+    const out: THREE.Material[] = [];
+    this.overview.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m) out.push(...(Array.isArray(m) ? m : [m]));
+    });
+    return out;
+  }
   private readonly photosphere = new THREE.Group();
   private readonly interior = new THREE.Group();
   private readonly corona: THREE.Mesh;
@@ -242,18 +287,27 @@ export class SunScene {
       rotate: boolean;
       cut: boolean;
       boost?: boolean;
-    }) =>
-      material(surfaceVertex, photosphereFragment, {
+      local?: boolean;
+    }) => {
+      const spots = spotUniform(opts.spots);
+      if (opts.local) this.localSpots = spots;
+      return material(surfaceVertex, photosphereFragment, {
         uSunCenter: { value: opts.center.clone() },
         uCellScale: { value: opts.cellScale },
         uFeatureScale: { value: opts.featureScale },
         uRotation: opts.rotate ? this.rotation : { value: 0 },
-        uSpots: spotUniform(opts.spots),
+        uSpots: spots,
+        uHoleLocal: opts.local ? this.holeLocal : { value: -1 },
+        uSiteRot: opts.local ? this.siteRot : { value: new THREE.Matrix3() },
         uSpotStrength: this.spotStrength,
         uCut: { value: opts.cut ? 1 : 0 },
         uGranBoost: { value: opts.boost ? 1 : 0 },
+        uStarTeffK: this.starTeffK,
+        uStarGranScale: this.starGranScale,
+        uStarContrast: this.starContrast,
         ...this.flareU,
       });
+    };
 
     // 俯瞰：光球の球とコロナ
     const origin = new THREE.Vector3(0, 0, 0);
@@ -272,12 +326,15 @@ export class SunScene {
     // 光球視点：曲面パッチ・スピキュール・プロミネンス
     mesh(
       buildPatchGeometry(),
-      surface({ center: LOCAL_CENTER, cellScale: 260, featureScale: 5, spots: LOCAL_SPOTS, rotate: false, cut: false, boost: true }),
+      surface({ center: LOCAL_CENTER, cellScale: 260, featureScale: 5, spots: LOCAL_SPOTS, rotate: false, cut: false, boost: true, local: true }),
       this.photosphere,
     );
-    this.spicules = this.buildSpiculeMesh(material(spiculeVertex, spiculeFragment, {}, { ...additive, side: THREE.DoubleSide }));
+    this.spicules = this.buildSpiculeMesh(
+      material(spiculeVertex, spiculeFragment, { uSpiculeHeight: this.spiculeHeight, ...this.spic }, { ...additive, side: THREE.DoubleSide }),
+    );
     this.photosphere.add(this.spicules);
-    for (const arch of PROMINENCES) this.addProminence(arch, material, additive);
+    for (const arch of PROMINENCES) this.fixedArches.push(this.addProminence(material, additive, arch).mesh);
+    for (let i = 0; i < ARCH_SLOTS; i++) this.slots.push(this.addProminence(material, additive, null));
     // フレアのループのアーケード（俯瞰と光球視点）
     this.addArcade(origin, this.overview, material, additive);
     this.addArcade(LOCAL_CENTER, this.photosphere, material, additive);
@@ -335,36 +392,28 @@ export class SunScene {
     return m;
   }
 
+  /** プロミネンスの箱（単位立方体を行列で合わせる）。arch が null なら空の枠（setSite で割り当てる） */
   private addProminence(
-    arch: ProminenceArch,
     material: (v: string, f: string, u: Record<string, THREE.IUniform>, e: THREE.ShaderMaterialParameters) => THREE.ShaderMaterial,
     additive: THREE.ShaderMaterialParameters,
-  ): void {
-    const margin = 3 * arch.width;
-    const min = new THREE.Vector3(-arch.halfSpan - margin, -0.012, -margin);
-    const max = new THREE.Vector3(arch.halfSpan + margin, arch.height + margin, margin);
-    const g = new THREE.BoxGeometry(max.x - min.x, max.y - min.y, max.z - min.z);
-    g.translate((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2);
-    const basis = new THREE.Matrix4().makeBasis(
-      new THREE.Vector3(...arch.tangent),
-      new THREE.Vector3(...arch.up),
-      new THREE.Vector3(...arch.normal),
-    );
-    const toLocal = new THREE.Matrix3().setFromMatrix4(basis).transpose();
-    basis.setPosition(...arch.origin);
+    arch: ProminenceArch | null,
+  ): { mesh: THREE.Mesh; u: Record<string, THREE.IUniform> } {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    g.translate(0.5, 0.5, 0.5);
     const mat = material(
       surfaceVertex,
       prominenceFragment,
       {
         uSunCenter: { value: LOCAL_CENTER.clone() },
-        uOrigin: { value: new THREE.Vector3(...arch.origin) },
-        uToLocal: { value: toLocal },
-        uBoxMin: { value: min },
-        uBoxMax: { value: max },
-        uHalfSpan: { value: arch.halfSpan },
-        uHeight: { value: arch.height },
-        uWidth: { value: arch.width },
-        uSeed: { value: arch.seed },
+        uOrigin: { value: new THREE.Vector3() },
+        uToLocal: { value: new THREE.Matrix3() },
+        uBoxMin: { value: new THREE.Vector3() },
+        uBoxMax: { value: new THREE.Vector3() },
+        uHalfSpan: { value: 0.01 },
+        uHeight: { value: 0.01 },
+        uWidth: { value: 0.001 },
+        uSeed: { value: 0 },
+        uGain: { value: 0 },
         uSteps: this.promSteps,
       },
       // 裏面を描くので箱の中にカメラが入っても欠けない。太陽面による遮蔽はシェーダー内で計算する
@@ -373,10 +422,114 @@ export class SunScene {
     this.geometries.push(g);
     const m = new THREE.Mesh(g, mat);
     m.matrixAutoUpdate = false;
-    m.matrix.copy(basis);
     m.frustumCulled = false;
     m.renderOrder = 2;
+    m.visible = false;
     this.photosphere.add(m);
+    const slot = { mesh: m, u: mat.uniforms };
+    if (arch) this.placeArch(slot, arch, 1);
+    return slot;
+  }
+
+  /** 枠にアーチを置く（座標は光球視点：足元が原点、太陽中心は (0, −1, 0)） */
+  private placeArch(slot: { mesh: THREE.Mesh; u: Record<string, THREE.IUniform> }, arch: ProminenceArch, gain: number): void {
+    const margin = 3 * arch.width;
+    const min = new THREE.Vector3(-arch.halfSpan - margin, -0.012, -margin);
+    const max = new THREE.Vector3(arch.halfSpan + margin, arch.height + margin, margin);
+    const size = max.clone().sub(min);
+    const basis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(...arch.tangent),
+      new THREE.Vector3(...arch.up),
+      new THREE.Vector3(...arch.normal),
+    );
+    const u = slot.u;
+    u.uToLocal.value.setFromMatrix4(basis).transpose();
+    u.uOrigin.value.set(...arch.origin);
+    u.uBoxMin.value.copy(min);
+    u.uBoxMax.value.copy(max);
+    u.uHalfSpan.value = arch.halfSpan;
+    u.uHeight.value = arch.height;
+    u.uWidth.value = arch.width;
+    u.uSeed.value = arch.seed;
+    u.uGain.value = gain;
+    basis.setPosition(...arch.origin);
+    slot.mesh.matrix.copy(basis).multiply(new THREE.Matrix4().makeTranslation(min.x, min.y, min.z)).multiply(new THREE.Matrix4().makeScale(size.x, size.y, size.z));
+    slot.mesh.matrixWorldNeedsUpdate = true;
+    slot.mesh.visible = gain > 0.001;
+  }
+
+  /**
+   * 光球に立つ地点（ADR 0083）：日面緯度 [deg] と、日面の向き（+y が北極）→ 足元の座標系（+y が鉛直）の回転 [x, y, z, w]。
+   * プロミネンスと黒点は太陽の表面の目録（SURFACE_CATALOG）から地点の近くのものを拾うので、地点を動かすと景色の中を流れる。
+   * null なら立つ地点によらない固定の景色（sun-showcase）
+   */
+  setSite(latDeg: number | null, toLocal: readonly [number, number, number, number] | null): void {
+    const key = latDeg === null || !toLocal ? 'fixed' : `${toLocal.join(',')}`;
+    if (key === this.siteKey) return;
+    this.siteKey = key;
+    if (latDeg === null || !toLocal) {
+      this.holeLocal.value = 0;
+      this.spiculeHeight.value = 1;
+      for (const m of this.fixedArches) m.visible = true;
+      for (const sl of this.slots) sl.mesh.visible = false;
+      LOCAL_SPOTS.forEach((sp, i) => this.localSpots.value[i]?.set(sp[0], sp[1], sp[2], sp[3]));
+      this.siteRot.value.identity();
+      this.spic.uSpicEast.value.set(1, 0, 0);
+      this.spic.uSpicNorth.value.set(0, 0, -1);
+      this.spic.uSpicShift.value.set(0, 0);
+      return;
+    }
+    const z = solarSurfaceZone(latDeg);
+    this.holeLocal.value = z.polarHole;
+    this.spiculeHeight.value = z.spiculeHeight;
+    for (const m of this.fixedArches) m.visible = false;
+    const q = new THREE.Quaternion(toLocal[0], toLocal[1], toLocal[2], toLocal[3]);
+    const qInv = q.clone().invert();
+    const v = new THREE.Vector3();
+    const local = (d: readonly number[]): [number, number, number] => {
+      v.set(d[0], d[1], d[2]).applyQuaternion(q);
+      return [v.x, v.y, v.z];
+    };
+    // 光球の模様と黒点は日面の向きで描く（足元の座標系 → 日面の向き）
+    this.siteRot.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(qInv));
+    // スピキュール：地点の東・北（足元の座標系）と、地点の緯度・経度から決める移動 [rad]
+    const siteDir = new THREE.Vector3(0, 1, 0).applyQuaternion(qInv);
+    const site: [number, number, number] = [siteDir.x, siteDir.y, siteDir.z];
+    const en = eastNorthAt(site);
+    this.spic.uSpicEast.value.set(...local(en.east));
+    this.spic.uSpicNorth.value.set(...local(en.north));
+    const lat = Math.asin(Math.max(-1, Math.min(1, site[1])));
+    const lon = Math.atan2(site[0], site[2]);
+    this.spic.uSpicShift.value.set(lon * Math.cos(lat), lat);
+    // 近い順に拾う（足元からの角距離 = acos(y)）
+    const near = SURFACE_CATALOG.arches
+      .map((a) => ({ a, up: local(a.dir) }))
+      .filter((e) => e.up[1] > Math.cos(ARCH_REACH))
+      .sort((x, y) => y.up[1] - x.up[1])
+      .slice(0, ARCH_SLOTS);
+    this.slots.forEach((sl, i) => {
+      const e = near[i];
+      if (!e) {
+        sl.mesh.visible = false;
+        return;
+      }
+      const { east, north } = eastNorthAt(e.a.dir);
+      const c = Math.cos(e.a.heading);
+      const s = Math.sin(e.a.heading);
+      const along = local([c * east[0] + s * north[0], c * east[1] + s * north[1], c * east[2] + s * north[2]]);
+      const arch = archFromDirs(e.up, along, e.a.halfSpan, e.a.height, e.a.width, e.a.seed, e.a.kind);
+      this.placeArch(sl, arch, e.a.kind === 'crown' ? CROWN_GAIN : 1);
+    });
+    const spots = SURFACE_CATALOG.spots
+      .map((sp) => ({ sp, up: local(sp.dir) }))
+      .filter((e) => e.up[1] > Math.cos(SPOT_REACH))
+      .sort((x, y) => y.up[1] - x.up[1]);
+    this.localSpots.value.forEach((vec, i) => {
+      const e = spots[i];
+      // 黒点は日面の向きのまま渡す（光球の模様と同じく uSiteRot で回した座標で比べる）
+      if (e) vec.set(e.sp.dir[0], e.sp.dir[1], e.sp.dir[2], e.sp.radius);
+      else vec.copy(FAR_SPOT);
+    });
   }
 
   private addArcade(
@@ -398,6 +551,7 @@ export class SunScene {
       uArc: { value: new THREE.Vector4() },
       uArcShape: { value: new THREE.Vector4() },
       uArcImp: { value: 0 },
+      uArcForm: { value: new THREE.Vector2(1, 1) },
     };
     const m = new THREE.Mesh(g, material(surfaceVertex, flareArcadeFragment, u, { ...additive, side: THREE.BackSide, depthTest: false }));
     m.matrixAutoUpdate = false;
@@ -449,6 +603,7 @@ export class SunScene {
       // ずれの符号：+across 側（z < 0）のリボンが +x へずれる
       a.u.uArcShape.value.set(fl.halfLen, -shear, fl.halfSep, fl.arcadeGain);
       a.u.uArcImp.value = fl.impulsive;
+      a.u.uArcForm.value.set(fl.formPeakS, fl.formDecayS);
       const m = basis.clone().setPosition(origin).multiply(new THREE.Matrix4().makeTranslation(min.x, min.y, min.z)).multiply(new THREE.Matrix4().makeScale(size.x, size.y, size.z));
       a.mesh.matrix.copy(m);
       a.mesh.matrixWorldNeedsUpdate = true;
@@ -464,7 +619,18 @@ export class SunScene {
     this.interior.visible = view === 'interior';
   }
 
-  setOptions(o: { spots: boolean; corona: boolean; probe: number; spiculeCount: number; prominenceSteps: number; rotation: number }): void {
+  setOptions(o: {
+    spots: boolean;
+    corona: boolean;
+    probe: number;
+    spiculeCount: number;
+    prominenceSteps: number;
+    rotation: number;
+    teffK?: number;
+    granScale?: number;
+    contrast?: number;
+    skyGainOverride?: number | null;
+  }): void {
     this.spotStrength.value = o.spots ? 1 : 0;
     this.corona.visible = o.corona;
     this.probe.value = o.probe;
@@ -472,6 +638,10 @@ export class SunScene {
     this.promSteps.value = o.prominenceSteps;
     this.arcSteps.value = Math.min(160, Math.max(48, 2 * o.prominenceSteps));
     this.rotation.value = o.rotation;
+    this.starTeffK.value = o.teffK ?? SOLAR_EFFECTIVE_TEMP_K;
+    this.starGranScale.value = o.granScale ?? 1;
+    this.starContrast.value = o.contrast ?? 1;
+    if (o.skyGainOverride !== undefined && o.skyGainOverride !== null) this.skyGain.value = o.skyGainOverride;
   }
 
   setWalk(walk: PhotonWalk): void {

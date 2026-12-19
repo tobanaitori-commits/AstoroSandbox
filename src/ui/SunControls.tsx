@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { EngineTelemetry } from '../core/types';
 import { PROBE_RANGE, SUN_PRESETS, SUN_VIEWS, type SunViewMode } from '../experiments/sun-showcase/params';
 import type { TranslateFn } from '../i18n';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -43,7 +43,7 @@ export function SunControls({
           </ToggleButton>
         ))}
       </div>
-      {preset && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(preset.descKey)}</p>}
+      {preset && <Note>{t(preset.descKey)}</Note>}
 
       <SubHeading>{t('hud.view')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -53,7 +53,7 @@ export function SunControls({
           </ToggleButton>
         ))}
       </div>
-      <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`sunShowcase.viewDesc.${view}`)}</p>
+      <Note>{t(`sunShowcase.viewDesc.${view}`)}</Note>
 
       {view === 'interior' ? (
         <>
@@ -88,11 +88,11 @@ export function SunControls({
             ))}
           </div>
           <div className="mt-2">
-            <ToggleButton active={false} onClick={() => send('walkRestart')}>
+            <ActionButton onClick={() => send('walkRestart')}>
               {t('sunShowcase.restartWalk')}
-            </ToggleButton>
+            </ActionButton>
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('sunShowcase.walkNote')}</p>
+          <Note>{t('sunShowcase.walkNote')}</Note>
         </>
       ) : (
         <>
@@ -104,7 +104,7 @@ export function SunControls({
               </ToggleButton>
             ))}
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`sunShowcase.bandDesc.${band}`)}</p>
+          <Note>{t(`sunShowcase.bandDesc.${band}`)}</Note>
         </>
       )}
 

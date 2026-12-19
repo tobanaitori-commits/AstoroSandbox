@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { yieldToPaint } from '../../core/loadProgress';
 
 /**
  * タイル可能な 3D Perlin（勾配）ノイズのボリュームテクスチャ（R8, 64³, RepeatWrapping）。
@@ -83,9 +84,100 @@ export function buildNoiseData(size = NOISE_SIZE, period = NOISE_PERIOD, seed = 
   return out;
 }
 
-export function createNoiseVolumeTexture(): THREE.Data3DTexture {
-  const tex = new THREE.Data3DTexture(buildNoiseData(), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE);
-  tex.format = THREE.RedFormat;
+/**
+ * Worley（セル）ノイズの細胞の数（テクスチャ座標 1 あたり）。G = 8、B = 16（64 画素で 1 細胞 8・4 画素）。
+ * 雲の縁を削る高い周波数の模様（Schneider 2015, "The Real-time Volumetric Cloudscapes of Horizon Zero Dawn"、ADR 0065）
+ */
+export const WORLEY_CELLS = [8, 16] as const;
+
+/**
+ * タイル可能な反転 Worley ノイズ（値域 0〜1）：周期 cells の格子の各細胞に特徴点を 1 つ置き、いちばん近い特徴点までの距離 f1 を
+ * 細胞の幅で測って 1 − f1 にする（特徴点で 1、もこもこした塊の模様）
+ */
+export function buildWorleyData(size: number, cells: number, seed: number): Float32Array {
+  const rnd = mulberry32(seed);
+  const pts = new Float32Array(cells * cells * cells * 3);
+  for (let i = 0; i < pts.length; i++) pts[i] = rnd();
+  const out = new Float32Array(size * size * size);
+  const s = cells / size;
+  let o = 0;
+  for (let k = 0; k < size; k++) {
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const px = (i + 0.5) * s;
+        const py = (j + 0.5) * s;
+        const pz = (k + 0.5) * s;
+        const cx = Math.floor(px);
+        const cy = Math.floor(py);
+        const cz = Math.floor(pz);
+        let best = 9;
+        for (let dz = -1; dz <= 1; dz++)
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const gx = cx + dx;
+              const gy = cy + dy;
+              const gz = cz + dz;
+              const w = ((((gz % cells) + cells) % cells) * cells + (((gy % cells) + cells) % cells)) * cells + (((gx % cells) + cells) % cells);
+              const fx = gx + pts[3 * w] - px;
+              const fy = gy + pts[3 * w + 1] - py;
+              const fz = gz + pts[3 * w + 2] - pz;
+              const d2 = fx * fx + fy * fy + fz * fz;
+              if (d2 < best) best = d2;
+            }
+        out[o++] = Math.max(0, 1 - Math.sqrt(best));
+      }
+    }
+  }
+  return out;
+}
+
+/** ボリュームのデータ：worley なら RGBA（R Perlin、G・B Worley、A 0）、でなければ R だけ */
+export function buildNoiseVolumeData(worley: boolean): Uint8Array<ArrayBuffer> {
+  const r = buildNoiseData();
+  if (!worley) return r;
+  const g = buildWorleyData(NOISE_SIZE, WORLEY_CELLS[0], 4242);
+  const b = buildWorleyData(NOISE_SIZE, WORLEY_CELLS[1], 9191);
+  const out = new Uint8Array(r.length * 4);
+  for (let i = 0; i < r.length; i++) {
+    out[4 * i] = r[i];
+    out[4 * i + 1] = Math.round(g[i] * 255);
+    out[4 * i + 2] = Math.round(b[i] * 255);
+  }
+  return out;
+}
+
+/** 各工程のあとに描画フレームを譲りながらノイズ・ボリュームのデータを生成する */
+export async function buildNoiseVolumeDataAsync(
+  worley: boolean,
+  onProgress?: (p: number) => void,
+  yieldFn: () => Promise<void> = yieldToPaint,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const r = buildNoiseData();
+  if (!worley) {
+    onProgress?.(1);
+    return r;
+  }
+  onProgress?.(0.25);
+  await yieldFn();
+  const g = buildWorleyData(NOISE_SIZE, WORLEY_CELLS[0], 4242);
+  onProgress?.(0.6);
+  await yieldFn();
+  const b = buildWorleyData(NOISE_SIZE, WORLEY_CELLS[1], 9191);
+  onProgress?.(0.92);
+  await yieldFn();
+  const out = new Uint8Array(r.length * 4);
+  for (let i = 0; i < r.length; i++) {
+    out[4 * i] = r[i];
+    out[4 * i + 1] = Math.round(g[i] * 255);
+    out[4 * i + 2] = Math.round(b[i] * 255);
+  }
+  onProgress?.(1);
+  return out;
+}
+
+function wrapNoiseTexture(data: Uint8Array<ArrayBuffer>, worley: boolean): THREE.Data3DTexture {
+  const tex = new THREE.Data3DTexture(data, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE);
+  tex.format = worley ? THREE.RGBAFormat : THREE.RedFormat;
   tex.type = THREE.UnsignedByteType;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -96,4 +188,15 @@ export function createNoiseVolumeTexture(): THREE.Data3DTexture {
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** worley：G・B に Worley ノイズを詰める（sandbox の雲、ADR 0065。サンプラーの数を増やさない） */
+export function createNoiseVolumeTexture(worley = false): THREE.Data3DTexture {
+  return wrapNoiseTexture(buildNoiseVolumeData(worley), worley);
+}
+
+/** 進捗を報告しながら非同期でノイズ・ボリュームの 3D テクスチャを生成する */
+export async function createNoiseVolumeTextureAsync(worley = false, onProgress?: (p: number) => void): Promise<THREE.Data3DTexture> {
+  const data = await buildNoiseVolumeDataAsync(worley, onProgress);
+  return wrapNoiseTexture(data, worley);
 }

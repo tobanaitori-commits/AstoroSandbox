@@ -16,17 +16,25 @@
  *   巻き戻し（snapshot / restore）は時刻と運動の状態だけで、配置は変えない（ADR 0014 §2.3）。
  */
 import { EditHistory } from '../core/editHistory';
+import { choosePrimaries } from '../physics/orbitPath';
 import { BH_MERGE_SEPARATION_GM, remnantMass, remnantSpin } from '../physics/bhMerger';
+import { nsMergerOutcome, type NsMergerRegime } from '../physics/nsMerger';
 import { contactOutcome, interactionOutcome, type InteractionOutcome } from '../physics/interactionRules';
 import { horizonRadius, makeStream, tidalRadius, type TdeStream } from './tdeStream';
+import { rocheLobeRadius } from '../physics/rocheLobe';
+
+/** 質量移動とみなす、ロッシュ・ローブに対する恒星の大きさの上限（これより深くあふれたら潮汐破壊、ADR 0076 追記 4）[APPROXIMATION] */
+export const RLOF_MAX_FILL = 1.5;
 import { cometBreakupDistance, fragmentLabel, fragmentLayout } from '../physics/cometBreakup';
-import { DormandPrince45Integrator, createState, type NBodyState } from '../physics/nbodyIntegrators';
+import { DormandPrince45Integrator, createState, type ForceModel, type Kinematics, type NBodyState } from '../physics/nbodyIntegrators';
+import { SPLIT_NEAR_AU, aimAtPlanet, splitPlan, splitsAtApproach } from '../physics/cometSplitting';
 import { PostNewtonianGravity } from '../physics/postNewtonian';
 import { BODY_RANGES, MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
 import { J2000_MS, railInRange, railSource, railStateClamped, type RailSource } from './rails';
 import { emptyScene, parseEpoch, type SceneDoc, type Vec3 } from './scene';
 import { AU, C, EARTH_MASS, GM_SUN_SI, KM, KM_PER_S_PER_UNIT, R_SUN_M, T0_SECONDS } from './units';
 import { insolationEarth, planetClimate, type PlanetRegime } from '../physics/planetClimate';
+import { peakLuminositySolar, trackForMass } from '../physics/stellarEvolution';
 
 export type PlaceMotion = 'rest' | 'circular';
 export type PlaceIssue = 'insideBody' | 'tooMany' | 'invalid';
@@ -56,6 +64,58 @@ export interface WorldAdvance {
 }
 
 /** 規則で天体が変わった出来事（ADR 0044） */
+/**
+ * 非重力の力（ADR 0075）：重力に、天体ごとの太陽から外向きの加速 β G M / r²（恒星ごと）を足す。分裂した彗星の破片の減速。
+ * 積分する天体の並び（rails を除いた並び）で setLayout する
+ */
+class NonGravitationalForce implements ForceModel {
+  constructor(readonly inner: PostNewtonianGravity) {}
+  get velocityDependent(): boolean {
+    return this.inner.velocityDependent;
+  }
+  get dissipative(): boolean {
+    return this.inner.dissipative;
+  }
+  private beta: Float64Array = new Float64Array(0);
+  private star: Uint8Array = new Uint8Array(0);
+  private any = false;
+
+  setLayout(beta: Float64Array, star: Uint8Array): void {
+    this.beta = beta;
+    this.star = star;
+    this.any = beta.some((b) => b > 0);
+  }
+
+  accelerations(s: Kinematics, ax: Float64Array, ay: Float64Array, az: Float64Array): void {
+    this.inner.accelerations(s, ax, ay, az);
+    if (!this.any || this.beta.length !== s.count) return;
+    for (let i = 0; i < s.count; i++) {
+      const b = this.beta[i];
+      if (!(b > 0)) continue;
+      for (let j = 0; j < s.count; j++) {
+        if (!this.star[j]) continue;
+        const dx = s.x[i] - s.x[j];
+        const dy = s.y[i] - s.y[j];
+        const dz = s.z[i] - s.z[j];
+        const r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 === 0) continue;
+        const k = (b * s.mass[j]) / (r2 * Math.sqrt(r2));
+        ax[i] += k * dx;
+        ay[i] += k * dy;
+        az[i] += k * dz;
+      }
+    }
+  }
+}
+
+export interface NsMergerInfo {
+  remnantClass: 'neutron_star' | 'black_hole';
+  regime: NsMergerRegime;
+  massSolar: number;
+  spin: number;
+  uncertain: boolean;
+}
+
 export interface WorldEvent {
   time: number;
   outcome: InteractionOutcome;
@@ -68,6 +128,8 @@ export interface WorldEvent {
   specs: [BodySpec, BodySpec];
   /** 大気突入（atmospheric_entry）のとき：地表に届いた時の相対速度・突入角（水平から）・突入した天体の直径と密度 */
   entry?: EntryInfo;
+  /** 中性子星どうしの合体（ns_ns_merge）のとき：残骸の種類・領域・質量・スピン・不確かさ */
+  nsMerger?: NsMergerInfo;
 }
 
 export interface EntryInfo {
@@ -152,11 +214,18 @@ export class World {
   /** 2.5PN の放射反作用（ADR 0044 §3） */
   private rr: boolean;
   private force!: PostNewtonianGravity;
+  private ngForce!: NonGravitationalForce;
   private integrator!: DormandPrince45Integrator;
+  /** 彗星の分裂（ADR 0075）：彗星 id → 割れた回数・最接近を調べた回数、彗星 id:惑星 id → 直前の距離の変わる速さ */
+  private splitCount = new Map<number, number>();
+  private approachCount = new Map<number, number>();
+  private rangeRate = new Map<string, number>();
   /** 組ごとの接触の距離（i * n + j、i < j）。ふつうは半径の和、BH どうしは合体の距離 5 G(M₁+M₂)/c² */
   private contactDist = new Float64Array(0);
   /** 組ごとの潮汐破壊の距離 r_t（規則が潮汐破壊で r_t > r_+ の組だけ、ほかは 0。ADR 0044 §4） */
   private tidalDist = new Float64Array(0);
+  /** 潮汐破壊の組の、壊れる恒星の番号 + 1（それ以外は 0）。質量移動との見分けに使う（ADR 0076 追記 4） */
+  private tdeStar = new Int32Array(0);
   /** 潮汐破壊の破片の流れ（ADR 0044 §4） */
   private streamList: TdeStream[] = [];
   private nextStreamId = 1;
@@ -187,7 +256,8 @@ export class World {
 
   private makeIntegrator(): void {
     this.force = new PostNewtonianGravity({ G: 1, c: C, onePN: this.onePN, radiationReaction: this.rr });
-    this.integrator = new DormandPrince45Integrator(this.force, { rtol: 1e-10, atol: 1e-12, maxSteps: 200_000 });
+    this.ngForce = new NonGravitationalForce(this.force);
+    this.integrator = new DormandPrince45Integrator(this.ngForce, { rtol: 1e-10, atol: 1e-12, maxSteps: 200_000 });
   }
 
   // ── 読み取り ──────────────────────────────────────────────
@@ -284,7 +354,13 @@ export class World {
     return i < 0 ? Number.NaN : this.rateAt(i);
   }
 
-  private rateAt(i: number): number {
+  /** 天体 i の時計の遅れ dτ/dt − 1（桁落ちしない形） */
+  clockRateMinus1(id: number): number {
+    const i = this.indexOf(id);
+    return i < 0 ? Number.NaN : this.rateMinus1At(i);
+  }
+
+  private rateMinus1At(i: number): number {
     const s = this.s;
     let U = 0;
     for (let j = 0; j < s.count; j++) {
@@ -293,7 +369,11 @@ export class World {
       if (r > 0) U += s.mass[j] / r;
     }
     const v2 = s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i] + s.vz[i] * s.vz[i];
-    return 1 - U / (C * C) - v2 / (2 * C * C);
+    return -U / (C * C) - v2 / (2 * C * C);
+  }
+
+  private rateAt(i: number): number {
+    return 1 + this.rateMinus1At(i);
   }
 
   /** その点で重力が最も強い天体（m/r² が最大、質量 0 は除く） */
@@ -398,6 +478,7 @@ export class World {
       }
     }
     this.tidalDist = new Float64Array(n * n);
+    this.tdeStar = new Int32Array(n * n);
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const res = interactionOutcome('tidal', this.pairBody(i), this.pairBody(j));
@@ -415,7 +496,10 @@ export class World {
         const spec = this.specs[bh];
         const spin = spec.class === 'black_hole' ? spec.spin : 0;
         const rt = tidalRadius(this.derived[st].mass, this.derived[st].radius, this.derived[bh].mass);
-        if (rt > horizonRadius(this.derived[bh].mass, spin, C) && rt > this.contactDist[i * n + j]) this.tidalDist[i * n + j] = rt;
+        if (rt > horizonRadius(this.derived[bh].mass, spin, C) && rt > this.contactDist[i * n + j]) {
+          this.tidalDist[i * n + j] = rt;
+          this.tdeStar[i * n + j] = st + 1;
+        }
       }
     }
     this.active = [];
@@ -487,6 +571,50 @@ export class World {
     return [this.s.vx[j] + v * t[0], this.s.vy[j] + v * t[1], this.s.vz[j] + v * t[2]];
   }
 
+  /**
+   * 天体を別の天体に入れ替える（ユーザーの要望 2026-12-12、ADR 0064）：番号・位置・速度はそのまま、値は spec。
+   * 種類が変わるときは名前を消す（「太陽」のまま BH にならないように）。軌跡の表に乗っていた天体は外して N 体で動かす。
+   * 大きくなってほかの天体と重なるなら入れ替えない
+   */
+  replace(id: number, spec: NewBodySpec): AddResult {
+    const i = this.indexOf(id);
+    if (i < 0) return { ok: false, issue: 'invalid' };
+    const cur = this.specs[i];
+    const name = spec.name ?? (spec.class === cur.class ? cur.name : '');
+    const full = clampSpec({ ...spec, id, name } as BodySpec);
+    const d = deriveBody(full);
+    const at: Vec3 = [this.s.x[i], this.s.y[i], this.s.z[i]];
+    const issue = this.placementIssue(at, d.radius, id);
+    if (issue) return { ok: false, issue };
+    const list = this.capture().bodies;
+    const { rail: _rail, ...rest } = list[i];
+    list[i] = { ...rest, spec: full, tau: 0 };
+    this.commit(list);
+    return { ok: true, id };
+  }
+
+  /**
+   * 大質量星の超新星爆発・重力崩壊によるコンパクト天体への相転移（あるいはその復元）：
+   * ID・位置・速度を保ったまま（断熱膨張なしで急激な質量減少がそのまま N 体軌道へ反映される）入れ替える。
+   */
+  collapseStar(id: number, spec: NewBodySpec, skipPlacementCheck = false): AddResult {
+    const i = this.indexOf(id);
+    if (i < 0) return { ok: false, issue: 'invalid' };
+    const name = spec.name ?? this.specs[i].name;
+    const full = clampSpec({ ...spec, id, name } as BodySpec);
+    const d = deriveBody(full);
+    if (!skipPlacementCheck && d.radius > this.derived[i].radius) {
+      const at: Vec3 = [this.s.x[i], this.s.y[i], this.s.z[i]];
+      const issue = this.placementIssue(at, d.radius, id);
+      if (issue) return { ok: false, issue };
+    }
+    const list = this.capture().bodies;
+    const { rail: _rail, ...rest } = list[i];
+    list[i] = { ...rest, spec: full, tau: 0 };
+    this.commit(list);
+    return { ok: true, id };
+  }
+
   remove(id: number): boolean {
     const i = this.indexOf(id);
     if (i < 0) return false;
@@ -505,6 +633,108 @@ export class World {
     const list = this.capture().bodies;
     list[i] = { ...list[i], spec: next };
     this.commit(list, `param:${id}:${Object.keys(patch).sort().join(',')}`, timeMs);
+    return true;
+  }
+
+  /** 現在の配置・位置・速度を 1 回分の「元に戻す」に記録する（恒星進化再生の開始前など） */
+  pushUndoSnapshot(): void {
+    this.history.record(this.capture(this.specs.map((s) => s.id)), {});
+  }
+
+  /** 恒星進化の連続再生用：年齢だけを更新し、質量が減ったぶんだけ周囲の軌道を断熱膨張（a·M = 一定）させる */
+  setStarAge(id: number, ageYr: number, adiabatic = true): boolean {
+    const i = this.indexOf(id);
+    if (i < 0) return false;
+    const cur = this.specs[i];
+    if (cur.class !== 'star') return false;
+    const next = clampSpec({ ...cur, ageYr } as BodySpec);
+    if (next.class !== 'star' || next.ageYr === cur.ageYr) return false;
+
+    const prevMass = this.derived[i].mass;
+    const d = deriveBody(next);
+    this.specs[i] = next;
+    this.derived[i] = d;
+    this.s.mass[i] = d.mass;
+
+    if (adiabatic && prevMass > 0 && d.mass > 0 && Math.abs(d.mass - prevMass) > 1e-9) {
+      const n = this.specs.length;
+      const parents = choosePrimaries(
+        Array.from({ length: n }, (_, k) => ({
+          mass: this.derived[k].mass,
+          pos: [this.s.x[k], this.s.y[k], this.s.z[k]] as const,
+        })),
+      );
+      const isRail = new Set(this.active.map((a) => a.i));
+      const scaleR = prevMass / d.mass;
+      const scaleV = d.mass / prevMass;
+      const sx = this.s.x[i];
+      const sy = this.s.y[i];
+      const sz = this.s.z[i];
+      const svx = this.s.vx[i];
+      const svy = this.s.vy[i];
+      const svz = this.s.vz[i];
+      const deltaP: ([number, number, number] | null)[] = new Array(n).fill(null);
+      const deltaV: ([number, number, number] | null)[] = new Array(n).fill(null);
+      for (let j = 0; j < n; j++) {
+        if (j === i || parents[j] !== i || isRail.has(j)) continue;
+        deltaP[j] = [(this.s.x[j] - sx) * (scaleR - 1), (this.s.y[j] - sy) * (scaleR - 1), (this.s.z[j] - sz) * (scaleR - 1)];
+        deltaV[j] = [(this.s.vx[j] - svx) * (scaleV - 1), (this.s.vy[j] - svy) * (scaleV - 1), (this.s.vz[j] - svz) * (scaleV - 1)];
+      }
+      for (let k = 0; k < n; k++) {
+        if (k === i) continue;
+        let curIdx = k;
+        let hops = 0;
+        while (curIdx >= 0 && !deltaP[curIdx] && hops++ < n) curIdx = parents[curIdx];
+        const dp = curIdx >= 0 ? deltaP[curIdx] : null;
+        const dv = curIdx >= 0 ? deltaV[curIdx] : null;
+        if (dp && dv) {
+          this.s.x[k] += dp[0];
+          this.s.y[k] += dp[1];
+          this.s.z[k] += dp[2];
+          this.s.vx[k] += dv[0];
+          this.s.vy[k] += dv[1];
+          this.s.vz[k] += dv[2];
+        }
+      }
+      if (isRail.size > 0) this.writeRails();
+    }
+
+    this.version++;
+    return true;
+  }
+
+  /** 時刻ジャンプ（朝・昼・夜など）にあわせて惑星の基準自転角だけを進める（位置・速度・編集履歴は変えない） */
+  shiftPlanetSpins(deltaSeconds: number): void {
+    if (!(deltaSeconds !== 0) || !Number.isFinite(deltaSeconds)) return;
+    let changed = false;
+    for (let i = 0; i < this.specs.length; i++) {
+      const sp = this.specs[i];
+      if (sp.class !== 'planet' || !(sp.rotationHours > 0)) continue;
+      const dDeg = (deltaSeconds / (sp.rotationHours * 3600)) * 360;
+      const spinPhaseDeg = (((sp.spinPhaseDeg + dDeg) % 360) + 360) % 360;
+      this.specs[i] = { ...sp, spinPhaseDeg };
+      changed = true;
+    }
+    if (changed) this.version++;
+  }
+
+  /**
+   * 何個かの天体の値・位置・速度をまとめて変える（1 回の「元に戻す」、ADR 0076 追記 4 の質量移動の早送り）。
+   * spec は丸ごと入れ替え（番号はそのまま、種類が同じなら名前も）。重なりの確認はしない
+   */
+  applyChanges(changes: readonly { id: number; spec?: NewBodySpec; pos?: Vec3; vel?: Vec3 }[]): boolean {
+    const list = this.capture().bodies;
+    const moved: number[] = [];
+    for (const c of changes) {
+      const i = this.indexOf(c.id);
+      if (i < 0) return false;
+      const cur = list[i];
+      const spec = c.spec ? clampSpec({ ...c.spec, id: c.id, name: c.spec.name ?? (c.spec.class === cur.spec.class ? cur.spec.name : '') } as BodySpec) : cur.spec;
+      const { rail: _rail, ...rest } = cur;
+      list[i] = { ...(c.pos || c.vel ? rest : cur), spec, pos: c.pos ? [...c.pos] : cur.pos, vel: c.vel ? [...c.vel] : cur.vel };
+      if (c.pos || c.vel) moved.push(c.id);
+    }
+    this.commit(list, undefined, undefined, moved);
     return true;
   }
 
@@ -574,7 +804,12 @@ export class World {
         const rr = Math.max(this.contactDist[i * n + j], this.tidalDist[i * n + j]);
         if (rr <= 0) continue;
         const d = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
-        if (d < rr) return [i, j];
+        if (d < rr) {
+          // 潮汐破壊の距離の内側でも、束縛された軌道で恒星がロッシュ・ローブを少しあふれているだけなら質量移動（壊さない）
+          const st = this.tdeStar[i * n + j] - 1;
+          if (st >= 0 && d >= this.contactDist[i * n + j] && this.gentleTransfer(st, st === i ? j : i, d)) continue;
+          return [i, j];
+        }
       }
     }
     return null;
@@ -726,8 +961,17 @@ export class World {
       this.writeRails();
     };
     const m = work.count;
+    // 非重力の力（ADR 0075）：積分する天体の並びで
+    this.ngForce.setLayout(
+      Float64Array.from(dyn, (i) => {
+        const sp = this.specs[i];
+        return sp.class === 'comet' ? (sp.ngBeta ?? 0) : 0;
+      }),
+      Uint8Array.from(dyn, (i) => (this.specs[i].class === 'star' ? 1 : 0)),
+    );
     const prev = this.blankState(m, work.mass);
     this.copyState(work, prev);
+    let split: [number, number] | null = null;
     let rates = Float64Array.from({ length: n }, (_, i) => this.rateAt(i));
     const prevTau = this.tau.slice();
     let lastT = this.s.time;
@@ -744,9 +988,20 @@ export class World {
         lastT = w.time;
         this.copyState(w, prev);
         prevTau.set(this.tau);
+        // 彗星の分裂（ADR 0075）：惑星に最も近づいた所で止める
+        if (!this.reversing && depth < 64) {
+          split = this.splitDue();
+          if (split) return true;
+        }
         return false;
       });
       sync(work);
+    }
+    if (!hit && split) {
+      this.integrator.reset();
+      this.applySplit(split[0], split[1]);
+      const rest = end - this.s.time;
+      return rest > 0 ? this.advanceForward(rest, depth + 1) : { contact: null, maxCompactness: this.maxCompactness() };
     }
     if (hit) {
       // 二分法で接触の時刻へ詰める：prev（直前に受理した状態）から、接触しない最長の時間だけ進めた状態にする
@@ -797,6 +1052,21 @@ export class World {
   }
 
   /** 接触の規則で、いま適用できる結果か（swallow・merge。潮汐破壊などは 6D-3 以降） */
+  /**
+   * 恒星 st が相手 o のまわりの束縛された軌道にいて、ロッシュ・ローブ（Eggleton、今の間隔 d）の RLOF_MAX_FILL 倍より小さい（ADR 0076 追記 4）。
+   * 小さい質量比では、ローブをちょうど満たす恒星はいつも流体のロッシュ限界 2.44 R (M/m)^(1/3) の内側にある（r_L ≈ 0.49 q^(1/3) a）ので、
+   * これを潮汐破壊にしないため。放物線・双曲線で入ってくる恒星と、ローブの 1.5 倍より深く入った恒星は今までどおり壊す [APPROXIMATION]
+   */
+  private gentleTransfer(st: number, o: number, d: number): boolean {
+    const s = this.s;
+    const vx = s.vx[st] - s.vx[o];
+    const vy = s.vy[st] - s.vy[o];
+    const vz = s.vz[st] - s.vz[o];
+    const M = s.mass[st] + s.mass[o];
+    if (!((vx * vx + vy * vy + vz * vz) / 2 - M / d < 0)) return false;
+    return this.derived[st].radius < RLOF_MAX_FILL * rocheLobeRadius(s.mass[st] / s.mass[o]) * d;
+  }
+
   private ruleApplies(i: number, j: number): boolean {
     if (this.tidalAt(i, j) > 0) return true;
     const o = contactOutcome(this.pairBody(i), this.pairBody(j)).outcome;
@@ -884,6 +1154,104 @@ export class World {
     this.eventSerial++;
   }
 
+  /**
+   * 彗星の分裂の時か（ADR 0075）：割れやすさのある彗星（破片でない）が、いちばん近い惑星（SPLIT_NEAR_AU 以内）に
+   * 最も近づいた（距離の変わる速さが負から 0 以上へ）とき、決まった乱数で割れるなら [彗星, 惑星] の番号
+   */
+  private splitDue(): [number, number] | null {
+    const s = this.s;
+    const near = SPLIT_NEAR_AU * AU;
+    for (let c = 0; c < this.specs.length; c++) {
+      const sc = this.specs[c];
+      if (sc.class !== 'comet' || !((sc.fragility ?? 0) > 0) || this.fragGroup.has(sc.id)) continue;
+      let best = -1;
+      let bestD = near;
+      for (let p = 0; p < this.specs.length; p++) {
+        if (this.specs[p].class !== 'planet') continue;
+        const d = Math.hypot(s.x[c] - s.x[p], s.y[c] - s.y[p], s.z[c] - s.z[p]);
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      if (best < 0) continue;
+      const key = `${sc.id}:${this.specs[best].id}`;
+      const rr = (s.x[c] - s.x[best]) * (s.vx[c] - s.vx[best]) + (s.y[c] - s.y[best]) * (s.vy[c] - s.vy[best]) + (s.z[c] - s.z[best]) * (s.vz[c] - s.vz[best]);
+      const before = this.rangeRate.get(key);
+      this.rangeRate.set(key, rr);
+      if (before === undefined || !(before < 0) || rr < 0) continue;
+      const k = this.approachCount.get(sc.id) ?? 0;
+      this.approachCount.set(sc.id, k + 1);
+      if (splitsAtApproach(sc.id, this.splitCount.get(sc.id) ?? 0, sc.fragility ?? 0)) return [c, best];
+    }
+    return null;
+  }
+
+  /**
+   * 彗星の核の一部がはがれる（ADR 0075）：落ちる破片 1 個を惑星の中心へ向かう軌道に（惑星に対する速さは親と同じ）、
+   * ほかの破片は演出の速さで離す。親と破片は同じ組（質量なし・組の中ではぶつからない）。親も増光する
+   */
+  private applySplit(ci: number, pi: number): void {
+    const spec = this.specs[ci];
+    if (spec.class !== 'comet') return;
+    const list = this.capture().bodies;
+    const before = [list[pi], list[ci]].map((b) => ({ ...b, pos: [...b.pos] as Vec3, vel: [...b.vel] as Vec3 }));
+    const k = this.splitCount.get(spec.id) ?? 0;
+    this.splitCount.set(spec.id, k + 1);
+    const plan = splitPlan({ id: spec.id, radiusKm: spec.radiusKm, absMag: spec.absMag }, k);
+    const time = this.s.time;
+    const parent = list[ci];
+    const planet = list[pi];
+    const group = this.nextFragGroup++;
+    this.fragGroup.set(spec.id, group);
+    // 狙いの計算に入れる天体：恒星と、その惑星
+    const attractors = list
+      .map((b, i) => ({ b, i }))
+      .filter(({ b, i }) => b.spec.class === 'star' || i === pi)
+      .map(({ b, i }) => ({ pos: [...b.pos] as [number, number, number], vel: [...b.vel] as [number, number, number], mass: this.derived[i].mass, isTarget: i === pi }));
+    const target = attractors.findIndex((a) => a.isTarget);
+    const rel = sub(parent.pos, planet.pos);
+    const vrel = Math.hypot(...sub(parent.vel, planet.vel));
+    const base = spec.name.trim();
+    const labels = 'BCDEFG';
+    const kmS = 1 / KM_PER_S_PER_UNIT;
+    const frags: EditBody[] = plan.fragments.map((f, n) => {
+      const id = this.nextId++;
+      this.fragGroup.set(id, group);
+      const label = labels[n] ?? String(n + 2);
+      const fs: BodySpec = {
+        ...spec,
+        id,
+        name: (base ? `${base} ${label}` : label).slice(0, NAME_MAX),
+        radiusKm: f.radiusKm,
+        absMag: Math.min(BODY_RANGES.comet.absMag.max, f.absMag),
+        burstMag: f.burstMag,
+        burstTime: time,
+        burstDecayDays: f.burstDecayDays,
+        ngBeta: f.ngBeta,
+        fragility: 0,
+      };
+      let vel: Vec3;
+      if (f.impactor && target >= 0 && vrel > 0) {
+        const T = Math.hypot(...rel) / vrel;
+        vel = aimAtPlanet([...parent.pos] as [number, number, number], attractors, target, T).vel as Vec3;
+      } else {
+        vel = [0, 1, 2].map((a) => parent.vel[a] + f.dir[a] * f.dvKmS * kmS) as Vec3;
+      }
+      return { spec: clampSpec(fs), pos: [...parent.pos] as Vec3, vel, tau: parent.tau };
+    });
+    const newParent: EditBody = {
+      ...parent,
+      spec: clampSpec({ ...spec, burstMag: plan.parentBurstMag, burstTime: time, burstDecayDays: plan.parentBurstDecayDays }),
+      pos: [...parent.pos] as Vec3,
+      vel: [...parent.vel] as Vec3,
+    };
+    const idPlanet = this.specs[pi].id;
+    this.rebuild([...list.filter((_, i) => i !== ci), newParent, ...frags]);
+    this.eventLog.push({ time, outcome: 'split', ruleId: 'comet_split', ids: [idPlanet, spec.id], resultIds: [spec.id, ...frags.map((f) => f.spec.id)], specs: [before[0].spec, before[1].spec], before });
+    this.eventSerial++;
+  }
+
   /** 吸い込み：小さい方を消し、大きい方に質量（質量を持つ種類だけ）と運動量を足す。位置は大きい方のまま [APPROXIMATION] */
   private applyContactRule(i: number, j: number): void {
     if (this.tidalAt(i, j) > 0) {
@@ -916,18 +1284,45 @@ export class World {
     const spec = list[big].spec;
     let nextSpec = 'mass' in spec && ms > 0 ? clampSpec({ ...spec, mass: spec.mass + ms } as BodySpec) : spec;
     let pos = list[big].pos;
+    let nsMerger: NsMergerInfo | undefined;
     if (res.outcome === 'merge' && spec.class === 'black_hole') {
       // BH の合体（ADR 0044 §3）：重心に、放射した分を引いた質量と、合体のスピン。反跳は入れない [APPROXIMATION]
       const ps = list[small].pos;
       pos = [0, 1, 2].map((k) => (mb * pos[k] + ms * ps[k]) / (mb + ms)) as Vec3;
       nextSpec = clampSpec({ ...spec, mass: remnantMass(mb, ms), spin: remnantSpin(mb, ms) });
+    } else if (res.outcome === 'merge' && spec.class === 'neutron_star') {
+      // 中性子星どうしの合体（ADR 0087）：重心位置に統合し、残骸質量に応じて重い中性子星または BH へ崩壊。反跳は入れない [APPROXIMATION]
+      const ps = list[small].pos;
+      pos = [0, 1, 2].map((k) => (mb * pos[k] + ms * ps[k]) / (mb + ms)) as Vec3;
+      const smallSpec = list[small].spec;
+      const r2Km = smallSpec.class === 'neutron_star' ? smallSpec.radiusKm : spec.radiusKm;
+      const spin2Hz = smallSpec.class === 'neutron_star' ? smallSpec.spinHz : spec.spinHz;
+      const out = nsMergerOutcome(mb, ms, spec.radiusKm, r2Km, spec.spinHz, spin2Hz);
+      nsMerger = {
+        remnantClass: out.remnantClass,
+        regime: out.regime,
+        massSolar: out.remnantMassSolar,
+        spin: out.remnantSpin,
+        uncertain: out.uncertain,
+      };
+      if (out.remnantClass === 'black_hole') {
+        nextSpec = clampSpec({ id: spec.id, name: '', class: 'black_hole', mass: out.remnantMassSolar, spin: out.remnantSpin, disk: 0, diskTiltDeg: 0, jet: 0 });
+      } else {
+        nextSpec = clampSpec({ ...spec, mass: out.remnantMassSolar, radiusKm: out.remnantRadiusKm, spinHz: out.remnantSpinHz });
+      }
     }
-    list[big] = { ...list[big], spec: nextSpec, vel, pos };
+    if (res.outcome === 'merge') {
+      const { rail: _rail, ...bigBase } = list[big];
+      list[big] = { ...bigBase, spec: nextSpec, vel, pos };
+    } else {
+      list[big] = { ...list[big], spec: nextSpec, vel, pos };
+    }
     const idBig = this.specs[big].id;
     const idSmall = this.specs[small].id;
     this.rebuild(list.filter((_, k) => k !== small));
     const rec: EventRecord = { time: this.s.time, outcome, ruleId: res.rule?.id ?? '', ids: [idBig, idSmall], resultIds: [idBig], specs: [before[0].spec, before[1].spec], before };
     if (entry) rec.entry = entry;
+    if (nsMerger) rec.nsMerger = nsMerger;
     this.eventLog.push(rec);
     this.eventSerial++;
   }
@@ -942,9 +1337,12 @@ export class World {
       const L = this.derived[k].luminosity;
       if (sp.class !== 'star' || L === null) return [];
       const q = this.position(sp.id);
-      return [{ luminosity: L, distanceAu: Math.hypot(q[0] - hp[0], q[1] - hp[1], q[2] - hp[2]) / AU }];
+      const peak = Math.max(L, peakLuminositySolar(trackForMass(sp.initialMass), sp.ageYr));
+      return [{ luminosity: L, peak, distanceAu: Math.hypot(q[0] - hp[0], q[1] - hp[1], q[2] - hp[2]) / AU }];
     });
-    const climate = planetClimate(this.derived[host].mass / EARTH_MASS, this.derived[host].radius / KM, insolationEarth(stars));
+    // 失った大気は戻らない（ADR 0085）：それまでのいちばん強い光で大気の有無を決める
+    const peakS = insolationEarth(stars.map((st) => ({ luminosity: st.peak, distanceAu: st.distanceAu })));
+    const climate = planetClimate(this.derived[host].mass / EARTH_MASS, this.derived[host].radius / KM, insolationEarth(stars), peakS);
     if (climate.regime === 'airless') return undefined;
     const x = this.relative(this.specs[imp].id, this.specs[host].id);
     const hv = this.velocity(this.specs[host].id);
@@ -970,6 +1368,12 @@ export class World {
   private revertEvent(): void {
     const ev = this.eventLog.pop();
     if (!ev) return;
+    // 彗星の分裂（ADR 0075）：親を組から外し、割れた回数を戻す
+    if (ev.outcome === 'split') {
+      const id = ev.ids[1];
+      this.fragGroup.delete(id);
+      this.splitCount.set(id, Math.max(0, (this.splitCount.get(id) ?? 1) - 1));
+    }
     if (ev.streamId !== undefined) this.streamList = this.streamList.filter((s) => s.id !== ev.streamId);
     const gone = new Set([...ev.ids, ...ev.resultIds]);
     const list = this.capture().bodies.filter((b) => !gone.has(b.spec.id));

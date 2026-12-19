@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { DESCENT_HANDOFF_M, DESCENT_NADIR_PITCH, DESCENT_SECONDS, LANDING_SECONDS, descentPose, landingPose, orbitAnglesOf, standLookBasis, yawFromScreenUp } from '../src/world/landing';
+import {
+  ASCENT_SECONDS,
+  DESCENT_HANDOFF_M,
+  DESCENT_NADIR_PITCH,
+  DESCENT_SECONDS,
+  LANDING_SECONDS,
+  ascentPose,
+  basisToQuat,
+  descentPose,
+  flightDuration,
+  flightPose,
+  flightProgress,
+  handoffAltitudeM,
+  landingPose,
+  orbitAnglesOf,
+  quatSlerp,
+  quatToBasis,
+  standLookBasis,
+  yawFromScreenUp,
+} from '../src/world/landing';
 
 describe('天体に降りるアニメーション（ADR 0035）', () => {
   const from = { distance: 1000, yaw: 3.0, pitch: 0.2 };
@@ -106,5 +125,133 @@ describe('地表への降下（ADR 0052）', () => {
     expect(nadir.fwd[2]).toBeCloseTo(-1, 12);
     expect(Math.atan2(nadir.up[0], nadir.up[1])).toBeCloseTo(0.7, 12);
     expect(standLookBasis(0.7, 0, e, n, u).up[2]).toBeCloseTo(1, 12);
+  });
+});
+
+describe('シームレス飛行と宇宙への連続上昇離脱', () => {
+  it('flightProgress: 両端 0・1、単調増加、C¹ 連続、小さい eps で端の歩幅がスケールに比例', () => {
+    expect(flightProgress(0, 1e-4, 1e-5)).toBe(0);
+    expect(flightProgress(1, 1e-4, 1e-5)).toBe(1);
+    let prev = -1;
+    for (let i = 0; i <= 100; i++) {
+      const w = flightProgress(i / 100, 1e-4, 1e-5);
+      expect(w).toBeGreaterThanOrEqual(prev - 1e-12);
+      prev = w;
+    }
+    // sMid 境界を含む全区間で右微係数と左微係数の比が大きく跳ばない（C¹ 連続）
+    const h = 1e-5;
+    for (let i = 1; i < 40; i++) {
+      const x = i / 40;
+      const dL = (flightProgress(x, 0.01, 0.002) - flightProgress(x - h, 0.01, 0.002)) / h;
+      const dR = (flightProgress(x + h, 0.01, 0.002) - flightProgress(x, 0.01, 0.002)) / h;
+      if (Math.max(dL, dR) > 1e-3) {
+        expect(Math.abs(dL - dR) / Math.max(dL, dR)).toBeLessThan(0.01);
+      }
+    }
+    expect(flightProgress(0.05, 1e-5, 1e-2)).toBeLessThan(flightProgress(0.05, 1e-2, 1e-5));
+  });
+
+  it('basisToQuat / quatToBasis / quatSlerp: 基底が往復し 180 度反転も最短弧で単位長のまま', () => {
+    const fwd = [0.3, -0.4, -0.866];
+    const up = [0.1, 0.95, -0.2];
+    const q = basisToQuat(fwd, up);
+    const back = quatToBasis(q);
+    const lFwd = Math.hypot(...fwd);
+    expect(back.fwd[0]).toBeCloseTo(fwd[0] / lFwd, 10);
+    expect(back.fwd[1]).toBeCloseTo(fwd[1] / lFwd, 10);
+    expect(back.fwd[2]).toBeCloseTo(fwd[2] / lFwd, 10);
+    expect(back.fwd[0] * back.up[0] + back.fwd[1] * back.up[1] + back.fwd[2] * back.up[2]).toBeCloseTo(0, 12);
+
+    const qOpp = basisToQuat([-fwd[0], -fwd[1], -fwd[2]], up);
+    const mid = quatToBasis(quatSlerp(q, qOpp, 0.5));
+    expect(Math.hypot(...mid.fwd)).toBeCloseTo(1, 12);
+    expect(Math.hypot(...mid.up)).toBeCloseTo(1, 12);
+    expect(mid.fwd[0] * mid.up[0] + mid.fwd[1] * mid.up[1] + mid.fwd[2] * mid.up[2]).toBeCloseTo(0, 12);
+  });
+
+  it('flightPose: 開始時の向き・位置がスナップせず、到着時に目標方向と距離へ一致する', () => {
+    const dur = flightDuration(500, 0.05);
+    const opts = {
+      fromPos: [-400, 120, 200] as const,
+      fromFwd: [0.2, -0.1, -0.97] as const,
+      fromUp: [0, 1, 0] as const,
+      targetCenter: [100, 0, -50] as const,
+      toDir: [0, 0.6, 0.8] as const,
+      toDistance: 0.03,
+      startLocalScale: 0.05,
+      bodyRadius: 0.01,
+    };
+    const p0 = flightPose(0, dur, opts);
+    expect(p0.done).toBe(false);
+    expect(p0.pos[0]).toBeCloseTo(opts.fromPos[0], 10);
+    expect(p0.pos[1]).toBeCloseTo(opts.fromPos[1], 10);
+    expect(p0.pos[2]).toBeCloseTo(opts.fromPos[2], 10);
+    const lf = Math.hypot(...opts.fromFwd);
+    expect(p0.fwd[0]).toBeCloseTo(opts.fromFwd[0] / lf, 10);
+    expect(p0.fwd[1]).toBeCloseTo(opts.fromFwd[1] / lf, 10);
+    expect(p0.fwd[2]).toBeCloseTo(opts.fromFwd[2] / lf, 10);
+
+    const p1 = flightPose(dur, dur, opts);
+    expect(p1.done).toBe(true);
+    const lu = Math.hypot(...opts.toDir);
+    const u1 = [opts.toDir[0] / lu, opts.toDir[1] / lu, opts.toDir[2] / lu];
+    expect(p1.pos[0]).toBeCloseTo(opts.targetCenter[0] + opts.toDistance * u1[0], 10);
+    expect(p1.pos[1]).toBeCloseTo(opts.targetCenter[1] + opts.toDistance * u1[1], 10);
+    expect(p1.pos[2]).toBeCloseTo(opts.targetCenter[2] + opts.toDistance * u1[2], 10);
+    expect(p1.fwd[0]).toBeCloseTo(-u1[0], 10);
+    expect(p1.fwd[1]).toBeCloseTo(-u1[1], 10);
+    expect(p1.fwd[2]).toBeCloseTo(-u1[2], 10);
+  });
+
+  it('flightPose: 反対側（toDir = -u0）へ回る時も天体中心へ突っ込まないクリアランスがある', () => {
+    const pMid = flightPose(0.5 * 2, 2, {
+      fromPos: [0, 0, 5],
+      fromFwd: [0, 0, -1],
+      fromUp: [0, 1, 0],
+      targetCenter: [0, 0, 0],
+      toDir: [0, 0, -1],
+      toDistance: 2,
+      startLocalScale: 2,
+      bodyRadius: 1,
+    });
+    expect(Math.hypot(...pMid.pos)).toBeGreaterThan(2.5);
+  });
+
+  it('flightPose: 地表付近からの離脱（toDistance > d0）は単調に遠ざかりつつ向きが連続変化する', () => {
+    const opts = {
+      fromPos: [0, 0, 1.005] as const,
+      fromFwd: [0, 1, 0] as const,
+      fromUp: [0, 0, 1] as const,
+      targetCenter: [0, 0, 0] as const,
+      toDir: [0, 0, 1] as const,
+      toDistance: 3,
+      startLocalScale: 0.005,
+      bodyRadius: 1,
+      turnFraction: 0.85,
+    };
+    let prevR = 1.0;
+    for (let i = 0; i <= 20; i++) {
+      const p = flightPose((1.8 * i) / 20, 1.8, opts);
+      const r = Math.hypot(...p.pos);
+      expect(r).toBeGreaterThanOrEqual(prevR - 1e-12);
+      prevR = r;
+    }
+    expect(prevR).toBeCloseTo(3, 10);
+  });
+
+  it('ascentPose と handoffAltitudeM: 単調に上昇して真下へ向く', () => {
+    expect(handoffAltitudeM(6_371_000, false)).toBe(DESCENT_HANDOFF_M);
+    expect(handoffAltitudeM(60_268_000, true)).toBeCloseTo(241_072, 0);
+    expect(handoffAltitudeM(71_492_000, true)).toBe(250_000);
+    let prevAlt = 0;
+    for (let i = 0; i <= 20; i++) {
+      const a = ascentPose((ASCENT_SECONDS * i) / 20, 50, DESCENT_HANDOFF_M, 0.15);
+      expect(a.altitudeM).toBeGreaterThanOrEqual(prevAlt - 1e-9);
+      prevAlt = a.altitudeM;
+    }
+    const end = ascentPose(ASCENT_SECONDS, 50, DESCENT_HANDOFF_M, 0.15);
+    expect(end.done).toBe(true);
+    expect(end.altitudeM).toBeCloseTo(DESCENT_HANDOFF_M, 6);
+    expect(end.pitch).toBeCloseTo(-DESCENT_NADIR_PITCH, 12);
   });
 });

@@ -148,7 +148,8 @@ export function loadPlanetMap(which: 'mars' | 'jupiter'): Promise<boolean> {
 }
 
 /** 要る地図を読み始める（土星の表は同期で作る） */
-export function requestPlanetMap(map: 'mars' | 'jupiter' | 'saturn' | null | undefined): void {
+/** 天王星・海王星は地図がない（シェーダーの色と模様、ADR 0058）ので何もしない */
+export function requestPlanetMap(map: 'mars' | 'jupiter' | 'saturn' | 'uranus' | 'neptune' | null | undefined): void {
   if (map === 'saturn') ensureSaturnBands();
   else if (map === 'mars' || map === 'jupiter') void loadPlanetMap(map);
 }

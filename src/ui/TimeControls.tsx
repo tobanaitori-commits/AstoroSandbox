@@ -4,7 +4,7 @@ import type { TimeTelemetry } from '../core/types';
 import type { TranslateFn } from '../i18n';
 import { formatNumber } from './format';
 import { NICE_RATES, RATE_UNITS, nearestNiceRate, rateFromInput, rateToInput, type RateUnit } from './rateUnits';
-import { SubHeading, ToggleButton } from './primitives';
+import { SubHeading, ToggleButton, Note, ActionButton } from './primitives';
 
 /**
  * 共通の時間制御（Phase 6 / 6A、ADR 0013 §1.1）。実験が TelemetryFrame.time を返すときだけ表示する。
@@ -13,7 +13,7 @@ import { SubHeading, ToggleButton } from './primitives';
  */
 
 
-/** 秒を読みやすい単位で（ms・s・分・時間・日・年） */
+/** 秒を読みやすい単位で（ps・ns・μs・ms・s・分・時間・日・年） */
 export function formatDuration(sec: number, t: TranslateFn): string {
   if (!Number.isFinite(sec)) return '—';
   const a = Math.abs(sec);
@@ -26,9 +26,11 @@ export function formatDuration(sec: number, t: TranslateFn): string {
     [1, 'time.units.s'],
     [1e-3, 'time.units.ms'],
     [1e-6, 'time.units.us'],
+    [1e-9, 'time.units.ns'],
+    [1e-12, 'time.units.ps'],
   ];
   for (const [size, key] of units) {
-    if (a >= size || size === 1e-6) return t(key, { v: formatNumber(sec / size) });
+    if (a >= size || size === 1e-12) return t(key, { v: formatNumber(sec / size) });
   }
   return t('time.units.s', { v: formatNumber(sec) });
 }
@@ -112,7 +114,9 @@ export function TransportDock({
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
+  const [rateOpen, setRateOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const rateBox = useRef<HTMLDivElement>(null);
   const shown = drag ?? time.log10Rate;
   const manual = time.mode === 'manual';
   // 再生だけの実験（ADR 0019）は速さのつまみ・基準の時計・巻き戻しの窓を出さない
@@ -134,6 +138,23 @@ export function TransportDock({
       window.removeEventListener('keydown', onKey);
     };
   }, [open]);
+
+  // 進み方のスライダー窓は、外をクリックするか Esc で閉じる
+  useEffect(() => {
+    if (!rateOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (rateBox.current && !rateBox.current.contains(e.target as Node)) setRateOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRateOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [rateOpen]);
 
   return (
     <div ref={box} className="pointer-events-auto relative flex flex-col items-center gap-1">
@@ -158,14 +179,14 @@ export function TransportDock({
               rate: formatNumber(time.referenceClockRate),
             })}
           </p>
-          <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('time.simultaneityNote')}</p>
+          <Note>{t('time.simultaneityNote')}</Note>
           {time.rewind && (
             <>
               <SubHeading>{t('time.rewind')}</SubHeading>
               <div className="flex flex-wrap gap-1">
-                <ToggleButton active={false} onClick={() => dispatch({ kind: 'snapshot' })}>
+                <ActionButton onClick={() => dispatch({ kind: 'snapshot' })}>
                   {t('time.saveSnapshot')}
-                </ToggleButton>
+                </ActionButton>
               </div>
               {time.snapshots.length > 0 && (
                 <ul className="mt-1 max-h-28 space-y-0.5 overflow-y-auto">
@@ -182,7 +203,7 @@ export function TransportDock({
                   ))}
                 </ul>
               )}
-              <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('time.rewindNote')}</p>
+              <Note>{t('time.rewindNote')}</Note>
             </>
           )}
         </div>
@@ -315,32 +336,62 @@ export function TransportDock({
             <button type="button" className={dockButtonClass(manual)} onClick={() => dispatch({ kind: 'mode', mode: 'manual' })}>
               {t('time.manual')}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={NICE_RATES.length - 1}
-              step={1}
-              value={nearestNiceRate(10 ** shown)}
-              aria-label={t('time.rateLabel')}
-              title={t('time.rateLabel')}
-              className="w-32 accent-cyan-400"
-              onChange={(e) => {
-                // きりのよい値だけ（ユーザーの指摘 2026-12-12）
-                const v = Math.log10(NICE_RATES[Number(e.target.value)]);
-                setDrag(v);
-                dispatch({ kind: 'rate', log10Rate: v });
+            <div
+              ref={rateBox}
+              className="relative flex items-center"
+              onFocus={() => setRateOpen(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setRateOpen(false);
               }}
-              onPointerUp={() => setDrag(null)}
-              onKeyUp={() => setDrag(null)}
-              onBlur={() => setDrag(null)}
-            />
-            {manual ? (
-              <RateInput sec={10 ** shown} t={t} onRate={(sec) => dispatch({ kind: 'rate', log10Rate: Math.log10(sec) })} />
-            ) : (
-              <span className="whitespace-nowrap text-[11px] text-slate-400">
-                {t('time.ratePerSecond', { v: formatDuration(time.referenceSecondsPerRealSecond, t) })}
-              </span>
-            )}
+            >
+              {rateOpen && (
+                <div
+                  tabIndex={-1}
+                  className="absolute bottom-full left-1/2 mb-2 w-56 max-w-[90vw] -translate-x-1/2 rounded-md border border-slate-700/70 bg-slate-950/95 px-3 py-2 text-slate-200 shadow-lg backdrop-blur-sm focus:outline-none"
+                >
+                  <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>{t('time.speed')}</span>
+                    <span className="font-mono-num text-slate-200">
+                      {t('time.ratePerSecond', {
+                        v: formatDuration(drag !== null || manual ? 10 ** shown : time.referenceSecondsPerRealSecond, t),
+                      })}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={NICE_RATES.length - 1}
+                    step={1}
+                    value={nearestNiceRate(10 ** shown)}
+                    aria-label={t('time.rateLabel')}
+                    title={t('time.rateLabel')}
+                    className="w-full accent-cyan-400"
+                    onChange={(e) => {
+                      // きりのよい値だけ（ユーザーの指摘 2026-12-12）
+                      const v = Math.log10(NICE_RATES[Number(e.target.value)]);
+                      setDrag(v);
+                      dispatch({ kind: 'rate', log10Rate: v });
+                    }}
+                    onPointerUp={() => setDrag(null)}
+                    onKeyUp={() => setDrag(null)}
+                    onBlur={() => setDrag(null)}
+                  />
+                </div>
+              )}
+              {manual ? (
+                <RateInput sec={10 ** shown} t={t} onRate={(sec) => dispatch({ kind: 'rate', log10Rate: Math.log10(sec) })} />
+              ) : (
+                <button
+                  type="button"
+                  aria-expanded={rateOpen}
+                  title={t('time.rateLabel')}
+                  onClick={() => setRateOpen(true)}
+                  className="flex h-7 items-center whitespace-nowrap rounded border border-slate-700/80 bg-slate-900/70 px-2 font-mono-num text-[11px] text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 focus:border-sky-400 focus:outline-none"
+                >
+                  {t('time.ratePerSecond', { v: formatDuration(time.referenceSecondsPerRealSecond, t) })}
+                </button>
+              )}
+            </div>
             <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
             <button
               type="button"

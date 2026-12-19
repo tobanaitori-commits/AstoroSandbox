@@ -4,7 +4,8 @@
  * 単位系：太陽単位（units.ts）。静的なパラメータ（BodySpec）だけを持ち、半径・温度などの導出量は deriveBody でそのつど計算する。
  * 運動の状態（位置・速度）は World が SoA で持つ。
  */
-import { STELLAR_TRACKS, TRACK_MASSES, stellarStateAt, trackByMass, type StellarTrack } from '../physics/stellarEvolution';
+import { STAR_MASS_RANGE, TRACK_MASSES, stellarStateAt, trackForMass, type StellarTrack } from '../physics/stellarEvolution';
+export { STAR_MASS_RANGE };
 import { EARTH_MASS, EARTH_RADIUS, GM_SUN_SI, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from './units';
 
 /** 彗星の核の密度 [kg/m³] と万有引力定数（CODATA 2018） */
@@ -21,13 +22,20 @@ interface SpecBase {
   name: string;
 }
 
+export const RING_DEFAULTS = { inner: 1.235, outer: 2.27, opacity: 1.0, ice: 1.0 } as const;
+export const PLANET_RING_KEYS = ['ringInner', 'ringOuter', 'ringOpacity', 'ringIce'] as const;
+export const ATMO_DEFAULTS = { pressure: 1, comp: 0, haze: 1 } as const;
+export const PLANET_ATMO_KEYS = ['atmoPressure', 'atmoComp', 'atmoHaze'] as const;
+export const PLANET_MAG_KEYS = ['magField', 'magTiltDeg', 'magMode'] as const;
+
 export type BodySpec =
   /**
    * BH：disk・jet は 0／1（降着円盤・ジェットを描くか、ADR 0021 §5）。diskTiltDeg は円盤の法線とスピン軸のなす角 [deg]
    * （スピンがあるときだけ意味を持ち、レンズ・ティリング歳差で回る。kerr-bh と同じ）
    */
   | (SpecBase & { class: 'black_hole'; mass: number; spin: number; disk: number; diskTiltDeg: number; jet: number })
-  | (SpecBase & { class: 'star'; initialMass: number; ageYr: number })
+  /** 恒星：massLost は連星の質量移動で失った質量 [M☉]（ADR 0076 追記 4、書いていなければ 0）。単独の星の線の質量から引く。半径は線のまま */
+  | (SpecBase & { class: 'star'; initialMass: number; ageYr: number; massLost?: number })
   /** 中性子星：spinHz は自転の周波数（0 で自転なし・ビームなし）、magneticTiltDeg は磁軸と自転軸のなす角（灯台モデル） */
   | (SpecBase & { class: 'neutron_star'; mass: number; radiusKm: number; spinHz: number; magneticTiltDeg: number })
   /** 白色矮星：radiusKm は半径（0 なら質量と半径の関係から）、teffK は表示の有効温度（ADR 0024 §2.1） */
@@ -40,12 +48,49 @@ export type BodySpec =
    * spinPhaseDeg は時刻 0 の自転角 [deg]（観測地の地方恒星時を決める。書いていなければ 0）、
    * poleLonDeg は自転軸の北の黄経 [deg]（書いていなければ 90°：地球と同じ向き。ADR 0040）
    */
-  | (SpecBase & { class: 'planet'; mass: number; radius: number; flattening: number; rotationHours: number; ring: number; obliquityDeg: number; spinPhaseDeg: number; poleLonDeg: number })
+  | (SpecBase & {
+      class: 'planet';
+      mass: number;
+      radius: number;
+      flattening: number;
+      rotationHours: number;
+      ring: number;
+      obliquityDeg: number;
+      spinPhaseDeg: number;
+      poleLonDeg: number;
+      /** 環の一般化パラメータ（ring === 1 かつ既定と違うときだけ保持）：内径比・外径比 [R_p]・光学的厚さの倍率・氷の割合 0〜1 */
+      ringInner?: number;
+      ringOuter?: number;
+      ringOpacity?: number;
+      ringIce?: number;
+      /** 大気の一般化パラメータ（未指定時は自動区分）：気圧倍率 (0 = 大気なし)・成分コード (0 = 自動, 1..5)・もや倍率 */
+      atmoPressure?: number;
+      atmoComp?: number;
+      atmoHaze?: number;
+      /** 磁場・オーロラの一般化パラメータ（未指定時は自動）：オーロラ活動度 0〜10 (0 = なし)・磁軸の傾き [deg]・発生形態 (0=自動, 1=双極子, 2=オフセット, 3=地殻パッチ, 4=夜側拡散) */
+      magField?: number;
+      magTiltDeg?: number;
+      magMode?: number;
+    })
   /**
    * 彗星（ADR 0032）：radiusKm は核の半径 [km]、absMag は全光度の絶対等級 H（r = Δ = 1 au）、activityN は活動の指数 n
-   * （m = H + 5 log Δ + 2.5 n log r）、dust は塵の割合（0 = ガスだけ・青いイオン尾、1 = 塵だけ・黄白色の塵の尾）
+   * （m = H + 5 log Δ + 2.5 n log r）、dust は塵の割合（0 = ガスだけ・青いイオン尾、1 = 塵だけ・黄白色の塵の尾）。
+   * 分裂（ADR 0075、書いていなければ 0）：fragility は惑星のそばで核の一部がはがれる割れやすさ（0〜1）、
+   * ngBeta は非重力の減速（太陽の引力に対する比、破片）、burstMag・burstTime・burstDecayDays は分裂の増光
+   * （時刻 burstTime [t₀] に burstMag 等明るく、e 倍の時間 burstDecayDays [日] で戻る）
    */
-  | (SpecBase & { class: 'comet'; radiusKm: number; absMag: number; activityN: number; dust: number })
+  | (SpecBase & {
+      class: 'comet';
+      radiusKm: number;
+      absMag: number;
+      activityN: number;
+      dust: number;
+      fragility?: number;
+      ngBeta?: number;
+      burstMag?: number;
+      burstTime?: number;
+      burstDecayDays?: number;
+    })
   | (SpecBase & { class: 'probe' });
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -58,21 +103,15 @@ export interface NumberRange {
   default: number;
 }
 
-/** 恒星の年齢の上限：白色矮星になる前の最後の点（6B では恒星の一生は進めない。6F） */
+/** 恒星の年齢の上限：進化トラックの終端（白色矮星の冷却まで連続再生可能） */
 function maxStarAge(track: StellarTrack): number {
-  const p = track.points;
-  let last = p[0].ageYr;
-  for (const q of p) {
-    if (q.phase === 'white_dwarf') break;
-    last = q.ageYr;
-  }
-  return last;
+  return track.points[track.points.length - 1].ageYr;
 }
 
 export const STAR_INITIAL_MASSES: readonly number[] = TRACK_MASSES;
 
 export function starAgeRange(initialMass: number): NumberRange {
-  const track = trackByMass(initialMass) ?? STELLAR_TRACKS[0];
+  const track = trackForMass(initialMass);
   const min = track.points[0].ageYr;
   const max = maxStarAge(track);
   // 既定：主系列のなかほど（最初の点と主系列の終わりの間。なければ範囲の 4 割）
@@ -83,7 +122,8 @@ export function starAgeRange(initialMass: number): NumberRange {
 /** 種類ごとのパラメータの範囲（UI のスライダーと読み込みの範囲の確認に使う） */
 export const BODY_RANGES = {
   black_hole: {
-    mass: { min: 3, max: 1e10, default: 10 },
+    // 下限 2.2 M☉ は中性子星の上限質量（neutron_star.mass.max）と連続させ、連星中性子星合体や降着崩壊の残骸を受けられるようにする（ADR 0087）
+    mass: { min: 2.2, max: 1e10, default: 10 },
     spin: { min: 0, max: 0.998, default: 0 },
     // kerr-bh と同じ範囲
     diskTiltDeg: { min: 0, max: 25, default: 0 },
@@ -91,7 +131,8 @@ export const BODY_RANGES = {
   neutron_star: {
     // 上限は状態方程式による（約 2.2〜2.5 M☉、不確か）[APPROXIMATION]
     mass: { min: 1.0, max: 2.2, default: 1.4 },
-    radiusKm: { min: 10, max: 14, default: 12 },
+    // 最小 3.1 km は光子球（1.5 R_s）やブッフダール限界（9/8 R_s）を越える理論実験（[THEORETICAL]）用
+    radiusKm: { min: 3.1, max: 14, default: 12 },
     // 0 は自転なし。最速の既知のパルサーは PSR J1748−2446ad の 716 Hz（Hessels et al. 2006, Science 311, 1901）
     spinHz: { min: 0, max: 716, default: 0 },
     magneticTiltDeg: { min: 0, max: 90, default: 80 },
@@ -120,6 +161,16 @@ export const BODY_RANGES = {
     obliquityDeg: { min: 0, max: 180, default: 0 },
     spinPhaseDeg: { min: 0, max: 360, default: 0 },
     poleLonDeg: { min: 0, max: 360, default: 90 },
+    ringInner: { min: 1.05, max: 4.0, default: RING_DEFAULTS.inner },
+    ringOuter: { min: 1.15, max: 6.0, default: RING_DEFAULTS.outer },
+    ringOpacity: { min: 0.05, max: 3.0, default: RING_DEFAULTS.opacity },
+    ringIce: { min: 0, max: 1, default: RING_DEFAULTS.ice },
+    atmoPressure: { min: 0, max: 10, default: ATMO_DEFAULTS.pressure },
+    atmoComp: { min: 0, max: 5, default: ATMO_DEFAULTS.comp },
+    atmoHaze: { min: 0, max: 5, default: ATMO_DEFAULTS.haze },
+    magField: { min: 0, max: 10, default: 2 },
+    magTiltDeg: { min: 0, max: 90, default: 10 },
+    magMode: { min: 0, max: 4, default: 0 },
   },
   comet: {
     // 核の半径：小さい彗星 0.1 km 〜 ヘール・ボップ彗星の約 30 km・C/2014 UN271 の約 60 km
@@ -128,21 +179,34 @@ export const BODY_RANGES = {
     absMag: { min: -2, max: 16, default: 6 },
     activityN: { min: 2, max: 6, default: 4 },
     dust: { min: 0, max: 1, default: 0.5 },
+    // 分裂（ADR 0075）
+    fragility: { min: 0, max: 1, default: 0 },
+    ngBeta: { min: 0, max: 1e-3, default: 0 },
+    burstMag: { min: 0, max: 20, default: 0 },
+    burstTime: { min: -1e15, max: 1e15, default: 0 },
+    burstDecayDays: { min: 0, max: 365, default: 0 },
   },
 } as const satisfies Record<string, Record<string, NumberRange>>;
 
 export const MAX_BODIES = 160;
 
+/** 彗星の分裂の値（ADR 0075）。どれも書いていなければ 0 */
+export const COMET_SPLIT_KEYS = ['fragility', 'ngBeta', 'burstMag', 'burstTime', 'burstDecayDays'] as const;
+
 /** 0／1 の印（0.5 以上を 1、それ以外・NaN を 0） */
 const flag = (v: number) => (v >= 0.5 ? 1 : 0);
 const clamp = (v: number, r: NumberRange) => (Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : r.default);
 
-function nearestTrackMass(m: number): number {
-  if (!Number.isFinite(m)) return 1;
-  return STAR_INITIAL_MASSES.reduce(
-    (best, x) => (Math.abs(Math.log(x / m)) < Math.abs(Math.log(best / m)) ? x : best),
-    STAR_INITIAL_MASSES[0],
-  );
+function clampStarMass(m: number): number {
+  const v = clamp(m, STAR_MASS_RANGE);
+  const r = Math.round(v * 1000) / 1000;
+  return STAR_INITIAL_MASSES.find((x) => Math.abs(x - r) < 1e-6) ?? r;
+}
+
+/** 中性子星の質量 massSolar [M☉] に対して常に R > 1.03 R_s を満たす最小半径 [km] */
+export function neutronStarMinRadiusKm(massSolar: number): number {
+  const rsKm = schwarzschildRadius(massSolar) / KM;
+  return Math.max(BODY_RANGES.neutron_star.radiusKm.min, Math.ceil(rsKm * 1.03 * 100) / 100);
 }
 
 /** パラメータを範囲に収める（新しいオブジェクトを返す） */
@@ -158,17 +222,26 @@ export function clampSpec(s: BodySpec): BodySpec {
         jet: flag(s.jet),
       };
     case 'star': {
-      const initialMass = nearestTrackMass(s.initialMass);
-      return { ...s, initialMass, ageYr: clamp(s.ageYr, starAgeRange(initialMass)) };
+      const initialMass = clampStarMass(s.initialMass);
+      const ageYr = clamp(s.ageYr, starAgeRange(initialMass));
+      const out: BodySpec = { ...s, initialMass, ageYr };
+      // 失った質量（ADR 0076 追記 4）は書いてあるときだけ。線の質量の 95% まで
+      const lost = s.massLost;
+      const trackMass = stellarStateAt(trackForMass(initialMass), ageYr).massSolar;
+      if (lost === undefined || !Number.isFinite(lost) || lost <= 0) delete out.massLost;
+      else out.massLost = Math.min(lost, 0.95 * trackMass);
+      return out;
     }
-    case 'neutron_star':
+    case 'neutron_star': {
+      const mass = clamp(s.mass, BODY_RANGES.neutron_star.mass);
       return {
         ...s,
-        mass: clamp(s.mass, BODY_RANGES.neutron_star.mass),
-        radiusKm: clamp(s.radiusKm, BODY_RANGES.neutron_star.radiusKm),
+        mass,
+        radiusKm: clamp(s.radiusKm, { ...BODY_RANGES.neutron_star.radiusKm, min: neutronStarMinRadiusKm(mass) }),
         spinHz: clamp(s.spinHz, BODY_RANGES.neutron_star.spinHz),
         magneticTiltDeg: clamp(s.magneticTiltDeg, BODY_RANGES.neutron_star.magneticTiltDeg),
       };
+    }
     case 'white_dwarf': {
       const r = BODY_RANGES.white_dwarf;
       return {
@@ -184,25 +257,88 @@ export function clampSpec(s: BodySpec): BodySpec {
     }
     case 'planet': {
       const r = BODY_RANGES.planet;
-      return {
+      const ring = flag(s.ring);
+      const out: BodySpec = {
         ...s,
         mass: clamp(s.mass, r.mass),
         radius: clamp(s.radius, r.radius),
         flattening: clamp(s.flattening, r.flattening),
         rotationHours: clamp(s.rotationHours, r.rotationHours),
-        ring: flag(s.ring),
+        ring,
         obliquityDeg: clamp(s.obliquityDeg, r.obliquityDeg),
         spinPhaseDeg: Number.isFinite(s.spinPhaseDeg) ? ((s.spinPhaseDeg % 360) + 360) % 360 : 0,
         poleLonDeg: Number.isFinite(s.poleLonDeg) ? ((s.poleLonDeg % 360) + 360) % 360 : 90,
       };
+      if (ring === 0) {
+        delete out.ringInner;
+        delete out.ringOuter;
+        delete out.ringOpacity;
+        delete out.ringIce;
+      } else {
+        const inner = s.ringInner !== undefined && Number.isFinite(s.ringInner) ? clamp(s.ringInner, r.ringInner) : r.ringInner.default;
+        const outerRaw = s.ringOuter !== undefined && Number.isFinite(s.ringOuter) ? clamp(s.ringOuter, r.ringOuter) : r.ringOuter.default;
+        const outer = Math.min(r.ringOuter.max, Math.max(inner + 0.08, outerRaw));
+        const opacity = s.ringOpacity !== undefined && Number.isFinite(s.ringOpacity) ? clamp(s.ringOpacity, r.ringOpacity) : r.ringOpacity.default;
+        const ice = s.ringIce !== undefined && Number.isFinite(s.ringIce) ? clamp(s.ringIce, r.ringIce) : r.ringIce.default;
+        if (Math.abs(inner - r.ringInner.default) > 1e-6) out.ringInner = inner;
+        else delete out.ringInner;
+        if (Math.abs(outer - r.ringOuter.default) > 1e-6) out.ringOuter = outer;
+        else delete out.ringOuter;
+        if (Math.abs(opacity - r.ringOpacity.default) > 1e-6) out.ringOpacity = opacity;
+        else delete out.ringOpacity;
+        if (Math.abs(ice - r.ringIce.default) > 1e-6) out.ringIce = ice;
+        else delete out.ringIce;
+      }
+      if (s.atmoPressure !== undefined && Number.isFinite(s.atmoPressure)) {
+        const p = clamp(s.atmoPressure, r.atmoPressure);
+        if (Math.abs(p - 1) < 1e-4) delete out.atmoPressure;
+        else out.atmoPressure = p;
+      } else delete out.atmoPressure;
+      if (s.atmoComp !== undefined && Number.isFinite(s.atmoComp)) {
+        const c = Math.round(clamp(s.atmoComp, r.atmoComp));
+        if (c === 0) delete out.atmoComp;
+        else out.atmoComp = c;
+      } else delete out.atmoComp;
+      if (s.atmoHaze !== undefined && Number.isFinite(s.atmoHaze)) {
+        const h = clamp(s.atmoHaze, r.atmoHaze);
+        if (Math.abs(h - 1) < 1e-4) delete out.atmoHaze;
+        else out.atmoHaze = h;
+      } else delete out.atmoHaze;
+      if (s.magField !== undefined && Number.isFinite(s.magField)) {
+        out.magField = clamp(s.magField, r.magField);
+      } else delete out.magField;
+      if (s.magTiltDeg !== undefined && Number.isFinite(s.magTiltDeg)) {
+        out.magTiltDeg = clamp(s.magTiltDeg, r.magTiltDeg);
+      } else delete out.magTiltDeg;
+      if (s.magMode !== undefined && Number.isFinite(s.magMode)) {
+        const m = Math.round(clamp(s.magMode, r.magMode));
+        if (m === 0) delete out.magMode;
+        else out.magMode = m;
+      } else delete out.magMode;
+      return out;
     }
     case 'comet': {
       const r = BODY_RANGES.comet;
-      return { ...s, radiusKm: clamp(s.radiusKm, r.radiusKm), absMag: clamp(s.absMag, r.absMag), activityN: clamp(s.activityN, r.activityN), dust: clamp(s.dust, r.dust) };
+      const out = { ...s, radiusKm: clamp(s.radiusKm, r.radiusKm), absMag: clamp(s.absMag, r.absMag), activityN: clamp(s.activityN, r.activityN), dust: clamp(s.dust, r.dust) };
+      // 分裂の値（ADR 0075）は書いてあるときだけ（既定 0 の値は持たない：シーンの JSON・符号が今までと同じ）
+      for (const k of COMET_SPLIT_KEYS) {
+        const v = s[k];
+        if (v === undefined || !Number.isFinite(v) || clamp(v, r[k]) === 0) delete out[k];
+        else out[k] = clamp(v, r[k]);
+      }
+      return out;
     }
     case 'probe':
       return { ...s };
   }
+}
+
+/** 惑星の環パラメータ [内径比, 外径比, 光学的厚さ倍率, 氷の割合] */
+export function planetRingParams(s: BodySpec): [number, number, number, number] {
+  if (s.class !== 'planet') return [RING_DEFAULTS.inner, RING_DEFAULTS.outer, RING_DEFAULTS.opacity, RING_DEFAULTS.ice];
+  const inner = s.ringInner ?? RING_DEFAULTS.inner;
+  const outer = Math.max(inner + 0.08, s.ringOuter ?? RING_DEFAULTS.outer);
+  return [inner, outer, s.ringOpacity ?? RING_DEFAULTS.opacity, s.ringIce ?? RING_DEFAULTS.ice];
 }
 
 /** 種類の既定のパラメータ */
@@ -268,8 +404,8 @@ export function deriveBody(s: BodySpec): DerivedBody {
     case 'black_hole':
       return { mass: s.mass, radius: schwarzschildRadius(s.mass), teffK: null, luminosity: null, phase: null };
     case 'star': {
-      const st = stellarStateAt(trackByMass(s.initialMass) ?? STELLAR_TRACKS[0], s.ageYr);
-      return { mass: st.massSolar, radius: st.radiusSolar, teffK: st.teffK, luminosity: st.luminositySolar, phase: st.phase };
+      const st = stellarStateAt(trackForMass(s.initialMass), s.ageYr);
+      return { mass: st.massSolar - (s.massLost ?? 0), radius: st.radiusSolar, teffK: st.teffK, luminosity: st.luminositySolar, phase: st.phase };
     }
     case 'neutron_star':
       return { mass: s.mass, radius: s.radiusKm * KM, teffK: NS_DISPLAY_TEFF, luminosity: null, phase: null };
@@ -286,5 +422,43 @@ export function deriveBody(s: BodySpec): DerivedBody {
     }
     case 'probe':
       return { mass: 0, radius: 0, teffK: null, luminosity: null, phase: null };
+  }
+}
+
+/**
+ * 惑星の半径を質量から（Chen & Kipping 2017, ApJ 834, 17 の区分のべき：R ∝ M^0.279（2 M⊕ 未満）、M^0.589（0.41 M_J まで）、
+ * M^−0.044（それより重い）。地球の質量で地球の半径になるよう区分をつなぐ）[APPROXIMATION]。入れ替えで質量を保つときに使う
+ */
+export function planetRadiusFromMass(mass: number): number {
+  const m = mass / EARTH_MASS;
+  const m1 = 2.04;
+  const m2 = (0.414 * JUPITER_MASS) / EARTH_MASS;
+  const r1 = m1 ** 0.279;
+  const r2 = r1 * (m2 / m1) ** 0.589;
+  const r = m < m1 ? m ** 0.279 : m < m2 ? r1 * (m / m1) ** 0.589 : r2 * (m / m2) ** -0.044;
+  return clamp(r * EARTH_RADIUS, BODY_RANGES.planet.radius);
+}
+
+/**
+ * 天体を別の種類に入れ替えるときの値（ユーザーの要望 2026-12-12、ADR 0064）。keepMass なら今の質量 mass [M☉] を保つ
+ * （恒星は初期質量、惑星は半径も質量から）。範囲の外は clampSpec が収める。彗星・探査機は質量がないので既定
+ */
+export function replacementSpec(cls: BodyClass, mass: number, keepMass: boolean): NewBodySpec {
+  const d = defaultSpec(cls);
+  if (!keepMass || !(mass > 0)) return d;
+  switch (d.class) {
+    case 'star': {
+      const clamped = clampStarMass(mass);
+      return { ...d, initialMass: clamped, ageYr: starAgeRange(clamped).default };
+    }
+    case 'planet':
+      return { ...d, mass, radius: planetRadiusFromMass(mass) };
+    case 'black_hole':
+    case 'neutron_star':
+    case 'white_dwarf':
+    case 'brown_dwarf':
+      return { ...d, mass };
+    default:
+      return d;
   }
 }

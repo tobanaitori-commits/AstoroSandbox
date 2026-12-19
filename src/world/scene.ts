@@ -6,7 +6,7 @@ import { CME_RANGES, type CmeSpec } from '../physics/spaceWeather';
 import { clampTelescope, type TelescopeSetup } from '../physics/telescope';
 import { RATE_LOG10_RANGE } from '../core/timeControl';
 import { OBSERVATION_BANDS, TONE_MAPPING_MODES, type ObservationBand, type ToneMappingMode } from '../render/post/postMath';
-import { BODY_CLASSES, clampSpec, type BodyClass, type BodySpec } from './bodies';
+import { BODY_CLASSES, COMET_SPLIT_KEYS, PLANET_ATMO_KEYS, PLANET_MAG_KEYS, PLANET_RING_KEYS, clampSpec, type BodyClass, type BodySpec } from './bodies';
 import { parseObserver, type SceneObserver } from './observer';
 import { parseClocks, type SceneClock } from './sceneClocks';
 import { RAIL_KEY_RE } from './rails';
@@ -141,6 +141,9 @@ export interface SceneDisplay {
   toneMapping?: ToneMappingMode;
   /** 厳密に描く天体の格子（BH：PG の座標格子、中性子星：表面の経緯線） */
   grid?: boolean;
+  /** 時空の歪みシート（フラム放物面＋多体重力井戸）と 3D 光線軌跡（ADR 0080） */
+  spacetimeSheet?: boolean;
+  spacetimeRays?: boolean;
   /** 白色矮星の近接描画に地球の大きさのワイヤー球を重ねる（ADR 0024 §2.4） */
   earthCompare?: boolean;
   /** 太陽の近接描画（ADR 0025）：黒点・コロナ（既定は表示）、断面と探針の半径 r/R（0〜1） */
@@ -163,7 +166,7 @@ export interface SceneDisplay {
 /** 流星の数の倍率の上限（しし座流星群の 1966 年の大出現は ZHR 約 15 万） */
 export const METEOR_BOOST_MAX = 1000;
 
-export const SCENE_OVERLAY_KEYS = ['compass', 'gridAltAz', 'gridEq', 'bodyNames', 'constellationNames', 'dsoNames', 'orbits', 'distanceGrid'] as const;
+export const SCENE_OVERLAY_KEYS = ['compass', 'gridAltAz', 'gridEq', 'bodyNames', 'constellationNames', 'dsoNames', 'starNames', 'orbits', 'distanceGrid', 'constellationLines', 'radialVelocity', 'magneticField'] as const;
 export type SceneOverlayKey = (typeof SCENE_OVERLAY_KEYS)[number];
 
 /**
@@ -212,6 +215,8 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
       break;
     case 'star':
       s = { ...base, class: 'star', initialMass: num(r.initialMass), ageYr: num(r.ageYr) };
+      // 質量移動で失った質量（ADR 0076 追記 4）：書いてあるときだけ
+      if (finite(r.massLost)) s.massLost = r.massLost;
       break;
     case 'neutron_star':
       s = { ...base, class: 'neutron_star', mass: num(r.mass), radiusKm: num(r.radiusKm), spinHz: num(r.spinHz), magneticTiltDeg: num(r.magneticTiltDeg) };
@@ -237,9 +242,14 @@ function parseSpec(r: Record<string, unknown>, id: number): BodySpec | null {
         spinPhaseDeg: num(r.spinPhaseDeg),
         poleLonDeg: num(r.poleLonDeg),
       };
+      for (const k of PLANET_RING_KEYS) if (finite(r[k])) s[k] = r[k] as number;
+      for (const k of PLANET_ATMO_KEYS) if (finite(r[k])) s[k] = r[k] as number;
+      for (const k of PLANET_MAG_KEYS) if (finite(r[k])) s[k] = r[k] as number;
       break;
     case 'comet':
       s = { ...base, class: 'comet', radiusKm: num(r.radiusKm), absMag: num(r.absMag), activityN: num(r.activityN), dust: num(r.dust) };
+      // 分裂（ADR 0075）：書いてあるときだけ
+      for (const k of COMET_SPLIT_KEYS) if (finite(r[k])) s[k] = r[k] as number;
       break;
     case 'probe':
       s = { ...base, class: 'probe' };
@@ -297,11 +307,13 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay, meteorBoost, telescope, auroraKp } = raw.display;
+    const { band, toneMapping, grid, spacetimeSheet, spacetimeRays, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay, meteorBoost, telescope, auroraKp } = raw.display;
     if (isRecord(telescope)) d.telescope = { ...clampTelescope(telescope as Partial<TelescopeSetup>), erect: telescope.erect === true };
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
     if (typeof grid === 'boolean') d.grid = grid;
+    if (typeof spacetimeSheet === 'boolean') d.spacetimeSheet = spacetimeSheet;
+    if (typeof spacetimeRays === 'boolean') d.spacetimeRays = spacetimeRays;
     if (typeof earthCompare === 'boolean') d.earthCompare = earthCompare;
     if (typeof spots === 'boolean') d.spots = spots;
     if (typeof corona === 'boolean') d.corona = corona;

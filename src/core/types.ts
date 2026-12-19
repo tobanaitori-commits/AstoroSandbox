@@ -1,7 +1,10 @@
 import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { CameraKeyframe } from './cameraPath';
 import type { OrbitCameraRig } from './cameraRig';
+import type { LoadPhase, LoadProgress, LoadProgressCallback, ModuleLoadProgressCallback } from './loadProgress';
 import type { RateMode, TimeAction, TimeReference } from './timeControl';
+
+export type { LoadPhase, LoadProgress, LoadProgressCallback, ModuleLoadProgressCallback };
 
 /**
  * 信頼度バッジ（SPEC §3、5 種）。
@@ -93,6 +96,8 @@ export interface PickInfo {
   normal: readonly [number, number, number] | null;
   /** point がないときの理由（i18n キー） */
   reasonKey?: string;
+  /** 地上・探査機視点で指した空の向き（J2000 赤経・赤緯、地平 方位・高度 [deg]） */
+  sky?: { raDeg: number; decDeg: number; azDeg: number; altDeg: number };
 }
 
 /** ドラッグ中の修飾キー（ADR 0017 §2.1） */
@@ -242,7 +247,7 @@ export interface ExperimentModule {
   titleKey: string;
   badges: BadgeEntry[];
   unitSystem: UnitSystemConfig;
-  load(ctx: EngineContext): Promise<void>;
+  load(ctx: EngineContext, onProgress?: ModuleLoadProgressCallback): Promise<void>;
   setup(ctx: EngineContext, preset?: PresetConfig): void;
   step(ctx: EngineContext, dt: number): void;
   telemetry(): TelemetryFrame;

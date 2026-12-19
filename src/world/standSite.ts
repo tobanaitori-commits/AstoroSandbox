@@ -6,42 +6,56 @@ export interface StandSite {
   latDeg: number;
   lonDeg: number;
   altitudeM: number;
-  /** 地上の風景（ADR 0034）。書かなければ平原 */
+  /** 地上の風景（ADR 0034・0068）。書かなければ水平線 */
   landscape?: Landscape;
 }
 
 /**
- * 地上の風景（ADR 0034）：平原（なだらかな丘）・海（水平線と海面の反射）・山頂（眼下の山並み）・町（建物の並びと光害）。
- * 番号はシェーダーの uLandscape
+ * 地上の風景（ADR 0034、ADR 0068 で再編）：地平線（遮るもののない平らな陸地）・水平線（360° の大海原）・
+ * 高原と湖畔（3D 山並みと湖面の映り込み）・森林（3D 針葉樹林と開けた草地）・高地天文台（3D 天体観測ドーム・電波望遠鏡）・
+ * 都市（3D ビル群・窓明かり・電波塔）。シェーダーの uLandscape 番号は LANDSCAPE_SHADER_INDEX で固定
  */
-export const LANDSCAPES = ['plain', 'sea', 'mountain', 'town'] as const;
+export const LANDSCAPES = ['horizon', 'ocean', 'lake', 'forest', 'observatory', 'city'] as const;
 export type Landscape = (typeof LANDSCAPES)[number];
 
+const LANDSCAPE_SHADER_INDEX: Record<Landscape, number> = {
+  horizon: 0,
+  lake: 1,
+  forest: 2,
+  city: 3,
+  observatory: 4,
+  ocean: 5,
+};
+
 export function landscapeIndex(l: Landscape | undefined): number {
-  return l ? LANDSCAPES.indexOf(l) : 0;
+  return l ? LANDSCAPE_SHADER_INDEX[l] : 0;
 }
 
-/** 山頂を選んだときの高度の下限 [m]（眼下に山並みが見える高さ。富士山 3,776 m・森林限界の上） */
-export const MOUNTAIN_MIN_ALT_M = 3000;
-
-/** 風景を替える。山頂はそれより低い高度を MOUNTAIN_MIN_ALT_M に上げる。平原は書かない */
+/** 風景を替える（高度は変えない）。水平線は書かない */
 export function withLandscape(s: StandSite, l: Landscape): StandSite {
   const { landscape: _old, ...rest } = s;
-  if (l === 'plain') return rest;
-  const altitudeM = l === 'mountain' ? Math.max(s.altitudeM, MOUNTAIN_MIN_ALT_M) : s.altitudeM;
-  return { ...rest, altitudeM, landscape: l };
+  if (l === 'horizon') return rest;
+  return { ...rest, landscape: l };
 }
 
-const isLandscape = (x: unknown): x is Landscape => typeof x === 'string' && (LANDSCAPES as readonly string[]).includes(x);
+/** 古い風景の名前（ADR 0034）の読み替え：平原→地平線（書かない）・海→水平線・山頂→高原と湖畔・町→都市 */
+const LEGACY_LANDSCAPE: Record<string, Landscape> = { plain: 'horizon', sea: 'ocean', mountain: 'lake', town: 'city' };
+
+function readLandscape(x: unknown): Landscape | undefined {
+  if (typeof x !== 'string') return undefined;
+  if ((LANDSCAPES as readonly string[]).includes(x)) return x as Landscape;
+  return LEGACY_LANDSCAPE[x];
+}
 
 /**
- * 高度の範囲：10 m（float32 の位置の分解能は地球の半径 × 1.2e−7 ≈ 0.8 m なので、その十分上）〜 30 km（成層圏の気球。
- * それより上は地表の空のシェーダーの大気の扱い（観測者が大気の中）を外れるので、宇宙からの視点を使う）
+ * 高度の範囲：10 m（float32 の位置の分解能は地球の半径 × 1.2e−7 ≈ 0.8 m なので、その十分上）〜 300 km（国際宇宙ステーションの少し下。
+ * ユーザーの要望 2026-12-19、ADR 0091）。大気の上端（約 100 km）より上では、空の散乱を視線が大気に入る所から積分する。
+ * 上限で宇宙の視点へ自動で切り替えることはしない（宇宙へは「宇宙」のボタンで）
  */
 export const STAND_SITE_RANGES = {
   latDeg: [-90, 90],
   lonDeg: [-180, 180],
-  altitudeM: [10, 30000],
+  altitudeM: [10, 300000],
 } as const;
 
 export const DEFAULT_STAND_SITE: StandSite = { latDeg: 35, lonDeg: 0, altitudeM: 50 };
@@ -61,7 +75,7 @@ export function clampStandSite(s: StandSite): StandSite {
     latDeg: Math.max(la0, Math.min(la1, s.latDeg)),
     lonDeg: lon,
     altitudeM: Math.max(h0, Math.min(h1, s.altitudeM)),
-    ...(s.landscape && s.landscape !== 'plain' ? { landscape: s.landscape } : {}),
+    ...(s.landscape && s.landscape !== 'horizon' ? { landscape: s.landscape } : {}),
   };
 }
 
@@ -72,6 +86,6 @@ export function parseStandSite(raw: unknown): StandSite | undefined {
     latDeg: finite(r.latDeg) ? r.latDeg : DEFAULT_STAND_SITE.latDeg,
     lonDeg: finite(r.lonDeg) ? r.lonDeg : DEFAULT_STAND_SITE.lonDeg,
     altitudeM: finite(r.altitudeM) ? r.altitudeM : DEFAULT_STAND_SITE.altitudeM,
-    ...(isLandscape(r.landscape) ? { landscape: r.landscape } : {}),
+    ...(readLandscape(r.landscape) ? { landscape: readLandscape(r.landscape) } : {}),
   });
 }

@@ -4,12 +4,13 @@ import { sharedContextMenu, type MenuItem } from '../contextMenu';
 
 /**
  * 3D の画面の上の真ん中のツールバー（ADR 0015、電磁界シミュレータの .toolbar と同じ置き方）。
- * いつも使う操作だけを置く：実験の切り替え（▾）、元に戻す／やり直し、＋ 置く（▾）、視点を戻す、共有、HUD を隠す。
- * ▾ のメニューは右クリックと同じメニューの部品（contextMenu.ts）をボタンの下に開く。
+ * いつも使う操作だけを置く（ADR 0057）：シーン ▾（ギャラリー）、元に戻す／やり直し、＋ 置く（▾）、視点の切り替え（サンドボックス）、
+ * 視点を戻す、共有、かんたん／くわしく、⚙ 設定、? 操作、隠す。
+ * ＋ 置く の ▾ のメニューは右クリックと同じメニューの部品（contextMenu.ts）をボタンの下に開く。
  */
 
 const BUTTON =
-  'flex h-7 items-center gap-1 whitespace-nowrap rounded border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40';
+  'flex h-8 items-center gap-1 whitespace-nowrap rounded border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40';
 export const toolbarButtonClass = (active = false) =>
   `${BUTTON} ${
     active
@@ -35,30 +36,43 @@ export function ToolbarGroup({ children, label }: { children: ReactNode; label?:
 
 export interface ToolbarProps {
   t: TranslateFn;
-  experimentLabel: string;
-  experimentMenu: () => MenuItem[];
+  /** いまのシーンの名前とアイコン（押すとギャラリーを開く） */
+  sceneLabel: string;
+  sceneIcon: string;
+  onOpenGallery: () => void;
+  /** 視点の切り替え（サンドボックスだけ） */
+  viewSwitch?: ReactNode;
   /** 元に戻す／やり直し（実験が配置の編集を持つときだけ） */
   edit: { canUndo: boolean; canRedo: boolean; run: (action: 'undo' | 'redo') => void } | null;
   /** ＋ 置く のメニュー（物を置ける実験だけ） */
   addMenu: (() => MenuItem[]) | null;
   onResetCamera: () => void;
-  share: ReactNode;
-  onHide: () => void;
+  onOpenSettings: () => void;
+  onOpenHelp: () => void;
+  /** ⋯ メニュー（共有・撮影・シーン情報・HUD 非表示） */
+  moreMenu: () => MenuItem[];
 }
 
-export function Toolbar({ t, experimentLabel, experimentMenu, edit, addMenu, onResetCamera, share, onHide }: ToolbarProps) {
+export function Toolbar({
+  t,
+  sceneLabel,
+  sceneIcon,
+  onOpenGallery,
+  viewSwitch,
+  edit,
+  addMenu,
+  onResetCamera,
+  onOpenSettings,
+  onOpenHelp,
+  moreMenu,
+}: ToolbarProps) {
   const notFound = t('bhShowcase.menu.notFound');
   return (
-    <div role="toolbar" aria-label={t('toolbar.label')} className="pointer-events-none flex flex-wrap items-center justify-center gap-2">
+    <div role="toolbar" aria-label={t('toolbar.label')} className="pointer-events-none flex flex-wrap items-center justify-center gap-1.5">
       <ToolbarGroup>
-        <button
-          type="button"
-          className={toolbarButtonClass()}
-          title={t('toolbar.experimentHint')}
-          aria-haspopup="menu"
-          onClick={(e) => openMenuBelow(e.currentTarget, experimentMenu(), notFound)}
-        >
-          <span className="max-w-[16rem] truncate">{experimentLabel}</span> ▾
+        <button type="button" className={toolbarButtonClass()} title={t('toolbar.sceneHint')} aria-haspopup="dialog" onClick={onOpenGallery}>
+          <span aria-hidden="true">{sceneIcon}</span>
+          <span className="max-w-[13rem] truncate">{sceneLabel}</span> ▾
         </button>
       </ToolbarGroup>
       {(edit || addMenu) && (
@@ -100,13 +114,26 @@ export function Toolbar({ t, experimentLabel, experimentMenu, edit, addMenu, onR
           )}
         </ToolbarGroup>
       )}
+      {viewSwitch && <ToolbarGroup label={t('ui.view.label')}>{viewSwitch}</ToolbarGroup>}
       <ToolbarGroup>
-        <button type="button" className={toolbarButtonClass()} onClick={onResetCamera}>
-          {t('hud.resetCamera')}
+        <button type="button" className={toolbarButtonClass()} title={t('hud.resetCamera')} aria-label={t('hud.resetCamera')} onClick={onResetCamera}>
+          ↺
         </button>
-        {share}
-        <button type="button" className={toolbarButtonClass()} onClick={onHide} title={`${t('hud.hideHud')}`}>
-          {t('toolbar.hide')}
+        <button type="button" className={toolbarButtonClass()} aria-haspopup="dialog" onClick={onOpenSettings} title={t('ui.settings.title')}>
+          {t('ui.settings.button')}
+        </button>
+        <button type="button" className={toolbarButtonClass()} aria-haspopup="dialog" onClick={onOpenHelp} title={t('ui.help.keyNote')}>
+          {t('ui.help.button')}
+        </button>
+        <button
+          type="button"
+          className={toolbarButtonClass()}
+          aria-haspopup="menu"
+          aria-label={t('toolbar.more')}
+          title={t('toolbar.moreHint')}
+          onClick={(e) => openMenuBelow(e.currentTarget, moreMenu(), notFound)}
+        >
+          ⋯
         </button>
       </ToolbarGroup>
     </div>

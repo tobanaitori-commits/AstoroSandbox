@@ -31,4 +31,15 @@ describe('天体の名前の日本語（ユーザーの要望 2026-12-12）', ()
     expect(names.length).toBeGreaterThan(10);
     expect(names.filter((n) => !JA_BODY_NAME_KEYS.includes(n))).toEqual([]);
   });
+  it('すべてのプリセットシーン（src/data/scenes/*.json）に名前のない天体が残っていない', () => {
+    const emptyBodies: string[] = [];
+    for (const [file, text] of Object.entries(DATA)) {
+      if (!file.includes('/data/scenes/')) continue;
+      const doc = JSON.parse(text) as { bodies: { id: number; name?: string }[] };
+      for (const b of doc.bodies) {
+        if (!b.name) emptyBodies.push(`${file}#${b.id}`);
+      }
+    }
+    expect(emptyBodies).toEqual([]);
+  });
 });

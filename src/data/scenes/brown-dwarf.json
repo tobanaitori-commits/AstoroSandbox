@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Brown Dwarf",
       "class": "brown_dwarf",
       "mass": 0.0448752193,
       "radius": 0.0976245508121,

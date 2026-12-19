@@ -26,6 +26,14 @@ export const DATA_CREDITS: readonly DataCredit[] = [
     files: ['stars-hyg41.bin', 'LICENSE-HYG.txt'],
   },
   {
+    id: 'tycho2',
+    attribution: 'Tycho-2 Catalogue (Høg et al. 2000, A&A 355, L27; ESA / CDS VizieR I/259)',
+    license: 'Free use with acknowledgement (ESA / CDS)',
+    licenseUrl: 'https://cds.unistra.fr/vizier-org/licences_vizier.html',
+    url: 'https://cdsarc.cds.unistra.fr/viz-bin/cat/I/259',
+    files: ['stars-tycho2-deep.bin', 'LICENSE-TYCHO2.txt'],
+  },
+  {
     id: 'hygDso',
     attribution: 'HYG Database — deep-sky objects (David Nash / astronexus)',
     license: 'CC BY-SA 2.5',

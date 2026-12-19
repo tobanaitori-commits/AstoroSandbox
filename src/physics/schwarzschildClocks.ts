@@ -412,3 +412,29 @@ export function distantClockFinalSeen(
   const Temit = TSingularity - ingoingPart(rd);
   return { TSingularity, Temit, tauDistant: Math.sqrt(1 - 1 / rd) * Temit };
 }
+
+export interface DistantInfinityView {
+  /** Elapsed proper time on a distant clock at infinity seen via radial ingoing light since (T = 0, r = r0) [R_s/c] */
+  elapsedDistant: number;
+  /** Instantaneous apparent rate dτ_distant_seen / dτ_obs = ν_obs / ν_emit (< 1 redshifted/slower, > 1 blueshifted/faster) */
+  freqRatio: number;
+}
+
+/**
+ * 事象 (T, r) の観測者（4 元速度 u^T, u^r）が見ている無限遠の静止時計の経過時間と進み方（内向き動径光）。
+ * 単位系：R_s = 1, c = 1、PG 座標（Hamilton & Lisle, Am. J. Phys. 76, 519 (2008); MTW §25.5 & §31）。
+ *   - 経過時間：r_d → ∞ の極限で Δτ_d_seen = T_emit(T, r) − T_emit(0, r₀) = v(T, r) − v(0, r₀) = ingoingNullInvariant(T, r) − ingoingPart(r₀)
+ *     （地平面 r = 1 を含め全 r > 0 で連続・正則）。
+ *   - 瞬間比：dτ_d_seen / dτ_obs = −k·u_obs / E = u^T + u^r / (1 + √(1/r))（distantClockSeenBy の r_d → ∞ 極限）。
+ */
+export function seenDistantFromInfinity(
+  T: number,
+  r: number,
+  r0: number,
+  uT: number,
+  uR: number,
+): DistantInfinityView {
+  const elapsedDistant = ingoingNullInvariant(T, r) - ingoingPart(r0);
+  const freqRatio = uT + uR / (1 + Math.sqrt(1 / r));
+  return { elapsedDistant, freqRatio };
+}

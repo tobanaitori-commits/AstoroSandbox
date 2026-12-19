@@ -51,15 +51,17 @@ describe('相互作用の規則表（ADR 0044）', () => {
     expect(contactOutcome(planet(1e-20, 0.1 * KM), planet()).absorber).toBe(1);
   });
 
-  it('表にない組は未計算：恒星どうし・惑星どうし（巨大衝突）・中性子星どうし・彗星どうし', () => {
+  it('表にない組は未計算：恒星どうし・惑星どうし（巨大衝突）・彗星どうし・恒星と中性子星', () => {
     expect(contactOutcome(star(), star()).outcome).toBe('uncomputed');
     expect(contactOutcome(planet(), planet()).outcome).toBe('uncomputed');
-    expect(contactOutcome(ns, ns).outcome).toBe('uncomputed');
     expect(contactOutcome(comet, comet).outcome).toBe('uncomputed');
     expect(contactOutcome(star(), ns).outcome).toBe('uncomputed');
   });
 
-  it('BH どうしは合体（6D-2 で適用）', () => {
+  it('BH どうし・中性子星どうしは合体（6D-2 / ADR 0087）', () => {
     expect(contactOutcome(bh(10), bh(20)).outcome).toBe('merge');
+    const nsRes = contactOutcome(ns, ns);
+    expect(nsRes.outcome).toBe('merge');
+    expect(nsRes.rule?.id).toBe('ns_ns_merge');
   });
 });

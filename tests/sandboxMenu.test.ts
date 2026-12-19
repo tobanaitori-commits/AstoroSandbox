@@ -51,6 +51,21 @@ describe('sandbox の右クリックのメニュー', () => {
     expect(typeof circ === 'object' && 'disabled' in circ && circ.disabled).toBe(true);
   });
 
+  it('天体の上：別の天体に入れ替える（質量はそのまま／標準の値で、ADR 0064）', () => {
+    const sent: [string, unknown][] = [];
+    const items = buildSandboxMenu(ctx(sunState, sent), { target: { kind: 'body', index: 7 }, point: null, normal: null });
+    const rep = items.find((m) => labelOf(m) === 'sandbox.menu.replace');
+    if (!rep || typeof rep !== 'object' || !('children' in rep)) throw new Error('no replace');
+    const bh = rep.children.find((m) => labelOf(m) === 'sandbox.classes.black_hole');
+    if (!bh || typeof bh !== 'object' || !('children' in bh)) throw new Error('no bh');
+    const keep = bh.children[0];
+    if (typeof keep !== 'object' || !('action' in keep)) throw new Error('no action');
+    keep.action();
+    expect(sent).toEqual([['replace', { id: 7, class: 'black_hole', keepMass: 1 }]]);
+    const probe = rep.children.find((m) => labelOf(m) === 'sandbox.classes.probe');
+    expect(probe && typeof probe === 'object' && 'action' in probe).toBe(true);
+  });
+
   it('天体の上：追う・円軌道にする・コピー・外す', () => {
     const sent: [string, unknown][] = [];
     const items = buildSandboxMenu(ctx(sunState, sent), { target: { kind: 'body', index: 7 }, point: null, normal: null });
@@ -70,6 +85,28 @@ describe('sandbox の右クリックのメニュー', () => {
     });
     expect(items.some((m) => typeof m === 'object' && 'header' in m && m.header === 'sandbox.pick.edgeOn')).toBe(true);
     expect(items.some((m) => labelOf(m) === 'sandbox.menu.addNearCenter')).toBe(true);
+  });
+
+  it('地上視点の空の右クリックでは「この座標を望遠鏡で覗く」「この座標へ導入・追尾」を出す', () => {
+    const sent: [string, unknown][] = [];
+    const groundState: Record<string, TelemetryValue> = {
+      ...sunState,
+      standOn: 3,
+      standKind: 'rocky',
+      scopeOn: false,
+    };
+    const info: PickInfo = {
+      target: null,
+      point: null,
+      normal: null,
+      sky: { raDeg: 101.25, decDeg: -16.75, azDeg: 180, altDeg: 35 },
+    };
+    const items = buildSandboxMenu(ctx(groundState, sent), info);
+    expect(items.some((m) => labelOf(m) === 'sandbox.menu.placeKind(sandbox.classes.planet)')).toBe(false);
+    const peek = items.find((m) => labelOf(m) === 'sandbox.menu.peekCoordScope');
+    expect(peek && typeof peek === 'object' && 'action' in peek).toBe(true);
+    if (peek && typeof peek === 'object' && 'action' in peek) peek.action();
+    expect(sent[0]).toEqual(['pointRaDec', { raDeg: 101.25, decDeg: -16.75, instant: 1, scope: 1 }]);
   });
 });
 

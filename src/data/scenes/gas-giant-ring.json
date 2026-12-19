@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Saturn",
       "class": "planet",
       "mass": 0.0002859321528,
       "radius": 0.086629294236,

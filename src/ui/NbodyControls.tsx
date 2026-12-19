@@ -13,7 +13,7 @@ import {
 import type { TranslateFn } from '../i18n';
 import { INTEGRATOR_KINDS } from '../physics/nbodyIntegrators';
 import { ValueSlider } from './CometControls';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -31,7 +31,7 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
   const audio = s.audio === true;
   const jet = s.jet !== false;
   const preset = NBODY_PRESETS.find((p) => p.id === s.preset);
-  const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
+  const note = (key: string) => <Note>{t(key)}</Note>;
 
   return (
     <Panel title={t('experiments.nbodyLab.title')}>

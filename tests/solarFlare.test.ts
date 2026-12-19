@@ -2,16 +2,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   FLARE_BACKGROUND,
+  LOOP_COOLING,
   RIBBON_START_KM,
   RIBBON_TAU_S,
   flareGoesFlux,
+  flareFade,
   flareImpulsive,
   flarePhase,
+  flareShowEndS,
   flareShape,
   flareState,
   flareTimescales,
   loopAgeS,
   loopBandWeights,
+  loopFormationWeight,
   ribbonHalfLengthKm,
   ribbonHalfSepKm,
   ribbonSpeedKmS,
@@ -149,5 +153,31 @@ describe('フレアの場所', () => {
     const f = flareSiteFrame([0, 0, 1], 10);
     const o = flareObserverDir(f.site, f.axis, 0.09, 0.7);
     expect(Math.acos(dot(o, f.site))).toBeCloseTo(0.09, 9);
+  });
+});
+
+describe('終わり方（ユーザーの指摘 2026-12-12「打ち出したあとにピタッと消える」）', () => {
+  it('描く終わりは極大 + 減衰の 6 倍 + Hα のループが冷えきる時間。強いフレアほど長い', () => {
+    const m1 = flareShowEndS(1e-5);
+    const { riseS, decayS } = flareTimescales(1e-5);
+    expect(m1).toBeCloseTo(2 * riseS + 6 * decayS + LOOP_COOLING.haPeakS + 2 * LOOP_COOLING.haWidthS, 6);
+    expect(flareShowEndS(1e-3)).toBeGreaterThan(m1);
+  });
+  it('薄め方は終わりの 75 % から 0 へなめらか（段がない）', () => {
+    const end = flareShowEndS(1e-4);
+    expect(flareFade(1e-4, 0)).toBe(1);
+    expect(flareFade(1e-4, 0.7 * end)).toBe(1);
+    expect(flareFade(1e-4, end)).toBe(0);
+    let prev = 1;
+    for (let k = 0; k <= 100; k++) {
+      const v = flareFade(1e-4, 0.75 * end + (k / 100) * 0.25 * end);
+      expect(prev - v).toBeLessThan(0.05);
+      prev = v;
+    }
+  });
+  it('ループのでき方の重み：極大までは 1、その後は減衰の時間で弱まる', () => {
+    const { riseS, decayS } = flareTimescales(1e-4);
+    expect(loopFormationWeight(1e-4, riseS)).toBe(1);
+    expect(loopFormationWeight(1e-4, 2 * riseS + decayS)).toBeCloseTo(Math.exp(-1), 9);
   });
 });

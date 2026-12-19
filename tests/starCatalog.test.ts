@@ -12,6 +12,7 @@ import {
   dsoTileBasis,
   dsoTileUv,
   milkyWayImageUv,
+  MW_IMAGE_ROTATION,
   buildStarCells,
   cubeFaceCell,
   decodeStarCatalog,
@@ -201,5 +202,28 @@ describe('dsoSkyIndex（空の向き → 深宇宙天体の画像の区画）', 
     // 区画から遠いマスは空
     const far = dsoSkyCell(raDecToVec(200 * d2r, -60 * d2r));
     expect(cells[(far[1] * DSO_INDEX_W + far[0]) * DSO_INDEX_K]).toBe(-1);
+  });
+});
+
+describe('MW_IMAGE_ROTATION（天の川の画像の座標の向きの補正、ADR 0074）', () => {
+  const R = MW_IMAGE_ROTATION;
+  const deg = Math.PI / 180;
+  const apply = (v: number[]) => [0, 1, 2].map((i) => R[i * 3] * v[0] + R[i * 3 + 1] * v[1] + R[i * 3 + 2] * v[2]);
+  const vec = (l: number, b: number) => [Math.cos(b) * Math.cos(l), Math.cos(b) * Math.sin(l), Math.sin(b)];
+  it('回転（直交・行列式 1）で、角度は約 3.8°', () => {
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        const d = R[i * 3] * R[j * 3] + R[i * 3 + 1] * R[j * 3 + 1] + R[i * 3 + 2] * R[j * 3 + 2];
+        expect(d).toBeCloseTo(i === j ? 1 : 0, 5);
+      }
+    }
+    const angle = Math.acos((R[0] + R[4] + R[8] - 1) / 2) / deg;
+    expect(angle).toBeGreaterThan(3.5);
+    expect(angle).toBeLessThan(4.1);
+  });
+  it('M31（l = 121.17°, b = −21.57°）は、画像の中で M31 が写っている所（l ≈ 117.6°, b ≈ −23.3°）を引く', () => {
+    const q = apply(vec(121.174 * deg, -21.573 * deg));
+    expect(Math.atan2(q[1], q[0]) / deg).toBeCloseTo(117.56, 0);
+    expect(Math.asin(q[2]) / deg).toBeCloseTo(-23.31, 0);
   });
 });

@@ -318,10 +318,10 @@ export class ExactView {
     const prevClear = new THREE.Color();
     renderer.getClearColor(prevClear);
     const prevAlpha = renderer.getClearAlpha();
-    renderer.setClearColor(0x000000, 0);
+    // 背景は alpha=1、前景の遮蔽天体は alpha=0 を書き込み、近接描画側が星や銀河の重ね描きをマスクできるようにする
+    renderer.setClearColor(0x000000, 1);
     colorBuffer.setMask(true);
-    gl.colorMask(true, true, true, false);
-    colorBuffer.setLocked(true);
+    gl.colorMask(true, true, true, true);
     try {
       this.cubeCamera!.position.set(0, 0, 0);
       this.cubeCamera!.update(renderer, scene);

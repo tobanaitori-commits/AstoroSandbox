@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Star A",
       "class": "star",
       "initialMass": 1,
       "ageYr": 4600000000.0,
@@ -21,7 +21,7 @@
     },
     {
       "id": 2,
-      "name": "",
+      "name": "Star B",
       "class": "star",
       "initialMass": 1,
       "ageYr": 4600000000.0,
@@ -38,7 +38,7 @@
     },
     {
       "id": 3,
-      "name": "",
+      "name": "Star C",
       "class": "star",
       "initialMass": 1,
       "ageYr": 4600000000.0,

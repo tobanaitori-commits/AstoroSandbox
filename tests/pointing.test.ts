@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { altAzOf, formatDec, formatRa, raDecOf, sandboxDirFromRaDec, slewStep } from '../src/world/pointing';
+import {
+  altAzOf,
+  jogRaDec,
+  jogSpanDeg,
+  raDecFieldStep,
+  decDegToDms,
+  dmsToDecDeg,
+  formatDec,
+  formatRa,
+  hmsToRaDeg,
+  raDecOf,
+  raDegToHms,
+  sandboxDirFromRaDec,
+  slewStep,
+  stepRaDecDeg,
+} from '../src/world/pointing';
 
 const DEG = Math.PI / 180;
 const local = { east: [1, 0, 0], north: [0, 0, -1], up: [0, 1, 0] };
@@ -54,5 +69,80 @@ describe('導入（slewStep）', () => {
   it('方位は近い向きへ回る（350° → 10° は 20° 分）', () => {
     const s = slewStep({ yaw: 350 * DEG, pitch: 0 }, { yaw: 10 * DEG, pitch: 0 }, 5 * DEG);
     expect(s.yaw / DEG).toBeCloseTo(355, 9);
+  });
+});
+
+describe('赤経・赤緯の変換と微動 (HMS/DMS/stepRaDecDeg)', () => {
+  it('raDegToHms / hmsToRaDeg と decDegToDms / dmsToDecDeg が往復する', () => {
+    const ra = 101.28722;
+    const hms = raDegToHms(ra);
+    expect(hms).toEqual({ h: 6, m: 45, s: 9 });
+    expect(hmsToRaDeg(hms.h, hms.m, hms.s)).toBeCloseTo(ra, 2);
+
+    const dec = -16.71612;
+    const dms = decDegToDms(dec);
+    expect(dms).toEqual({ sign: -1, d: 16, m: 42, s: 58 });
+    expect(dmsToDecDeg(dms.sign, dms.d, dms.m, dms.s)).toBeCloseTo(dec, 2);
+  });
+
+  it('stepRaDecDeg は RA を 0..360° で折り返し、Dec を ±90° に丸める', () => {
+    expect(stepRaDecDeg(359.5, 89.5, 1.0, 2.0)).toEqual({ raDeg: 0.5, decDeg: 90 });
+    expect(stepRaDecDeg(0.5, -89.5, -1.5, -2.0)).toEqual({ raDeg: 359, decDeg: -90 });
+  });
+});
+
+describe('宇宙での導入（ADR 0089）：カメラの位置を変えずに向きだけ回す', () => {
+  it('注視点を目標の向きに置き直し、カメラの位置は保つ', async () => {
+    const { spaceAimPose, orbitOffsetDir, normalizeOrbitAngles } = await import('../src/world/pointing');
+    const cam = [3, -2, 5];
+    const dist = 7;
+    for (const d of [
+      [1, 0, 0],
+      [0, 0, -1],
+      [0.3, 0.9, -0.2],
+      [-0.5, -0.7, 0.4],
+    ]) {
+      const pose = spaceAimPose(cam, dist, d);
+      const off = orbitOffsetDir(pose.yaw, pose.pitch);
+      // 位置 = 注視点 + 距離 × 向き が元のカメラの位置
+      const pos = [pose.target[0] + off[0] * dist, pose.target[1] + off[1] * dist, pose.target[2] + off[2] * dist];
+      for (let i = 0; i < 3; i++) expect(pos[i]).toBeCloseTo(cam[i], 9);
+      // 視線（カメラ → 注視点）が目標の向き
+      const l = Math.hypot(d[0], d[1], d[2]);
+      for (let i = 0; i < 3; i++) expect(-off[i]).toBeCloseTo(d[i] / l, 9);
+    }
+    // 極を越えたピッチ（自由なピッチ）を、同じ向きの ±90° の中へ戻す
+    const n = normalizeOrbitAngles(0.4, 2.0);
+    const a = orbitOffsetDir(0.4, 2.0);
+    const b = orbitOffsetDir(n.yaw, n.pitch);
+    expect(Math.abs(n.pitch)).toBeLessThanOrEqual(Math.PI / 2);
+    for (let i = 0; i < 3; i++) expect(b[i]).toBeCloseTo(a[i], 9);
+  });
+});
+
+describe('赤経・赤緯をホイールとスライダーで合わせる（ADR 0091）', () => {
+  it('raDecFieldStep: each field moves by one of its own units', () => {
+    expect(raDecFieldStep('raH')).toEqual({ dRaDeg: 15, dDecDeg: 0 });
+    expect(raDecFieldStep('raM')).toEqual({ dRaDeg: 0.25, dDecDeg: 0 });
+    expect(raDecFieldStep('raS').dRaDeg).toBeCloseTo(15 / 3600, 12);
+    expect(raDecFieldStep('decD')).toEqual({ dRaDeg: 0, dDecDeg: 1 });
+    expect(raDecFieldStep('decM').dDecDeg).toBeCloseTo(1 / 60, 12);
+    expect(raDecFieldStep('decS').dDecDeg).toBeCloseTo(1 / 3600, 12);
+  });
+
+  it('jogRaDec: the RA offset is an angle on the sky (÷ cos δ), wraps RA and clamps Dec', () => {
+    const a = jogRaDec({ raDeg: 100, decDeg: 60 }, 1, 0);
+    expect(a.raDeg).toBeCloseTo(102, 9);
+    expect(a.decDeg).toBe(60);
+    expect(jogRaDec({ raDeg: 359.5, decDeg: 0 }, 1, 0).raDeg).toBeCloseTo(0.5, 9);
+    expect(jogRaDec({ raDeg: 10, decDeg: 89.5 }, 0, 2).decDeg).toBe(90);
+    // 極の近くでも RA が飛びすぎない（cos δ は 0.1 まで）
+    expect(jogRaDec({ raDeg: 10, decDeg: 89.9 }, 1, 0).raDeg).toBeCloseTo(20, 9);
+  });
+
+  it('jogSpanDeg: half range is five fields of view, bounded to [1′, 30°]', () => {
+    expect(jogSpanDeg(1.9)).toBeCloseTo((5 * 1.9) / 60, 12);
+    expect(jogSpanDeg(0.05)).toBeCloseTo(1 / 60, 12);
+    expect(jogSpanDeg(60 * 20)).toBe(30);
   });
 });

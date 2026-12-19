@@ -11,7 +11,7 @@
  * を UTF-8 にして base64url（=なし）にする。数は有効数字 10 桁。単位系は scene.ts と同じ太陽単位（位置 R☉、速度 R☉/t₀、質量 M☉）。
  * 読み取りは parseScene を通す（範囲に収め、知らない種類・壊れた要素は捨てる）。壊れた符号は null。例外は投げない。
  */
-import type { BodyClass } from './bodies';
+import { COMET_SPLIT_KEYS, PLANET_ATMO_KEYS, PLANET_MAG_KEYS, PLANET_RING_KEYS, RING_DEFAULTS, type BodyClass } from './bodies';
 import { parseScene, serializeScene, type SceneDoc } from './scene';
 
 /** これより長い符号は読まない（URL の長さの目安。天体 32 個でも約 6,000 文字） */
@@ -70,10 +70,42 @@ const PARAMS_V5: Record<BodyClass, readonly string[]> = {
 };
 
 /** 種類ごとのパラメータの並び（v6、ADR 0040：自転軸の黄経） */
-const PARAMS: Record<BodyClass, readonly string[]> = {
+const PARAMS_V6: Record<BodyClass, readonly string[]> = {
   ...PARAMS_V5,
   planet: ['mass', 'radius', 'flattening', 'rotationHours', 'ring', 'obliquityDeg', 'spinPhaseDeg', 'poleLonDeg'],
 };
+
+/** 種類ごとのパラメータの並び（v7、ADR 0075：彗星の分裂。書いていない値は 0） */
+const PARAMS_V7: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V6,
+  comet: ['radiusKm', 'absMag', 'activityN', 'dust', ...COMET_SPLIT_KEYS],
+};
+
+/** 種類ごとのパラメータの並び（v8、ADR 0076 追記 4：恒星が質量移動で失った質量。書いていない値は 0） */
+const PARAMS_V8: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V7,
+  star: ['initialMass', 'ageYr', 'massLost'],
+};
+
+/** 種類ごとのパラメータの並び（v9：惑星の環の一般化パラメータ。書いていない値は RING_DEFAULTS） */
+const PARAMS_V9: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V8,
+  planet: [...PARAMS_V8.planet, ...PLANET_RING_KEYS],
+};
+
+/** 種類ごとのパラメータの並び（v10：惑星の大気・磁場パラメータ。未指定は -1、成分は 0） */
+const PARAMS_V10: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V9,
+  planet: [...PARAMS_V9.planet, ...PLANET_ATMO_KEYS, 'magField', 'magTiltDeg'],
+};
+
+/** 種類ごとのパラメータの並び（v11：オーロラの発生形態 magMode を追加。未指定・自動は 0） */
+const PARAMS: Record<BodyClass, readonly string[]> = {
+  ...PARAMS_V10,
+  planet: [...PARAMS_V9.planet, ...PLANET_ATMO_KEYS, ...PLANET_MAG_KEYS],
+};
+
+const PLANET_RING_DEFAULT_ARRAY = [RING_DEFAULTS.inner, RING_DEFAULTS.outer, RING_DEFAULTS.opacity, RING_DEFAULTS.ice] as const;
 
 const r10 = (x: number) => Number(x.toPrecision(10));
 
@@ -103,12 +135,22 @@ export function encodeSceneCode(doc: SceneDoc): string {
       spec.id,
       ABBR[spec.class],
       spec.name,
-      ...PARAMS[spec.class].map((k) => r10(rec[k])),
+      ...PARAMS[spec.class].map((k, i) => {
+        if (spec.class === 'planet') {
+          if (i >= PARAMS_V9.planet.length) {
+            return r10(rec[k] ?? (k === 'atmoComp' || k === 'magMode' ? 0 : -1));
+          }
+          if (i >= PARAMS_V8.planet.length) {
+            return r10(rec[k] ?? PLANET_RING_DEFAULT_ARRAY[i - PARAMS_V8.planet.length]);
+          }
+        }
+        return r10(rec[k] ?? 0);
+      }),
       ...position.map(r10),
       ...velocity.map(r10),
     ];
   });
-  const short: Record<string, unknown> = { v: 6, p: doc.gravity.onePN ? 1 : 0, b };
+  const short: Record<string, unknown> = { v: 11, p: doc.gravity.onePN ? 1 : 0, b };
   // 2.5PN の放射反作用（ADR 0044 §3）
   if (doc.gravity.radiationReaction) short.rr = 1;
   if (doc.view) {
@@ -154,8 +196,24 @@ export function decodeSceneCode(code: string): SceneDoc | null {
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if ((r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6) || !Array.isArray(r.b)) return null;
-  const params = r.v === 1 ? PARAMS_V1 : r.v === 2 ? PARAMS_V2 : r.v === 3 ? PARAMS_V3 : r.v === 4 ? PARAMS_V4 : r.v === 5 ? PARAMS_V5 : PARAMS;
+  if (
+    (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6 && r.v !== 7 && r.v !== 8 && r.v !== 9 && r.v !== 10 && r.v !== 11) ||
+    !Array.isArray(r.b)
+  ) {
+    return null;
+  }
+  const params =
+    r.v === 1 ? PARAMS_V1
+      : r.v === 2 ? PARAMS_V2
+        : r.v === 3 ? PARAMS_V3
+          : r.v === 4 ? PARAMS_V4
+            : r.v === 5 ? PARAMS_V5
+              : r.v === 6 ? PARAMS_V6
+                : r.v === 7 ? PARAMS_V7
+                  : r.v === 8 ? PARAMS_V8
+                    : r.v === 9 ? PARAMS_V9
+                      : r.v === 10 ? PARAMS_V10
+                        : PARAMS;
   const bodies: Record<string, unknown>[] = [];
   for (const e of r.b) {
     if (!Array.isArray(e) || e.length < 9) continue;
@@ -164,7 +222,14 @@ export function decodeSceneCode(code: string): SceneDoc | null {
     const keys = params[cls];
     if (e.length !== 3 + keys.length + 6) continue;
     const body: Record<string, unknown> = { id: e[0], class: cls, name: e[2] };
-    keys.forEach((k, i) => (body[k] = e[3 + i]));
+    keys.forEach((k, i) => {
+      const val = e[3 + i];
+      if (cls === 'planet' && i >= PARAMS_V9.planet.length) {
+        if (typeof val === 'number' && (k === 'atmoComp' || k === 'magMode' ? val > 0 : val >= 0)) body[k] = val;
+      } else {
+        body[k] = val;
+      }
+    });
     const o = 3 + keys.length;
     body.position = e.slice(o, o + 3);
     body.velocity = e.slice(o + 3, o + 6);

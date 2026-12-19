@@ -13,7 +13,7 @@ import {
 import type { CaptureSubtitleData, EngineTelemetry } from '../core/types';
 import type { TranslateFn } from '../i18n';
 import { formatValue, translateTelemetryString } from './format';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton, DangerButton } from './primitives';
 
 /**
  * 撮影モード UI（Milestone 1C, SPEC §9.2）。状態は CaptureController（React の外）にあり、ここでは購読と操作のみ。
@@ -106,9 +106,9 @@ export function CaptureOverlay({ controller, state, t }: { controller: CaptureCo
       <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t('capture.title')}</h2>
       <CaptureProgressView controller={controller} state={state} t={t} />
       <div className="mt-2">
-        <ToggleButton active={false} onClick={() => controller.cancel()}>
+        <ActionButton onClick={() => controller.cancel()}>
           {t('capture.cancel')}
-        </ToggleButton>
+        </ActionButton>
       </div>
     </div>
   );
@@ -250,7 +250,7 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
               </ToggleButton>
             ))}
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('capture.samplesHint')}</p>
+          <Note>{t('capture.samplesHint')}</Note>
 
           <label className="mt-2 block text-[11px] text-slate-400">
             <span className="flex justify-between gap-2">
@@ -311,9 +311,9 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
                 }}
               />
             </label>
-            <ToggleButton active={false} disabled={active || !tel.captureSupported} onClick={addKeyframe}>
+            <ActionButton onClick={addKeyframe} disabled={active || !tel.captureSupported}>
               {t('capture.addKeyframe')}
-            </ToggleButton>
+            </ActionButton>
           </div>
           <KeyframeList
             keyframes={state.keyframes}
@@ -328,34 +328,30 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
                 {t('capture.stopPreview')}
               </ToggleButton>
             ) : (
-              <ToggleButton active={false} disabled={active || state.keyframes.length === 0} onClick={() => controller.previewPath()}>
+              <ActionButton onClick={() => controller.previewPath()} disabled={active || state.keyframes.length === 0}>
                 {t('capture.previewPath')}
-              </ToggleButton>
+              </ActionButton>
             )}
-            <ToggleButton active={false} disabled={active || state.keyframes.length === 0} onClick={() => controller.clearKeyframes()}>
+            <DangerButton onClick={() => controller.clearKeyframes()} disabled={active || state.keyframes.length === 0}>
               {t('capture.clearKeyframes')}
-            </ToggleButton>
+            </DangerButton>
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-slate-500">{t('capture.keyframesHint')}</p>
+          <Note>{t('capture.keyframesHint')}</Note>
 
           <SubHeading>{t('capture.export')}</SubHeading>
           {active ? (
             <>
               <CaptureProgressView controller={controller} state={state} t={t} />
               <div className="mt-2">
-                <ToggleButton active={false} onClick={() => controller.cancel()}>
+                <ActionButton onClick={() => controller.cancel()}>
                   {t('capture.cancel')}
-                </ToggleButton>
+                </ActionButton>
               </div>
             </>
           ) : (
-            <ToggleButton
-              active={false}
-              disabled={!canStart}
-              onClick={() => void controller.start((d, tv) => formatSubtitleLines(d, tv, t))}
-            >
+            <ActionButton onClick={() => void controller.start((d, tv) => formatSubtitleLines(d, tv, t))} disabled={!canStart}>
               {t('capture.start', { frames: total })}
-            </ToggleButton>
+            </ActionButton>
           )}
 
           {state.phase === 'done' && state.result && (
@@ -378,12 +374,12 @@ export function CapturePanel({ controller, tel, t }: { controller: CaptureContro
           )}
           {(state.phase === 'done' || state.phase === 'cancelled' || state.phase === 'error') && (
             <div className="mt-1">
-              <ToggleButton active={false} onClick={() => controller.dismissResult()}>
+              <ActionButton onClick={() => controller.dismissResult()}>
                 {t('capture.dismiss')}
-              </ToggleButton>
+              </ActionButton>
             </div>
           )}
-          <p className="mt-2 text-[10px] leading-snug text-slate-500">{t('capture.deterministicNote')}</p>
+          <Note className="mt-2">{t('capture.deterministicNote')}</Note>
         </div>
       )}
     </Panel>

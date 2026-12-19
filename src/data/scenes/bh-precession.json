@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Sagittarius A*",
       "class": "black_hole",
       "mass": 4152000.0,
       "spin": 0,
@@ -21,7 +21,7 @@
     },
     {
       "id": 2,
-      "name": "",
+      "name": "White Dwarf",
       "class": "white_dwarf",
       "mass": 1,
       "radiusKm": 0,

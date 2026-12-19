@@ -301,7 +301,10 @@ void main() {
       col += coma;
     }
   }
-  if (col.r + col.g + col.b <= 0.0) discard;
+  // 半精度の描画先（上限 65504）があふれて無限大になると、TAA・ブルームで画面全体が NaN（真っ黒）に広がる。
+  // 画素が小さい（画面の解像度・望遠鏡）ほどコマの中心の 1/ρ が大きいので、表示の上限で切る。NaN も捨てる
+  if (any(isnan(col)) || col.r + col.g + col.b <= 0.0) discard;
+  col = min(col, vec3(4000.0));
   fragColor = sbOutput(col, 1.0);
 }
 `;

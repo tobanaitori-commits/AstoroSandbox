@@ -147,7 +147,12 @@ uniform float uRotation;     // 模様の自転角 [rad]
 uniform vec4 uSpots[${SPOT_COUNT}];
 uniform float uSpotStrength;
 uniform float uCut;          // 1：第 1 象限を切り欠く（内部断面）
+uniform mat3 uSiteRot;       // 光球に立つ視点：足元の座標系 → 日面の向き（模様・黒点を太陽の表面に固定する、ADR 0083）。ほかは単位行列
+uniform float uHoleLocal;    // 光球に立つ視点のコロナホールの強さ（ADR 0083）。負なら球の極から決める（俯瞰・断面）
 uniform float uGranBoost;    // 粒状斑の温度の幅：0 前の弱い幅（俯瞰）、1 観測どおり（光球に立つ視点）
+uniform float uStarTeffK;    // 恒星の有効温度 [K]（全進化段階・全質量対応）
+uniform float uStarGranScale;// 対流セルの細かさの倍率（巨星ほど小さく大きなセル）
+uniform float uStarContrast; // 対流コントラストの倍率
 ${FLARE_UNIFORMS}
 uniform vec4 uFlareSpots[2]; // フレアの活動領域の δ 型の黒点の対（n の座標系）
 in vec3 vObj;
@@ -190,7 +195,7 @@ void main() {
   float mu = clamp(dot(n, view), 0.0, 1.0);
   float cr = cos(uRotation);
   float sr = sin(uRotation);
-  vec3 q = vec3(cr * n.x - sr * n.z, n.y, sr * n.x + cr * n.z);
+  vec3 q = uSiteRot * vec3(cr * n.x - sr * n.z, n.y, sr * n.x + cr * n.z);
 
   // 黒点：本影・半影（繊維状）と、周囲の活動領域の重み
   float umbra = 0.0;
@@ -211,7 +216,7 @@ void main() {
   vec4 fr = flareRibbons(n);
 
   // 粒状斑：明るい上昇流のセルと暗い下降流のレーン。1 ピクセル未満になる所は平均値へ
-  vec3 cp = q * uCellScale;
+  vec3 cp = q * uCellScale * max(uStarGranScale, 0.08);
   float aa = smoothstep(0.35, 1.1, length(fwidth(cp)));
   vec3 cell = sunCells(cp, uTime * 0.9);
   // 温度の幅は観測に合わせる：粒の中心 ≈ 6100 K、間の暗い筋 ≈ 5300 K（可視の連続光でコントラスト ≈ 15〜20 %、
@@ -226,19 +231,22 @@ void main() {
   lane = mix(lane0, lane, uGranBoost);
   gran = mix(gran, 0.0, aa);
   float mottle = p1Fbm(q * 3.0 * uFeatureScale + vec3(0.0, uTime * 0.004, 0.0), 4) - 0.5;
-  float T = ${f(SOLAR_EFFECTIVE_TEMP_K)} + gran + 120.0 * mottle;
-  T = mix(T, 5000.0 + 650.0 * (fibril - 0.5), penumbra);
-  T = mix(T, 3900.0, umbra);
+  float tRef = max(uStarTeffK, 1200.0);
+  float tRatio = tRef / ${f(SOLAR_EFFECTIVE_TEMP_K)};
+  float T = tRef + (gran + 120.0 * mottle) * tRatio * uStarContrast;
+  T = mix(T, tRef * (0.866 + 0.11 * (fibril - 0.5)), penumbra);
+  T = mix(T, tRef * 0.675, umbra);
+  T = max(T, 1200.0);
 
   float limb = sunLimb(mu, uBand);
   vec3 col;
   if (uBand == 0) {
     // 周縁ほど高い（低温の）層が見えるので、色温度もわずかに下げる
-    col = p1BlackbodyChroma(T * (0.9 + 0.1 * mu)) * p1PlanckRatio(uBandTheta, T, ${f(SOLAR_EFFECTIVE_TEMP_K)}) * limb;
+    col = p1BlackbodyChroma(T * (0.9 + 0.1 * mu)) * p1PlanckRatio(uBandTheta, T, tRef) * limb;
     // 白色光フレアの核：衝撃相だけ、青白い連続光
     col += vec3(0.92, 0.96, 1.08) * uFlareLight.z * (fr.y + 0.3 * fr.x);
   } else if (uBand == 4) {
-    col = vec3(0.85 * p1PlanckRatio(uBandTheta, T, ${f(SOLAR_EFFECTIVE_TEMP_K)}) * limb);
+    col = vec3(0.85 * p1PlanckRatio(uBandTheta, T, tRef) * limb);
     col += vec3(0.6 * uFlareLight.z * fr.y);
   } else if (uBand == 1) {
     // Hα：彩層の細い繊維、明るいプラージュ、暗いフィラメント
@@ -266,7 +274,10 @@ void main() {
     col = vec3(I * limb);
   } else {
     // X 線：光学的に薄い高温コロナ。活動領域が明るく、コロナホール（極など）は暗い。周縁は明るくなる
-    float hole = max(smoothstep(0.72, 0.92, abs(q.y) + 0.3 * mottle), smoothstep(0.6, 0.7, p1Fbm(q * 0.9 + 3.3, 3)));
+    // 光球に立つ視点は足元が +y なので q.y で極を判定できない。立つ緯度の重み uHoleLocal を使い、縁を少しまだらにする
+    float hole = uHoleLocal < 0.0
+      ? max(smoothstep(0.72, 0.92, abs(q.y) + 0.3 * mottle), smoothstep(0.6, 0.7, p1Fbm(q * 0.9 + 3.3, 3)))
+      : uHoleLocal * smoothstep(0.15, 0.45, 0.5 + mottle + 0.5 * uHoleLocal);
     hole *= 1.0 - active_;
     float haze = p1Fbm(q * 6.0 * uFeatureScale + vec3(uTime * 0.01), 4);
     float knots = smoothstep(0.48, 0.72, p1Fbm(q * 19.0 * uFeatureScale - vec3(uTime * 0.02), 4));
@@ -353,11 +364,13 @@ uniform float uHalfSpan;
 uniform float uHeight;
 uniform float uWidth;
 uniform float uSeed;
+uniform float uGain;     // 立つ緯度による強さ（ADR 0083）。0 なら描かない
 uniform int uSteps;
 in vec3 vObj;
 in vec3 vWorld;
 
 void main() {
+  if (uGain <= 0.001) discard;
   vec3 wr = normalize(vWorld - cameraPosition);
   vec3 ro = uToLocal * (cameraPosition - uOrigin);
   vec3 rd = uToLocal * wr;
@@ -398,7 +411,7 @@ void main() {
     float strand = smoothstep(0.44, 0.68, p1Fbm(u, 3));
     acc += exp(-1.3 * d2) * (0.08 + 1.9 * strand) * smoothstep(-0.002, 0.004, q.y) * dt;
   }
-  float I = acc / uWidth;
+  float I = acc / uWidth * uGain;
   vec3 col;
   if (uBand == 0) col = vec3(1.0, 0.22, 0.3) * I * 0.16;
   else if (uBand == 1) col = vec3(I * 0.85);
@@ -428,6 +441,7 @@ uniform int uSteps;
 uniform vec4 uArc;       // x：s₀、y：V τ [rad]、z：τ [s]、w：始まりからの時間 [s]
 uniform vec4 uArcShape;  // x：長さの半分 L、y：ずれ（シア）、z：今のループの半径 s、w：明るさ
 uniform float uArcImp;   // 衝撃相（0〜1）
+uniform vec2 uArcForm;   // ループのでき方の重み：極大の時刻・減衰の時間 [s]（solarFlare.loopFormationWeight）
 in vec3 vObj;
 // ループの管の半径・並ぶ間隔 [R_sun]（約 800 km・2,800 km）と 1 区画の本数 [ILLUSTRATIVE]
 const float LOOP_W = 0.00115;
@@ -514,7 +528,9 @@ void main() {
         float dx = (xs - xk) / LOOP_W;
         float d2 = dr * dr + dx * dx;
         if (d2 > 6.0) continue;
-        float dens = exp(-d2) * (0.4 + 1.2 * h.z) * env;
+        // できた時刻のエネルギーの解放の速さで重みづけ（フレアが弱まるとループもできにくくなる）
+        float wk = tk <= uArcForm.x ? 1.0 : exp(-(tk - uArcForm.x) / max(uArcForm.y, 1.0));
+        float dens = exp(-d2) * (0.4 + 1.2 * h.z) * env * wk;
         vec3 bw = arcBands(tNow - tk);
         // Hα：足元へ落ちるコロナの雨の塊
         float rain = smoothstep(0.45, 0.8, p1Noise(vec3(arc * 7.0 - uTime * 0.08, cell * 1.7 + float(j) * 3.1, 2.2)));
@@ -543,6 +559,13 @@ in vec3 aBase;
 in vec3 aDir;
 in vec4 aShape; // 高さ, 半幅, 位相, 寿命 [s]
 uniform float uTime;
+uniform float uSpiculeHeight; // 立つ緯度による高さの倍率（コロナホールで長い、ADR 0083）
+// 立つ地点を動かすと足元の束が流れる（ADR 0083）：接平面の東・北（足元の座標系）と、地点の東・北への移動 [rad]。
+// 束は一辺 uSpicTile の正方形の繰り返しに置き、移動の分ずらして折り返す（折り返す縁は地平線の外）
+uniform vec3 uSpicEast;
+uniform vec3 uSpicNorth;
+uniform vec2 uSpicShift;
+uniform float uSpicTile;
 out float vAlong;
 out float vSide;
 out float vGrow;
@@ -550,9 +573,16 @@ void main() {
   float life = fract(uTime / aShape.w + aShape.z);
   float grow = max(sin(3.14159265 * life), 0.0);
   float s = position.y;
-  vec3 axis = normalize(aDir);
+  // 足元の点（太陽中心からの単位ベクトル n0 − (0,1,0)）を接平面の座標へ移し、ずらして折り返し、球面へ戻す
+  vec3 n0 = aBase + vec3(0.0, 1.0, 0.0);
+  vec2 t = vec2(dot(n0, uSpicEast), dot(n0, uSpicNorth)) / max(n0.y, 1e-3) - uSpicShift;
+  t = mod(t + 0.5 * uSpicTile, uSpicTile) - 0.5 * uSpicTile;
+  vec3 n1 = normalize(vec3(0.0, 1.0, 0.0) + t.x * uSpicEast + t.y * uSpicNorth);
+  vec3 base = n1 - vec3(0.0, 1.0, 0.0);
+  vec3 axis = normalize(normalize(aDir) - n0 + n1);
   vec3 bend = normalize(cross(axis, vec3(0.37, 0.0, 0.93)));
-  vec3 p = aBase + axis * (aShape.x * grow * s) + bend * (0.22 * aShape.x * s * s * sin(uTime * 0.8 + aShape.z * 40.0));
+  float hgt = aShape.x * uSpiculeHeight;
+  vec3 p = base + axis * (hgt * grow * s) + bend * (0.22 * hgt * s * s * sin(uTime * 0.8 + aShape.z * 40.0));
   vec3 side = cross(axis, normalize(cameraPosition - p));
   float len = length(side);
   side = len > 1e-5 ? side / len : bend;

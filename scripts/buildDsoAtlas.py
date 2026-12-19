@@ -4,6 +4,9 @@
   python -I scripts/buildDsoAtlas.py reproject <画像のフォルダ> <作業フォルダ> [hygdata_v41.csv]   # 1. 投影し直したタイル（星あり）と確認用の重ね描き
   （PixInsight の StarNet2 で <作業フォルダ>/tile_*.tif の星を除き、tile_*_starless.tif に保存する。stars='keep' の球状星団は除かない）
   python -I scripts/buildDsoAtlas.py pack <作業フォルダ> [hygdata_v41.csv]       # 2. 背景を引いてアトラスと目録へ
+  python -I scripts/buildDsoAtlas.py append-reproject <画像のフォルダ> <作業フォルダ> <id>  # 既存のアトラスに 1 件足す（SOURCES の末尾）：タイル
+  （StarNet2 で tile_NN_starless.tif を作る）
+  python -I scripts/buildDsoAtlas.py append-pack <作業フォルダ> <id>          # アトラスの下に足す（ほかの区画は画素を保つ、ADR 0071）
 
 入力：ESO・ESA/Hubble・NOIRLab の公開画像（CC BY 4.0）の publicationjpg（なければ large）。画像に埋め込まれた AVM（Astronomy Visualization Metadata 1.2）の
 Spatial.*（参照値・参照画素・縮尺・回転・参照の寸法、投影は TAN）で天球に合わせる。FITS の規約（画素は 1 始まり・左下が原点、
@@ -135,6 +138,8 @@ SOURCES = [
     ('ls-m102', 'Spindle Galaxy (M102, NGC 5866)', None),
     ('ls-m105', 'M105 (NGC 3379)', None),
     ('ls-m107', 'M107 (NGC 6171)', None, 'keep'),
+    # 以下は append-reproject・append-pack で既存のアトラスに 1 件ずつ足したもの（ADR 0071）
+    ('eso1248e', 'Rho Ophiuchi cloud complex', 'ESO/Digitized Sky Survey 2. Acknowledgement: Davide De Martin'),
 ]
 
 
@@ -166,6 +171,11 @@ CUTOUTS = {
     'ls-m105': {'ra': 161.9565, 'dec': 12.5814, 'ps': 1.898, 'layer': 'ls-dr10-grz'},
     'ls-m107': {'ra': 248.133, 'dec': -13.0528, 'ps': 3.516, 'layer': 'ls-dr10-grz', 'gray': True},
 }
+# 背景として引く縁の帯の明るさの百分位（既定 25）。ρ Oph の画像は縁まで暗黒星雲・反射星雲の淡い光があり、25 では丸い円盤が見えた（ADR 0071）
+FLOOR_PCT = {'eso1248e': 70}
+# 明るさを星表に合わせない区画（ADR 0072）。円錐星雲は HYG の「Cone nebula」の 4.1 等が実はクリスマスツリー星団（NGC 2264、
+# 星を除いた写真には写っていない）の明るさで、合わせると約 3.8 倍明るくなり、空に橙色の四角が浮いた
+NO_GAIN_MATCH = {'noao-04493'}
 # 元の画像の長い辺の上限（タイルは 1024 px なので十分。NOIRLab の 8000 px 級の画像のメモリを抑える）
 MAX_SRC = 4096
 
@@ -233,80 +243,83 @@ def vec_to_radec(d):
 def reproject(src_dir, work, hyg_csv=None):
     os.makedirs(work, exist_ok=True)
     stars = load_hyg_stars(hyg_csv)
-    meta = []
-    cutouts = CUTOUTS
-    for k, e in enumerate(SOURCES):
-        eso, name, credit, stars_mode = source(e)
-        path = os.path.join(src_dir, eso + '.jpg')
-        src = Image.open(path).convert('RGB')
-        if max(src.size) > MAX_SRC:
-            f = MAX_SRC / max(src.size)
-            src = src.resize((round(src.size[0] * f), round(src.size[1] * f)), Image.LANCZOS)
-        im = np.asarray(src).astype(np.float32)
-        h, w = im.shape[:2]
-        if eso in cutouts:
-            # 切り出し：中心が画像の中心、北が上・東が左の TAN（画素の角度は取得の値）
-            c = cutouts[eso]
-            a = {'ref': [c['ra'], c['dec']], 'pix': [(w + 1) / 2, (h + 1) / 2], 'scale': [-c['ps'] / 3600, c['ps'] / 3600], 'rot': 0.0, 'dim': [w, h]}
-            credit = credit or (DECAPS_CREDIT if c['layer'].startswith('decaps') else LS_CREDIT)
-            if c.get('gray'):
-                lum = im @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-                im = np.repeat(lum[..., None], 3, axis=2)
-            if c.get('blur'):
-                from scipy.ndimage import gaussian_filter
-                im = np.stack([gaussian_filter(im[..., ch], c['blur']) for ch in range(3)], -1)
-        else:
-            a = avm(path)
-            credit = credit or xmp_credit(path)
-        if not credit:
-            raise ValueError(f'{eso}: no credit')
-        wcs = Wcs(a, w, h)
-        # タイルの中心 = 画像の中心、幅 = 画像の長い辺の角度
-        cdir = wcs.pix_to_dir((w + 1) / 2, (h + 1) / 2)
-        ra0, dec0 = vec_to_radec(cdir)
-        c, e, n = basis(ra0, dec0)
-        # 幅：画像の縁（4 辺の点）が入る最小の正方形（北が上のタイルの座標で）
-        edge_pts = [(x, y) for x in np.linspace(1, w, 9) for y in (1, h)] + [(x, y) for y in np.linspace(1, h, 9) for x in (1, w)]
-        t = max(max(abs(q @ e), abs(q @ n)) / (q @ c) for q in (wcs.pix_to_dir(x, y) for x, y in edge_pts)) * 1.01
-        half = math.atan(t)
-        j, i = np.mgrid[0:TILE, 0:TILE]
-        u = (i + 0.5) / TILE
-        v = 1 - (j + 0.5) / TILE
-        xi = (0.5 - u) * 2 * t
-        eta = (v - 0.5) * 2 * t
-        d = c[None, None, :] + xi[..., None] * e + eta[..., None] * n
-        d = (d / np.linalg.norm(d, axis=-1, keepdims=True)).reshape(-1, 3)
-        px, py, _ = wcs.dirs_to_pix(d)
-        col = px - 1
-        row = h - py
-        out = np.zeros((TILE * TILE, 3), np.float32)
-        for ch in range(3):
-            out[:, ch] = map_coordinates(im[..., ch], [row, col], order=1, mode='constant', cval=0)
-        # 元の画像の縁から内側へ 12% でぼかして 0 へ（四角い縁を見せない）
-        edge = np.minimum.reduce([col, w - 1 - col, row, h - 1 - row]) / (0.12 * min(w, h))
-        alpha = np.clip(edge, 0, 1)
-        alpha = alpha * alpha * (3 - 2 * alpha)
-        out = out.reshape(TILE, TILE, 3)
-        alpha = alpha.reshape(TILE, TILE)
-        Image.fromarray(out.clip(0, 255).astype(np.uint8)).save(os.path.join(work, f'tile_{k:02d}.tif'))
-        np.save(os.path.join(work, f'alpha_{k:02d}.npy'), alpha.astype(np.float32))
-        # 確認用：星表の星（V < 9）を丸で重ねる
-        chk = Image.fromarray(out.clip(0, 255).astype(np.uint8))
-        dr = ImageDraw.Draw(chk)
-        for sd, mag in stars:
-            z = sd @ c
-            if z <= 0:
-                continue
-            uu = 0.5 - (sd @ e) / z / (2 * t)
-            vv = 0.5 + (sd @ n) / z / (2 * t)
-            if 0 <= uu <= 1 and 0 <= vv <= 1:
-                x, y = uu * TILE, (1 - vv) * TILE
-                r = 9 - mag
-                dr.ellipse([x - r - 4, y - r - 4, x + r + 4, y + r + 4], outline=(0, 255, 0))
-        chk.resize((512, 512)).save(os.path.join(work, f'check_{k:02d}.jpg'))
-        meta.append({'eso': eso, 'name': name, 'credit': credit, 'stars': stars_mode, 'ra': ra0, 'dec': dec0, 'tanHalf': t, 'tile': k})
-        print(f'{k:2d} {eso} {name}: ra {ra0:.4f} dec {dec0:.4f} width {math.degrees(2 * half):.3f} deg')
+    meta = [reproject_one(k, e, src_dir, work, stars) for k, e in enumerate(SOURCES)]
     json.dump(meta, open(os.path.join(work, 'meta.json'), 'w'), indent=1)
+
+
+def reproject_one(k, e, src_dir, work, stars):
+    """SOURCES の 1 行 → タイル k（tile_k.tif・alpha_k.npy・check_k.jpg）と目録の 1 件"""
+    cutouts = CUTOUTS
+    eso, name, credit, stars_mode = source(e)
+    path = os.path.join(src_dir, eso + '.jpg')
+    src = Image.open(path).convert('RGB')
+    if max(src.size) > MAX_SRC:
+        f = MAX_SRC / max(src.size)
+        src = src.resize((round(src.size[0] * f), round(src.size[1] * f)), Image.LANCZOS)
+    im = np.asarray(src).astype(np.float32)
+    h, w = im.shape[:2]
+    if eso in cutouts:
+        # 切り出し：中心が画像の中心、北が上・東が左の TAN（画素の角度は取得の値）
+        c = cutouts[eso]
+        a = {'ref': [c['ra'], c['dec']], 'pix': [(w + 1) / 2, (h + 1) / 2], 'scale': [-c['ps'] / 3600, c['ps'] / 3600], 'rot': 0.0, 'dim': [w, h]}
+        credit = credit or (DECAPS_CREDIT if c['layer'].startswith('decaps') else LS_CREDIT)
+        if c.get('gray'):
+            lum = im @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+            im = np.repeat(lum[..., None], 3, axis=2)
+        if c.get('blur'):
+            from scipy.ndimage import gaussian_filter
+            im = np.stack([gaussian_filter(im[..., ch], c['blur']) for ch in range(3)], -1)
+    else:
+        a = avm(path)
+        credit = credit or xmp_credit(path)
+    if not credit:
+        raise ValueError(f'{eso}: no credit')
+    wcs = Wcs(a, w, h)
+    # タイルの中心 = 画像の中心、幅 = 画像の長い辺の角度
+    cdir = wcs.pix_to_dir((w + 1) / 2, (h + 1) / 2)
+    ra0, dec0 = vec_to_radec(cdir)
+    c, e, n = basis(ra0, dec0)
+    # 幅：画像の縁（4 辺の点）が入る最小の正方形（北が上のタイルの座標で）
+    edge_pts = [(x, y) for x in np.linspace(1, w, 9) for y in (1, h)] + [(x, y) for y in np.linspace(1, h, 9) for x in (1, w)]
+    t = max(max(abs(q @ e), abs(q @ n)) / (q @ c) for q in (wcs.pix_to_dir(x, y) for x, y in edge_pts)) * 1.01
+    half = math.atan(t)
+    j, i = np.mgrid[0:TILE, 0:TILE]
+    u = (i + 0.5) / TILE
+    v = 1 - (j + 0.5) / TILE
+    xi = (0.5 - u) * 2 * t
+    eta = (v - 0.5) * 2 * t
+    d = c[None, None, :] + xi[..., None] * e + eta[..., None] * n
+    d = (d / np.linalg.norm(d, axis=-1, keepdims=True)).reshape(-1, 3)
+    px, py, _ = wcs.dirs_to_pix(d)
+    col = px - 1
+    row = h - py
+    out = np.zeros((TILE * TILE, 3), np.float32)
+    for ch in range(3):
+        out[:, ch] = map_coordinates(im[..., ch], [row, col], order=1, mode='constant', cval=0)
+    # 元の画像の縁から内側へ 12% でぼかして 0 へ（四角い縁を見せない）
+    edge = np.minimum.reduce([col, w - 1 - col, row, h - 1 - row]) / (0.12 * min(w, h))
+    alpha = np.clip(edge, 0, 1)
+    alpha = alpha * alpha * (3 - 2 * alpha)
+    out = out.reshape(TILE, TILE, 3)
+    alpha = alpha.reshape(TILE, TILE)
+    Image.fromarray(out.clip(0, 255).astype(np.uint8)).save(os.path.join(work, f'tile_{k:02d}.tif'))
+    np.save(os.path.join(work, f'alpha_{k:02d}.npy'), alpha.astype(np.float32))
+    # 確認用：星表の星（V < 9）を丸で重ねる
+    chk = Image.fromarray(out.clip(0, 255).astype(np.uint8))
+    dr = ImageDraw.Draw(chk)
+    for sd, mag in stars:
+        z = sd @ c
+        if z <= 0:
+            continue
+        uu = 0.5 - (sd @ e) / z / (2 * t)
+        vv = 0.5 + (sd @ n) / z / (2 * t)
+        if 0 <= uu <= 1 and 0 <= vv <= 1:
+            x, y = uu * TILE, (1 - vv) * TILE
+            r = 9 - mag
+            dr.ellipse([x - r - 4, y - r - 4, x + r + 4, y + r + 4], outline=(0, 255, 0))
+    chk.resize((512, 512)).save(os.path.join(work, f'check_{k:02d}.jpg'))
+    print(f'{k:2d} {eso} {name}: ra {ra0:.4f} dec {dec0:.4f} width {math.degrees(2 * half):.3f} deg')
+    return {'eso': eso, 'name': name, 'credit': credit, 'stars': stars_mode, 'ra': ra0, 'dec': dec0, 'tanHalf': t, 'tile': k}
 
 
 def load_hyg_stars(path, mag_limit=9):
@@ -372,6 +385,73 @@ def mask_catalog_stars(lin, m, stars):
     return lin
 
 
+def patch_rect(x0, y0, px, height):
+    """アトラスの中の区画の uv の範囲（v は上が 1、テクスチャの 1 行目が上）"""
+    return [round(v, 7) for v in (x0 / ATLAS_W, 1 - (y0 + px) / height, px / ATLAS_W, px / height)]
+
+
+# 星表の等級が仮の値（HYG の散光星雲の 10 など）とみなす下限（src/physics/starCatalog.ts の PLACEHOLDER_MAG と同じ）
+PLACEHOLDER_MAG = 9.95
+
+
+def best_key(o):
+    """明るさの合わせ先の選び方：等級が仮の値でない天体を先に、その中で長径の大きい順"""
+    return (o['mag'] < PLACEHOLDER_MAG, o['maj'])
+
+
+def pack_tile(m, px, work, dsos, stars):
+    """タイル 1 枚 → アトラスに置く px × px の画像（(L / max)^(1/2.2)）と目録の 1 件（rect なし）"""
+    k = m['tile']
+    keep = m.get('stars') == 'keep'
+    name = f'tile_{k:02d}.tif' if keep else f'tile_{k:02d}_starless.tif'
+    im = np.asarray(Image.open(os.path.join(work, name)).convert('RGB')).astype(np.float32) / 255
+    alpha = np.load(os.path.join(work, f'alpha_{k:02d}.npy'))
+    lin = np.power(im, 2.2)
+    if keep:
+        if not stars:
+            raise ValueError('pack: hygdata csv is needed for star clusters')
+        lin = mask_catalog_stars(lin, m, stars)
+    # 背景：縁のぼかしの帯（alpha 0.05〜0.6）の明るさの下から 25%（天の川の濃い所の画像では空そのものが明るく、
+    # 引かないと四角い枠が見えた）
+    band = (alpha > 0.05) & (alpha < 0.6)
+    floor = np.percentile(lin[band], FLOOR_PCT.get(m['eso'], CUTOUTS.get(m['eso'], {}).get('floor', 25)), axis=0)
+    lin = np.clip(lin - floor, 0, None) * alpha[..., None]
+    mx = float(lin.max())
+    small = np.stack([np.asarray(Image.fromarray(lin[..., ch] / mx, mode='F').resize((px, px), Image.LANCZOS)) for ch in range(3)], -1)
+    img = np.power(np.clip(small, 0, 1), 1 / 2.2)
+    # 画像に写っている星表の深宇宙天体（中心がタイルの内側で 2′ 以上）は四角形を重ねない
+    c, e, n = basis(m['ra'], m['dec'])
+    hide = []
+    best = None
+    for o in dsos:
+        ra, dec = math.radians(o['ra']), math.radians(o['dec'])
+        d = np.array([math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)])
+        z = d @ c
+        if z <= 0 or o['maj'] < 2:
+            continue
+        # 星を除いた区画では星団も消えている（ρ Oph の NGC 6144）ので、星表の星団の印は残す
+        if not keep and o.get('kind') in ('globular', 'open'):
+            continue
+        uu = 0.5 - (d @ e) / z / (2 * m['tanHalf'])
+        vv = 0.5 + (d @ n) / z / (2 * m['tanHalf'])
+        if 0.08 < uu < 0.92 and 0.08 < vv < 0.92:
+            hide.append(o['name'])
+            # 明るさの合わせ先：画像の中でいちばん大きい天体。その円（半径 √(長径·短径)/2）の中の L / max の平均
+            r = math.radians(math.sqrt(o['maj'] * max(o['min'], 1e-3)) / 2 / 60)
+            if best is None or best_key(o) > best_key(best):
+                jj, ii = np.mgrid[0:TILE, 0:TILE]
+                cx = uu * TILE
+                cy = (1 - vv) * TILE
+                rp = math.tan(r) / (2 * m['tanHalf']) * TILE
+                mask = (ii + 0.5 - cx) ** 2 + (jj + 0.5 - cy) ** 2 <= rp * rp
+                mean = float((lin.mean(axis=2)[mask] / mx).mean()) if mask.any() else 0.0
+                best = {'name': o['name'], 'mag': o['mag'], 'maj': o['maj'], 'min': o['min'], 'meanInObject': round(mean, 5)}
+    if m['eso'] in NO_GAIN_MATCH:
+        best = None
+    print(m['eso'], px, 'max', round(mx, 4), 'hide', hide)
+    return img, {**m, 'px': px, 'max': mx, 'hide': sorted(set(hide)), 'object': best}
+
+
 def pack(work, dso_json, out_dir, hyg_csv=None):
     meta = json.load(open(os.path.join(work, 'meta.json')))
     dsos = json.load(open(dso_json, encoding='utf-8'))
@@ -382,56 +462,192 @@ def pack(work, dso_json, out_dir, hyg_csv=None):
     atlas = np.zeros((height, ATLAS_W, 3), np.float32)
     entries = []
     for m, px, (x0, y0) in zip(meta, sizes, pos):
-        k = m['tile']
-        keep = m.get('stars') == 'keep'
-        name = f'tile_{k:02d}.tif' if keep else f'tile_{k:02d}_starless.tif'
-        im = np.asarray(Image.open(os.path.join(work, name)).convert('RGB')).astype(np.float32) / 255
-        alpha = np.load(os.path.join(work, f'alpha_{k:02d}.npy'))
-        lin = np.power(im, 2.2)
-        if keep:
-            if not stars:
-                raise ValueError('pack: hygdata csv is needed for star clusters')
-            lin = mask_catalog_stars(lin, m, stars)
-        # 背景：縁のぼかしの帯（alpha 0.05〜0.6）の明るさの下から 25%（天の川の濃い所の画像では空そのものが明るく、
-        # 引かないと四角い枠が見えた）
-        band = (alpha > 0.05) & (alpha < 0.6)
-        floor = np.percentile(lin[band], CUTOUTS.get(m['eso'], {}).get('floor', 25), axis=0)
-        lin = np.clip(lin - floor, 0, None) * alpha[..., None]
-        mx = float(lin.max())
-        small = np.stack([np.asarray(Image.fromarray(lin[..., ch] / mx, mode='F').resize((px, px), Image.LANCZOS)) for ch in range(3)], -1)
-        atlas[y0:y0 + px, x0:x0 + px] = np.power(np.clip(small, 0, 1), 1 / 2.2)
-        # 画像に写っている星表の深宇宙天体（中心がタイルの内側で 2′ 以上）は四角形を重ねない
-        c, e, n = basis(m['ra'], m['dec'])
-        hide = []
-        best = None
-        for o in dsos:
-            ra, dec = math.radians(o['ra']), math.radians(o['dec'])
-            d = np.array([math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)])
-            z = d @ c
-            if z <= 0 or o['maj'] < 2:
-                continue
-            uu = 0.5 - (d @ e) / z / (2 * m['tanHalf'])
-            vv = 0.5 + (d @ n) / z / (2 * m['tanHalf'])
-            if 0.08 < uu < 0.92 and 0.08 < vv < 0.92:
-                hide.append(o['name'])
-                # 明るさの合わせ先：画像の中でいちばん大きい天体。その円（半径 √(長径·短径)/2）の中の L / max の平均
-                r = math.radians(math.sqrt(o['maj'] * max(o['min'], 1e-3)) / 2 / 60)
-                if best is None or o['maj'] > best['maj']:
-                    jj, ii = np.mgrid[0:TILE, 0:TILE]
-                    cx = uu * TILE
-                    cy = (1 - vv) * TILE
-                    rp = math.tan(r) / (2 * m['tanHalf']) * TILE
-                    mask = (ii + 0.5 - cx) ** 2 + (jj + 0.5 - cy) ** 2 <= rp * rp
-                    mean = float((lin.mean(axis=2)[mask] / mx).mean()) if mask.any() else 0.0
-                    best = {'name': o['name'], 'mag': o['mag'], 'maj': o['maj'], 'min': o['min'], 'meanInObject': round(mean, 5)}
-        # uv の範囲（v は上が 1、テクスチャの 1 行目が上）
-        rect = [x0 / ATLAS_W, 1 - (y0 + px) / height, px / ATLAS_W, px / height]
-        entries.append({**m, 'px': px, 'rect': [round(v, 7) for v in rect], 'max': mx, 'hide': sorted(set(hide)), 'object': best})
-        print(m['eso'], px, 'max', round(mx, 4), 'hide', hide)
+        img, entry = pack_tile(m, px, work, dsos, stars)
+        atlas[y0:y0 + px, x0:x0 + px] = img
+        entries.append({**entry, 'rect': patch_rect(x0, y0, px, height)})
     enc8 = (atlas * 255 + 0.5).clip(0, 255).astype(np.uint8)
+    feather_footprints({'patches': entries}, enc8)
     Image.fromarray(enc8).save(os.path.join(out_dir, 'dso-atlas.jpg'), quality=88, optimize=True, progressive=True)
-    json.dump({'width': ATLAS_W, 'height': height, 'patches': entries}, open(os.path.join(out_dir, 'dso-atlas.json'), 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+    cat = annotate({'width': ATLAS_W, 'height': height, 'patches': entries}, np.asarray(Image.open(os.path.join(out_dir, 'dso-atlas.jpg')).convert('RGB')))
+    json.dump(cat, open(os.path.join(out_dir, 'dso-atlas.json'), 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
     print('atlas', ATLAS_W, 'x', height, 'patches', len(entries))
+
+
+# 白黒の写真に掛ける色（線形の RGB、輝度で割って使う）。ばら星雲は Hα の赤に少し O III の青緑が混じる色 [ILLUSTRATIVE]
+TINT = {'noao-02190': [1.0, 0.36, 0.42]}
+# 縁の明るさ（edge）を測る輪（区画の内接円の半径の比）と百分位
+EDGE_RING = (0.5, 0.95)
+EDGE_PCT = 80
+
+
+def annotate(cat, atlas_rgb):
+    """目録の各区画に edge（縁の輪の輝度 L / max の 80 百分位）と tint（白黒の写真の色）を入れる。
+    シェーダー（skyCatalogGpu.ts の p1DsoPatch）は中心から縁へ edge × 2 まで滑らかに引く。
+    縁まで星雲の淡い光や写真の空の明るさが残る画像は、明るさの係数と「星雲の発光」で持ち上がり、
+    区画の四角や内接円の形が空に浮いて見えた（ユーザーの指摘 2026-12-13、ADR 0072）"""
+    h, w = atlas_rgb.shape[:2]
+    lin = np.power(atlas_rgb.astype(np.float32) / 255, 2.2) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    for p in cat['patches']:
+        u0, v0, du, dv = p['rect']
+        x0, y0, s = round(u0 * w), round((1 - v0 - dv) * h), p['px']
+        t = lin[y0:y0 + s, x0:x0 + s]
+        jj, ii = np.mgrid[0:s, 0:s]
+        r = 2 * np.hypot((ii + 0.5) / s - 0.5, (jj + 0.5) / s - 0.5)
+        p['edge'] = round(float(np.percentile(t[(r > EDGE_RING[0]) & (r < EDGE_RING[1])], EDGE_PCT)), 5)
+        if p['eso'] in TINT:
+            p['tint'] = TINT[p['eso']]
+        else:
+            p.pop('tint', None)
+    return cat
+
+
+def _smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+# feather_footprints の区画ごとの調整（ADR 0072 追記）：sub・mul は引く・掛ける幅（区画幅の比）、k は引く量（F の何倍）、
+# flat は写真の空の明るさ（F × flat）を区画全体から引く、circle は区画の中心からの距離（区画幅の比）で (r0, r1) の間で 0 へ
+FEATHER_OVERRIDE = {
+    'noao-vdb142block': {'sub': 0.5, 'mul': 0.45, 'k': 2.5},  # 象の鼻：濃い星雲が写真の縁まで続き、左下の辺が残った
+    'noao-m98': {'flat': 2.2},  # M98：写真の空（灰青色）が四角く残った
+    'potw1018a': {'circle': (0.22, 0.34)},  # M71 の核：星が傾いた四角いっぱいに写っている
+}
+
+
+def feather_footprints(cat, atlas):
+    """元の写真が区画より小さく、写真の縁（傾いた四角）が区画の内側にある区画で、その縁へ向かって光を 0 へ寄せる（ADR 0072）。
+    シェーダーの縁の処理は区画の中心からの距離で効くので、内側にある写真の縁には効かず、まっすぐな辺が空に見えた
+    （M31・すばる・カリフォルニア星雲・魔女の横顔・象の鼻・ハッブルの球状星団の核など）。
+    写真の縁 = 光のある所（5 px の平均が 5/255 超の、いちばん大きい塊）の凸包。そこからの距離 d [px] で：
+      ・縁の内側の帯（d < 0.1 px）の輝度の 80 百分位 F を、縁で 2F、d = 0.35 px で 0 になるように滑らかに引く（x² / (x + 0.5 f)）
+      ・F が 0.003 を超える（縁にはっきりした段がある）区画は、さらに smoothstep(0, 0.3 px, d) を掛ける
+        （0.15 px では、星の詰まったハッブルの球状星団の核や象の鼻の四角が残った）
+    黒い空に写った銀河は凸包が銀河そのものになり、F が小さいのでほとんど変わらない。画素を書き換えるので 1 回だけ（feathered で印）。
+    atlas は uint8 の RGB（書き換える）"""
+    from scipy import ndimage
+    from scipy.spatial import ConvexHull
+    from matplotlib.path import Path
+    h, w = atlas.shape[:2]
+    lumw = np.array([0.2126, 0.7152, 0.0722], np.float32)
+    changed = []
+    for p in cat['patches']:
+        if p.get('feathered'):
+            continue
+        u0, v0, du, dv = p['rect']
+        x0, y0, s = round(u0 * w), round((1 - v0 - dv) * h), p['px']
+        tile = atlas[y0:y0 + s, x0:x0 + s].astype(np.float32) / 255
+        g = tile.max(2)
+        lit = ndimage.uniform_filter(g, 5) > 5 / 255
+        lab, n = ndimage.label(lit)
+        if n == 0:
+            continue
+        sizes = ndimage.sum(lit, lab, range(1, n + 1))
+        m = lab == (1 + int(np.argmax(sizes)))
+        # 光のある所がばらばら（白黒のノイズの多い M62 など）なら、写真の縁は決められないので触らない
+        if m.sum() < 0.5 * lit.sum():
+            continue
+        ys, xs = np.nonzero(m)
+        pts = np.c_[xs + 0.5, ys + 0.5]
+        poly = Path(pts[ConvexHull(pts).vertices])
+        jj, ii = np.mgrid[0:s, 0:s]
+        inside = poly.contains_points(np.c_[ii.ravel() + 0.5, jj.ravel() + 0.5]).reshape(s, s)
+        # 写真が区画をほぼ埋めている（縁が区画の縁と同じ）ならシェーダーに任せる
+        if 1 - inside.mean() < 0.02:
+            continue
+        dist = ndimage.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1]
+        lin = np.power(tile, 2.2)
+        L = lin @ lumw
+        band = inside & (dist < 0.1 * s)
+        F = float(np.percentile(L[band], 80)) if band.any() else 0.0
+        o = FEATHER_OVERRIDE.get(p['eso'], {})
+        f = o.get('k', 2) * F * (1 - _smooth(0, o.get('sub', 0.35) * s, dist))
+        if 'flat' in o:
+            f = np.maximum(f, o['flat'] * F)
+        x = np.maximum(L - f, 0)
+        k = np.where(L > 1e-9, x * x / (x + 0.5 * f + 1e-12) / np.maximum(L, 1e-9), 0)
+        if F > 0.003:
+            k = k * _smooth(0, o.get('mul', 0.3) * s, dist)
+        if 'circle' in o:
+            k = k * (1 - _smooth(o['circle'][0], o['circle'][1], np.hypot(ii + 0.5 - s / 2, jj + 0.5 - s / 2) / s))
+        k = np.where(inside, k, 0)
+        out = np.power(np.clip(lin * k[..., None], 0, 1), 1 / 2.2)
+        atlas[y0:y0 + s, x0:x0 + s] = (out * 255 + 0.5).clip(0, 255).astype(np.uint8)
+        p['feathered'] = True
+        changed.append((p['eso'], round(F, 4)))
+    print('feathered', len(changed), changed)
+    return cat
+
+
+def feather_files(out_dir='public/data'):
+    """今のアトラスに feather_footprints を掛け、JPEG は元の量子化表で保存し直し、edge を測り直す"""
+    jpath, mpath = os.path.join(out_dir, 'dso-atlas.jpg'), os.path.join(out_dir, 'dso-atlas.json')
+    cat = json.load(open(mpath, encoding='utf-8'))
+    src = Image.open(jpath)
+    qt = src.quantization
+    from PIL import JpegImagePlugin
+    sub = JpegImagePlugin.get_sampling(src)
+    atlas = np.array(src.convert('RGB'))
+    feather_footprints(cat, atlas)
+    Image.fromarray(atlas).save(jpath, qtables=qt, subsampling=sub, optimize=True, progressive=True)
+    annotate(cat, np.asarray(Image.open(jpath).convert('RGB')))
+    json.dump(cat, open(mpath, 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+
+
+def annotate_files(out_dir='public/data'):
+    """今のアトラスの画素は変えず、目録に edge と tint だけを書き足す"""
+    jpath, mpath = os.path.join(out_dir, 'dso-atlas.jpg'), os.path.join(out_dir, 'dso-atlas.json')
+    cat = json.load(open(mpath, encoding='utf-8'))
+    annotate(cat, np.asarray(Image.open(jpath).convert('RGB')))
+    json.dump(cat, open(mpath, 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+    print('annotated', len(cat['patches']))
+
+
+def append_reproject(src_dir, work, eso):
+    """SOURCES の末尾に足した 1 件だけをタイルにする（番号は SOURCES の順。既存のアトラスの区画数と同じでなければ止める）"""
+    k = next(i for i, e in enumerate(SOURCES) if e[0] == eso)
+    have = len(json.load(open('public/data/dso-atlas.json', encoding='utf-8'))['patches'])
+    if k != have:
+        raise ValueError(f'{eso}: SOURCES index {k} != atlas patches {have}')
+    os.makedirs(work, exist_ok=True)
+    m = reproject_one(k, SOURCES[k], src_dir, work, [])
+    json.dump(m, open(os.path.join(work, f'meta_{k:02d}.json'), 'w'), indent=1)
+
+
+def append_pack(work, eso, dso_json='public/data/dso-hyg.json', out_dir='public/data'):
+    """1 件だけを既存のアトラスの下に足す（ほかの区画は画素を動かさない。高さが変わるので rect の v だけ計算し直す）。
+    手で直した区画（IC 1396 の縁、LICENSE-SKY-IMAGES.txt）を作り直さずに残すため。JPEG は元の量子化表で保存し直す"""
+    k = next(i for i, e in enumerate(SOURCES) if e[0] == eso)
+    m = json.load(open(os.path.join(work, f'meta_{k:02d}.json')))
+    jpath, mpath = os.path.join(out_dir, 'dso-atlas.jpg'), os.path.join(out_dir, 'dso-atlas.json')
+    cat = json.load(open(mpath, encoding='utf-8'))
+    if any(p['eso'] == eso for p in cat['patches']):
+        raise ValueError(f'{eso}: already in the atlas')
+    src = Image.open(jpath)
+    qt = src.quantization
+    from PIL import JpegImagePlugin
+    sub = JpegImagePlugin.get_sampling(src)
+    old = np.asarray(src.convert('RGB'))
+    h0 = cat['height']
+    px = tile_px(m['tanHalf'])
+    img, entry = pack_tile(m, px, work, json.load(open(dso_json, encoding='utf-8')), [])
+    # 下に px の帯を足して左端に置く（高さは 128 の倍数）
+    height = int(math.ceil((h0 + px) / 128) * 128)
+    atlas = np.zeros((height, ATLAS_W, 3), np.uint8)
+    atlas[:h0] = old
+    atlas[h0:h0 + px, 0:px] = (img * 255 + 0.5).clip(0, 255).astype(np.uint8)
+    for p in cat['patches']:
+        u0, v0, du, dv = p['rect']
+        y0 = round((1 - v0) * h0) - p['px']
+        x0 = round(u0 * ATLAS_W)
+        p['rect'] = patch_rect(x0, y0, p['px'], height)
+    cat['patches'].append({**entry, 'rect': patch_rect(0, h0, px, height)})
+    cat['height'] = height
+    feather_footprints(cat, atlas)
+    Image.fromarray(atlas).save(jpath, qtables=qt, subsampling=sub, optimize=True, progressive=True)
+    annotate(cat, np.asarray(Image.open(jpath).convert('RGB')))
+    json.dump(cat, open(mpath, 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+    print('atlas', ATLAS_W, 'x', height, 'patches', len(cat['patches']))
 
 
 if __name__ == '__main__':
@@ -439,3 +655,11 @@ if __name__ == '__main__':
         reproject(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
     elif sys.argv[1] == 'pack':
         pack(sys.argv[2], 'public/data/dso-hyg.json', 'public/data', sys.argv[3] if len(sys.argv) > 3 else None)
+    elif sys.argv[1] == 'append-reproject':
+        append_reproject(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif sys.argv[1] == 'append-pack':
+        append_pack(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == 'annotate':
+        annotate_files()
+    elif sys.argv[1] == 'feather':
+        feather_files()

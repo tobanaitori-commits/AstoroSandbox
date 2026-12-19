@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { decodePermalink, encodePermalink, permalinkFromState, permalinkToPresetConfig } from '../src/core/permalink';
+import { ATMO_DEFAULTS, RING_DEFAULTS, clampSpec } from '../src/world/bodies';
 import { SCENE_CODE_MAX_LENGTH, decodeSceneCode, encodeSceneCode } from '../src/world/sceneCode';
 import { parseScene, serializeScene, type SceneDoc } from '../src/world/scene';
 
@@ -367,5 +368,109 @@ describe('ADR 0039：小惑星の大気突入の場面', () => {
   it('天体がない・数でない項目があれば読まない', () => {
     expect(parseScene({ ...base, impact: { ...impact, body: 9 } }).impact).toBeUndefined();
     expect(parseScene({ ...base, impact: { ...impact, speedKmS: 'x' } }).impact).toBeUndefined();
+  });
+});
+
+describe('一般化された惑星の環パラメータ', () => {
+  it('クランプで外径 >= 内径 + 0.08 を保ち、環なし・既定値一致時は省略し、変更値は符号と往復する', () => {
+    const tight = clampSpec({
+      id: 3, name: '環惑星', class: 'planet',
+      mass: 2.86e-4, radius: 0.0866, flattening: 0.098, rotationHours: 10.66,
+      ring: 1, obliquityDeg: 26.73, spinPhaseDeg: 0, poleLonDeg: 317.6,
+      ringInner: 2.5, ringOuter: 2.4, ringOpacity: 1.6, ringIce: 0.3,
+    });
+    if (tight.class !== 'planet') throw new Error('expected planet');
+    expect(tight.ringInner).toBeCloseTo(2.5);
+    expect(tight.ringOuter).toBeCloseTo(2.58);
+
+    const noRing = clampSpec({ ...tight, ring: 0 });
+    expect('ringInner' in noRing).toBe(false);
+    expect('ringOuter' in noRing).toBe(false);
+
+    const defRing = clampSpec({
+      ...tight,
+      ringInner: RING_DEFAULTS.inner,
+      ringOuter: RING_DEFAULTS.outer,
+      ringOpacity: RING_DEFAULTS.opacity,
+      ringIce: RING_DEFAULTS.ice,
+    });
+    expect('ringInner' in defRing).toBe(false);
+    expect('ringIce' in defRing).toBe(false);
+
+    const scene = parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [{ ...tight, position: [0, 0, 0], velocity: [0, 0, 0] }],
+      gravity: { onePN: true },
+    });
+    const decoded = decodeSceneCode(encodeSceneCode(scene))!;
+    expect(decoded.bodies[0].spec).toEqual(tight);
+    expect(parseScene(serializeScene(scene)).bodies[0].spec).toEqual(tight);
+  });
+});
+
+describe('一般化された惑星の大気・磁場オーロラパラメータ', () => {
+  it('空気なし・磁場 0 を undefined（自動）と区別して保持し、既定値は省略、変更値は符号と往復する', () => {
+    const airless = clampSpec({
+      id: 4, name: 'カスタム惑星', class: 'planet',
+      mass: 3.003489e-6, radius: 0.00915768, flattening: 0, rotationHours: 24,
+      ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0, poleLonDeg: 90,
+      atmoPressure: 0, atmoComp: 0, atmoHaze: ATMO_DEFAULTS.haze,
+      magField: 0, magTiltDeg: 0,
+    });
+    if (airless.class !== 'planet') throw new Error('expected planet');
+    expect(airless.atmoPressure).toBe(0);
+    expect('atmoComp' in airless).toBe(false);
+    expect('atmoHaze' in airless).toBe(false);
+    expect(airless.magField).toBe(0);
+    expect(airless.magTiltDeg).toBe(0);
+
+    const autoSpec = clampSpec({
+      id: 5, name: '自動惑星', class: 'planet',
+      mass: 3.003489e-6, radius: 0.00915768, flattening: 0, rotationHours: 24,
+      ring: 0, obliquityDeg: 23.44, spinPhaseDeg: 0, poleLonDeg: 90,
+      atmoPressure: ATMO_DEFAULTS.pressure, atmoComp: ATMO_DEFAULTS.comp, atmoHaze: ATMO_DEFAULTS.haze,
+    });
+    if (autoSpec.class !== 'planet') throw new Error('expected planet');
+    expect('atmoPressure' in autoSpec).toBe(false);
+    expect('magField' in autoSpec).toBe(false);
+
+    const custom = clampSpec({
+      ...autoSpec,
+      id: 6,
+      atmoPressure: 14, atmoComp: 5, atmoHaze: 9,
+      magField: 12, magTiltDeg: 110, magMode: 9,
+    });
+    if (custom.class !== 'planet') throw new Error('expected planet');
+    expect(custom.atmoPressure).toBe(10);
+    expect(custom.atmoComp).toBe(5);
+    expect(custom.atmoHaze).toBe(5);
+    expect(custom.magField).toBe(10);
+    expect(custom.magTiltDeg).toBe(90);
+    expect(custom.magMode).toBe(4);
+
+    const modified = clampSpec({
+      ...autoSpec,
+      id: 7,
+      atmoPressure: 2.5, atmoComp: 5, atmoHaze: 3,
+      magField: 6, magTiltDeg: 59, magMode: 3,
+    });
+    const scene = parseScene({
+      format: 'astrosandbox-scene',
+      version: 1,
+      bodies: [
+        { ...airless, position: [0, 0, 0], velocity: [0, 0, 0] },
+        { ...autoSpec, position: [10, 0, 0], velocity: [0, 0, 0] },
+        { ...modified, position: [20, 0, 0], velocity: [0, 0, 0] },
+      ],
+      gravity: { onePN: true },
+    });
+    const decoded = decodeSceneCode(encodeSceneCode(scene))!;
+    expect(decoded.bodies[0].spec).toEqual(airless);
+    expect(decoded.bodies[1].spec).toEqual(autoSpec);
+    expect(decoded.bodies[2].spec).toEqual(modified);
+    const reParsed = parseScene(serializeScene(scene));
+    expect(reParsed.bodies[0].spec).toEqual(airless);
+    expect(reParsed.bodies[2].spec).toEqual(modified);
   });
 });

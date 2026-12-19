@@ -12,7 +12,7 @@ import {
   type NumberRange,
 } from '../experiments/comet-showcase/params';
 import type { TranslateFn } from '../i18n';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -83,7 +83,7 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
   const roche = s.rocheGuide !== false;
   const preset = COMET_PRESETS.find((p) => p.id === s.preset);
   const timed = view === 'sl9' || view === 'chelyabinsk';
-  const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
+  const note = (key: string) => <Note>{t(key)}</Note>;
 
   return (
     <Panel title={t('experiments.cometShowcase.title')}>

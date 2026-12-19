@@ -6,6 +6,7 @@ import { OrbitCameraRig } from './cameraRig';
 import { DynamicResolutionController } from './dynamicResolution';
 import type { Float64Vec3 } from './floatingOrigin';
 import { nextMacrotask, waitForGpu } from './gpuYield';
+import { createLoadProgressTracker, yieldToPaint, type LoadProgressCallback } from './loadProgress';
 import { TelemetryStore } from './telemetryStore';
 import { TimeController } from './timeController';
 import {
@@ -123,6 +124,7 @@ export class CoreEngine {
   private offlineActive = false;
   /** 撮影中にコンテキスト喪失→復帰した（撮影は中断させる） */
   private offlineAborted = false;
+  private frameWaiters: (() => void)[] = [];
 
   // 計測
   private frameTimeEma = 16.7;
@@ -186,24 +188,82 @@ export class CoreEngine {
     };
   }
 
+  private flushFrameWaiters(): void {
+    if (this.frameWaiters.length === 0) return;
+    const waiters = this.frameWaiters.splice(0);
+    for (const resolve of waiters) resolve();
+  }
+
+  private waitForNextFrame(): Promise<void> {
+    if (!this.running || this.disposed || this.contextLost) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.frameWaiters.push(resolve);
+    });
+  }
+
   /** 実験モジュールを（動的 import 済みのファクトリから）読み込む */
-  async loadExperiment(factory: () => Promise<ExperimentModule>, preset?: PresetConfig): Promise<void> {
+  async loadExperiment(
+    factory: () => Promise<ExperimentModule>,
+    preset?: PresetConfig,
+    onProgress?: LoadProgressCallback,
+  ): Promise<void> {
     this.lastFactory = factory;
     this.lastPreset = preset;
     const token = ++this.loadToken;
+    this.flushFrameWaiters();
+
+    const tracker = createLoadProgressTracker((p) => {
+      if (!this.disposed && token === this.loadToken) onProgress?.(p);
+    });
+
+    tracker.report('module', 0.06);
     const mod = await factory();
     if (this.disposed || token !== this.loadToken) {
       mod.dispose();
       return;
     }
-    await mod.load(this.context);
+
+    tracker.report('resources', 0.2);
+    await yieldToPaint();
     if (this.disposed || token !== this.loadToken) {
       mod.dispose();
       return;
     }
+
+    await mod.load(this.context, (sub, detailKey) => tracker.reportSub('resources', 0.2, 0.7, sub, detailKey));
+    if (this.disposed || token !== this.loadToken) {
+      mod.dispose();
+      return;
+    }
+
+    tracker.report('setup', 0.72);
+    await yieldToPaint();
+    if (this.disposed || token !== this.loadToken) {
+      mod.dispose();
+      return;
+    }
+
     this.module?.dispose();
+    this.module = null;
+    try {
+      mod.setup(this.context, preset);
+    } catch (e) {
+      mod.dispose();
+      throw e;
+    }
+
+    tracker.report('render', 0.8);
+    await yieldToPaint();
+    if (this.disposed || token !== this.loadToken) {
+      mod.dispose();
+      return;
+    }
+
     this.module = mod;
-    mod.setup(this.context, preset);
+    await this.waitForNextFrame();
+    if (this.disposed || token !== this.loadToken) return;
+
+    tracker.report('done', 1);
   }
 
   start(): void {
@@ -225,6 +285,7 @@ export class CoreEngine {
     this.disposed = true;
     this.running = false;
     cancelAnimationFrame(this.rafId);
+    this.flushFrameWaiters();
     this.resizeObserver.disconnect();
     for (const fn of this.cleanupFns) fn();
     this.module?.dispose();
@@ -270,6 +331,7 @@ export class CoreEngine {
     } else {
       this.renderer.clear(true, true, true);
     }
+    this.flushFrameWaiters();
 
     const cpu = performance.now() - cpuStart;
     this.cpuTimeEma += (cpu - this.cpuTimeEma) * 0.1;
@@ -517,6 +579,7 @@ export class CoreEngine {
       this.contextLost = true;
       this.running = false;
       cancelAnimationFrame(this.rafId);
+      this.flushFrameWaiters();
       this.store.publish({ ...this.store.getLatest(), contextLost: true, error: null });
     };
     const restored = () => {

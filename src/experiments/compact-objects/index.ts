@@ -170,6 +170,11 @@ class CompactObjectsExperiment implements ExperimentModule {
   private simTime = 0;
   private phase = 0;
   private flux = 0;
+  private nsCoordS = 0;
+  private nsLagS = 0;
+  private nsRate = 1;
+  private nsRateMinus1 = 0;
+  private nsRadiusRs = Number.NaN;
   private motion = 0;
   private readonly prevQuat = new THREE.Quaternion();
   private readonly prevPos = new THREE.Vector3();
@@ -179,6 +184,8 @@ class CompactObjectsExperiment implements ExperimentModule {
     view: CompactBodyId;
     simTime: number;
     phase: number;
+    nsCoordS: number;
+    nsLagS: number;
     cameraDefaults: CameraDefaults;
   } | null = null;
 
@@ -249,6 +256,8 @@ class CompactObjectsExperiment implements ExperimentModule {
   private setView(ctx: EngineContext, view: CompactBodyId): void {
     this.audio.setEnabled(false);
     this.view = view;
+    this.nsCoordS = 0;
+    this.nsLagS = 0;
     this.cameraDefaults = bodyCamera(view);
     this.activateCamera(ctx);
   }
@@ -267,6 +276,8 @@ class CompactObjectsExperiment implements ExperimentModule {
         this.audio.setEnabled(false);
         this.applyConfig(compactPresetToConfig(p));
         this.phase = 0;
+        this.nsCoordS = 0;
+        this.nsLagS = 0;
         this.activateCamera(ctx);
         return;
       }
@@ -332,6 +343,18 @@ class CompactObjectsExperiment implements ExperimentModule {
       );
       // 停止中（dt = 0）は鳴らさない
       if (!ctx.capture) this.audio.update(dt > 0 ? this.flux : 0, this.volume);
+      const compact = compactness(this.nsMass, this.nsRadiusKm);
+      const starRadius = 1 / compact;
+      const rRs = Math.hypot(x, y, z) * starRadius;
+      const rate = rRs > 1 ? Math.sqrt(1 - 1 / rRs) : Number.NaN;
+      const rateMinus1 = Number.isFinite(rate) ? -1 / (rRs * (1 + rate)) : Number.NaN;
+      this.nsRadiusRs = rRs;
+      this.nsRate = rate;
+      this.nsRateMinus1 = rateMinus1;
+      if (dt > 0) {
+        this.nsCoordS += dt;
+        if (Number.isFinite(rateMinus1)) this.nsLagS += dt * rateMinus1;
+      }
     }
 
     this.updateCamera(ctx, ctx.drawingBufferWidth / Math.max(ctx.drawingBufferHeight, 1));
@@ -464,10 +487,14 @@ class CompactObjectsExperiment implements ExperimentModule {
       view: this.view,
       simTime: this.simTime,
       phase: this.phase,
+      nsCoordS: this.nsCoordS,
+      nsLagS: this.nsLagS,
       cameraDefaults: this.cameraDefaults,
     };
     this.simTime = 0;
     this.phase = 0;
+    this.nsCoordS = 0;
+    this.nsLagS = 0;
     this.resetMotion();
   }
 
@@ -479,6 +506,8 @@ class CompactObjectsExperiment implements ExperimentModule {
       this.view = b.view;
       this.simTime = b.simTime;
       this.phase = b.phase;
+      this.nsCoordS = b.nsCoordS;
+      this.nsLagS = b.nsLagS;
       this.cameraDefaults = b.cameraDefaults;
     }
     if (this.post) {
@@ -672,6 +701,22 @@ class CompactObjectsExperiment implements ExperimentModule {
         toneMapping: this.toneMapping,
         preset: this.preset ?? '',
         floatTargets: this.post?.supportsFloat ?? true,
+        ...(this.view === 'neutron_star'
+          ? {
+              watchCoordS: this.nsCoordS,
+              watchLocalTauS: this.nsCoordS + this.nsLagS,
+              watchLagS: this.nsLagS,
+              watchRate: this.nsRate,
+              watchRateMinus1: this.nsRateMinus1,
+              watchSeenDistantS: this.nsCoordS,
+              watchSeenDistantRate: this.nsRate > 0 ? 1 / this.nsRate : Number.NaN,
+              watchMode: 'hover',
+              watchInsideHorizon: false,
+              watchRadiusRs: this.nsRadiusRs,
+              watchStrong: true,
+              watchScaleS: Math.abs(this.nsCoordS),
+            }
+          : {}),
       },
     };
   }

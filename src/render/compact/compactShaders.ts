@@ -19,6 +19,7 @@
 import { RING_SEGMENTS } from '../../physics/compactCatalog';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
 import { GLSL_PLANET_MAPS } from '../rocky/planetMapTexture';
+import { GLSL_ICE_GIANT } from './iceGiantGlsl';
 
 const f = (v: number) => v.toFixed(8);
 
@@ -69,6 +70,26 @@ float ringTau(float r, float detail) {
   float fine = p1Noise(vec3(r * 3.7, 0.13, 0.71)) - 0.5;
   float finer = p1Noise(vec3(r * 17.3, 0.57, 0.29)) - 0.5;
   return ringTauBase(r) * clamp(1.0 + detail * (1.1 * fine + 0.9 * finer), 0.15, 2.0);
+}
+// 一般化された環パラメータ rp = (内径比, 外径比, 光学的厚さ倍率, 氷の割合)
+float ringTauScaled(float r, float detail, vec4 rp) {
+  float rIn = rp.x;
+  float rOut = max(rp.y, rIn + 0.08);
+  if (r < rIn || r > rOut || rp.z <= 0.0) return 0.0;
+  float u = clamp((r - rIn) / (rOut - rIn), 0.0, 1.0);
+  float rRef = mix(${f(RING_SEGMENTS[0].inner)}, ${f(RING_SEGMENTS[RING_SEGMENTS.length - 1].outer)}, u);
+  return ringTau(rRef, detail) * rp.z;
+}
+vec3 ringTint(float r, vec4 rp) {
+  float rIn = rp.x;
+  float rOut = max(rp.y, rIn + 0.08);
+  float u = clamp((r - rIn) / (rOut - rIn), 0.0, 1.0);
+  float rRef = mix(${f(RING_SEGMENTS[0].inner)}, ${f(RING_SEGMENTS[RING_SEGMENTS.length - 1].outer)}, u);
+  float t = p1Noise(vec3(r * 2.3, 0.77, 0.33));
+  vec3 icy = mix(vec3(0.55, 0.46, 0.38), vec3(0.92, 0.84, 0.70), smoothstep(1.45, 1.65, rRef));
+  icy = mix(icy, vec3(0.74, 0.73, 0.70), smoothstep(1.98, 2.05, rRef));
+  vec3 rocky = mix(vec3(0.32, 0.29, 0.27), vec3(0.50, 0.45, 0.40), smoothstep(0.2, 0.7, u));
+  return mix(rocky, icy, clamp(rp.w, 0.0, 1.0)) * (0.8 + 0.4 * t);
 }
 `;
 
@@ -176,10 +197,18 @@ ${HEADER}
 ${FLOW}
 ${RING_TAU}
 ${GLSL_PLANET_MAPS}
+${GLSL_ICE_GIANT}
 uniform float uOblate;     // 極半径 / 赤道半径
 uniform float uSpinRate;   // 表示上の自転角速度 [rad/s]
-uniform float uMapMode;    // 0：作った模様、1：木星の画像、2：土星の縞（ADR 0050）
+uniform float uMapMode;    // 0：作った模様、1：木星の画像、2：土星の縞（ADR 0050）、3 天王星・4 海王星・5 ほかの氷惑星（ADR 0058）
 uniform vec3 uSunDir;
+uniform vec4 uRingParams;
+uniform float uAuroraKp;
+uniform vec3 uAuroraPole;
+uniform float uAuroraPalette;
+uniform float uAuroraMode;
+uniform vec3 uAuroraOffset;
+uniform vec4 uAuroraSpot;
 in vec3 vObj;
 in vec3 vWorld;
 
@@ -213,6 +242,63 @@ vec3 atmosphere(vec3 n, float tau) {
   return vec3(clamp(z, 0.0, 1.0), s1, s2);
 }
 
+vec3 evalGasAurora(vec3 n, float mu, float mu0, bool isUv) {
+  if (uAuroraKp <= 0.0) return vec3(0.0);
+  float saAu = -uSpinRate * uTime;
+  vec3 cAu = normalize(vec3(n.x, n.y * uOblate, n.z));
+  vec3 qAu = vec3(cAu.x * cos(saAu) + cAu.z * sin(saAu), cAu.y, -cAu.x * sin(saAu) + cAu.z * cos(saAu));
+  vec3 sunAu = vec3(uSunDir.x * cos(saAu) + uSunDir.z * sin(saAu), uSunDir.y, -uSunDir.x * sin(saAu) + uSunDir.z * cos(saAu));
+  vec3 mAu = normalize(uAuroraPole);
+  vec3 palCol = uAuroraPalette < 0.5 ? vec3(0.22, 0.95, 0.42)
+    : uAuroraPalette < 1.5 ? vec3(0.95, 0.22, 0.72)
+    : uAuroraPalette < 2.5 ? vec3(0.35, 0.88, 0.45)
+    : uAuroraPalette < 3.5 ? mix(vec3(0.92, 0.34, 0.76), vec3(0.34, 0.95, 0.84), 0.35)
+    : vec3(1.0, 0.84, 0.22);
+  float rimAu = 0.4 + 1.2 * pow(1.0 - mu, 1.3);
+  float dusk = isUv ? (0.75 + 0.25 * smoothstep(0.4, -0.3, mu0)) : (0.25 + 0.75 * smoothstep(0.25, -0.15, mu0));
+  if (uAuroraMode > 2.5) {
+    float nGl = 0.45 + 0.85 * p1FbmRot(qAu * 2.8 + vec3(uTime * 0.01), 2);
+    float nw = isUv ? 0.55 + 0.45 * smoothstep(0.3, -0.3, dot(qAu, sunAu)) : smoothstep(0.18, -0.32, dot(qAu, sunAu));
+    return palCol * (nw * nGl * rimAu * (0.08 + 0.05 * uAuroraKp));
+  }
+  if (uAuroraMode > 1.5) {
+    float sb = 0.22 + 0.78 * smoothstep(0.28, -0.55, qAu.y);
+    float pk = smoothstep(0.45, 0.74, p1FbmRot(qAu * 4.2, 3));
+    return palCol * (sb * pk * dusk * rimAu * (0.14 + 0.08 * uAuroraKp));
+  }
+  vec3 qShift = (uAuroraMode > 0.5 && uAuroraMode < 1.5) ? normalize(qAu - uAuroraOffset) : qAu;
+  vec3 spAu = normalize(sunAu - mAu * dot(sunAu, mAu) + 1e-6);
+  vec3 ppAu = normalize(qShift - mAu * dot(qShift, mAu) + 1e-6);
+  float phiAu = atan(dot(cross(spAu, ppAu), mAu), dot(spAu, ppAu));
+  float latDeg = degrees(asin(clamp(abs(dot(qShift, mAu)), 0.0, 1.0)));
+  float wM = 0.5 * (1.0 - cos(phiAu));
+  float eqAu = (74.0 - 1.3 * uAuroraKp) * (1.0 - wM) + (68.0 - 1.8 * uAuroraKp) * wM;
+  float widthAu = 3.8 + 0.45 * uAuroraKp;
+  float xAu = (latDeg - eqAu) / widthAu;
+  vec2 csAu = vec2(cos(phiAu), sin(phiAu));
+  float oval = 0.0;
+  if (xAu > -1.2 && xAu < 1.8) {
+    float rays = 0.45 + 0.9 * p1FbmRot(vec3(csAu * 10.0, uTime * 0.015), 2);
+    float asym = uAuroraMode > 0.5
+      ? clamp(1.0 / pow(max(length(qAu - uAuroraOffset), 0.45), 1.25), 0.45, 2.2) * (0.45 + 0.85 * smoothstep(0.28, 0.72, p1FbmRot(vec3(csAu, 0.5) * 3.0, 2)))
+      : 1.0;
+    oval = exp(-xAu * xAu * 1.4) * rays * asym;
+  }
+  float spot = 0.0;
+  if (uAuroraSpot.w > 0.0) {
+    vec3 ioDir = normalize(uAuroraSpot.xyz);
+    vec3 ioQ = vec3(ioDir.x * cos(saAu) + ioDir.z * sin(saAu), ioDir.y, -ioDir.x * sin(saAu) + ioDir.z * cos(saAu));
+    vec3 ioP = normalize(ioQ - mAu * dot(ioQ, mAu) + 1e-6);
+    float ioPhi = atan(dot(cross(spAu, ioP), mAu), dot(spAu, ioP));
+    float dPhi = mod(phiAu - ioPhi + P1_PI, P1_TWO_PI) - P1_PI;
+    float dLat = latDeg - 65.7;
+    float core = exp(-(dLat * dLat) / 7.5 - (dPhi * dPhi) / 0.02);
+    float wake = smoothstep(-0.04, 0.02, -dPhi) * smoothstep(0.55, 0.02, -dPhi) * exp(-(dLat * dLat) / 10.0) * 0.45;
+    spot = (core + wake) * uAuroraSpot.w * 2.0;
+  }
+  return palCol * ((oval + spot) * dusk * rimAu * (0.12 + 0.07 * uAuroraKp));
+}
+
 void main() {
   vec3 n = normalize(vObj);
   vec3 N = normalize(vec3(vObj.x, vObj.y / uOblate, vObj.z));
@@ -227,7 +313,13 @@ void main() {
   albedo = mix(albedo, vec3(0.34, 0.38, 0.42), smoothstep(0.78, 0.97, abs(n.y)));
   albedo = mix(albedo, vec3(0.74, 0.32, 0.17), a.y);
   albedo = mix(albedo, vec3(0.97, 0.94, 0.84), a.z);
-  if (uMapMode > 1.5) {
+  if (uMapMode > 2.5) {
+    // 天王星・海王星・ほかの氷惑星（ADR 0058）：淡い水色〜青。茶色の縞と赤い渦（木星の作った模様）は使わない
+    float sa = -uSpinRate * uTime;
+    vec3 c = normalize(vec3(n.x, n.y * uOblate, n.z));
+    vec3 q = vec3(c.x * cos(sa) + c.z * sin(sa), c.y, -c.x * sin(sa) + c.z * cos(sa));
+    albedo = iceGiantAlbedo(q, uMapMode);
+  } else if (uMapMode > 1.5) {
     // 土星（ADR 0050）：Cassini の写真（PIA06193）から取った緯度の縞（惑星面の緯度）
     albedo = pmSaturn(N.y) * (0.97 + 0.06 * p1Noise(vec3(N.y * 180.0, 0.3, 0.7)));
   } else if (uMapMode > 0.5 && uPlanetMapsOn.y > 0.5) {
@@ -242,7 +334,7 @@ void main() {
   float ringLight = 1.0;
   if (abs(uSunDir.y) > 1e-3) {
     float s = -vWorld.y / uSunDir.y;
-    if (s > 0.0) ringLight = exp(-ringTau(length(vWorld.xz + s * uSunDir.xz), 0.5) / abs(uSunDir.y));
+    if (s > 0.0) ringLight = exp(-ringTauScaled(length(vWorld.xz + s * uSunDir.xz), 0.5, uRingParams) / abs(uSunDir.y));
   }
   float day = smoothstep(-0.04, 0.12, mu0) * (0.18 + 0.82 * max(mu0, 0.0));
   float limb = 0.55 + 0.45 * mu;
@@ -253,6 +345,7 @@ void main() {
     col = albedo * (1.15 * light + 0.006);
     float rim = pow(1.0 - mu, 3.0) * smoothstep(-0.15, 0.4, mu0);
     col += vec3(0.20, 0.38, 0.75) * rim * 0.55;
+    col += evalGasAurora(n, mu, mu0, false);
   } else if (uBand == 4) {
     // 赤外線：雲の薄い暗帯ほど深部の熱が漏れる（演出）。夜側も光る
     col = vec3((0.08 + 0.42 * (1.0 - a.x) + 0.3 * a.y) * (0.5 + 0.5 * mu) + 0.18 * light);
@@ -260,8 +353,29 @@ void main() {
     float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     float haze = uBand == 2 ? 1.0 - 0.6 * smoothstep(0.7, 0.97, abs(n.y)) : 1.0;
     col = vec3(lum * light * haze);
+    if (uBand == 2) {
+      vec3 auUv = evalGasAurora(n, mu, mu0, true);
+      float uvScale = uAuroraPalette < 0.5 ? 2.2 : uAuroraPalette < 3.5 ? 3.4 : 2.0;
+      col += vec3(dot(auUv, vec3(0.2126, 0.7152, 0.0722)) * uvScale);
+    }
   }
   fragColor = compactOutput(col, 1.0);
+}
+`;
+
+export const ringVertex = /* glsl */ `
+uniform vec4 uRingParams;
+out vec3 vObj;
+out vec3 vWorld;
+void main() {
+  float rLen = max(length(position.xz), 1e-5);
+  float u = clamp((rLen - 0.5) * 2.0, 0.0, 1.0);
+  float r = mix(uRingParams.x, max(uRingParams.y, uRingParams.x + 0.08), u);
+  vec3 p = vec3(position.x / rLen * r, position.y, position.z / rLen * r);
+  vObj = p;
+  vec4 w = modelMatrix * vec4(p, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
 }
 `;
 
@@ -273,12 +387,13 @@ ${PLANET_SHADOW}
 float ringHg(float c, float g) { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5); }
 uniform float uOblate;
 uniform vec3 uSunDir;
+uniform vec4 uRingParams;
 in vec3 vObj;
 in vec3 vWorld;
 void main() {
   float r = length(vWorld.xz);
   float detail = 1.0 - smoothstep(0.004, 0.02, fwidth(r));
-  float tau = ringTau(r, detail);
+  float tau = ringTauScaled(r, detail, uRingParams);
   if (tau <= 0.0) discard;
   vec3 V = normalize(cameraPosition - vWorld);
   float alpha = clamp(1.0 - exp(-tau / max(abs(V.y), 0.08)), 0.0, 0.97);
@@ -299,10 +414,7 @@ void main() {
 
   vec3 col = vec3(0.0);
   if (uBand == 0) {
-    float t = p1Noise(vec3(r * 2.3, 0.77, 0.33));
-    vec3 tint = mix(vec3(0.55, 0.46, 0.38), vec3(0.92, 0.84, 0.70), smoothstep(1.45, 1.65, r));
-    tint = mix(tint, vec3(0.74, 0.73, 0.70), smoothstep(1.98, 2.05, r));
-    col = tint * (0.8 + 0.4 * t) * light;
+    col = ringTint(r, uRingParams) * light;
   } else if (uBand != 3) {
     col = vec3((uBand == 4 ? 0.35 : 0.55) * light);
   }
@@ -317,9 +429,11 @@ uniform float uTime;
 uniform float uOmega1;   // r = 1 R_p のケプラー角速度（表示時間あたり）[rad/s]
 uniform float uOblate;
 uniform vec3 uSunDir;
+uniform vec4 uRingParams;
 out float vLight;
 void main() {
-  float a = aOrbit.x;
+  float u = clamp((aOrbit.x - ${f(RING_SEGMENTS[0].inner)}) / ${f(RING_SEGMENTS[RING_SEGMENTS.length - 1].outer - RING_SEGMENTS[0].inner)}, 0.0, 1.0);
+  float a = mix(uRingParams.x, max(uRingParams.y, uRingParams.x + 0.08), u);
   float phi = aOrbit.y + uOmega1 * pow(a, -1.5) * uTime;
   vec3 center = vec3(a * sin(phi), aOrbit.z, a * cos(phi));
   vec3 p = center + position * aOrbit.w;

@@ -3,6 +3,7 @@ import type { CoreEngine } from '../core/engine';
 import type { EngineTelemetry, PickInfo, TelemetryValue } from '../core/types';
 import type { TranslateFn } from '../i18n';
 import { BODY_CLASSES, MAX_BODIES, type BodyClass } from '../world/bodies';
+import { formatDec, formatRa } from '../world/pointing';
 import { holdBrowserMenu, isMenuKey, sharedContextMenu, type MenuItem } from './contextMenu';
 import { bodyLabel, formatLength, readSandboxBodies, type SandboxBodyRow } from './sandboxState';
 
@@ -50,6 +51,45 @@ export function buildSandboxMenu(c: SandboxMenuContext, info: PickInfo, position
   const { t, send, state } = c;
   const rows = readSandboxBodies(state);
   const full = rows.length >= MAX_BODIES;
+  const standing = num(state.standOn) >= 0;
+  const scopeOn = state.scopeOn === true;
+
+  // 地上・探査機視点の空の右クリックメニュー：選んだ座標や天体を望遠鏡で覗く・自動導入する
+  if (standing && info.sky) {
+    const sky = info.sky;
+    const row = info.target?.kind === 'body' ? rows.find((r) => r.id === info.target!.index) : undefined;
+    const DEG = Math.PI / 180;
+    const coordLabel = `${formatRa(sky.raDeg * DEG)} / ${formatDec(sky.decDeg * DEG)}`;
+    const below = state.standKind !== 'probe' && sky.altDeg < -0.5;
+    const items: MenuItem[] = [
+      { header: row ? `${bodyLabel(row.spec, t)} (${coordLabel})` : coordLabel },
+      row
+        ? {
+            label: scopeOn ? t('sandbox.menu.centerHere') : t('sandbox.menu.peekBodyScope', { name: bodyLabel(row.spec, t) }),
+            action: () => send('goto', { target: `body:${row.id}`, instant: 1, scope: 1 }),
+          }
+        : {
+            label: scopeOn ? t('sandbox.menu.centerHere') : t('sandbox.menu.peekCoordScope'),
+            action: () => send('pointRaDec', { raDeg: sky.raDeg, decDeg: sky.decDeg, instant: 1, scope: 1 }),
+            disabled: below,
+          },
+    ];
+    if (!scopeOn) {
+      items.push(
+        row
+          ? { label: t('sandbox.menu.gotoCoord'), action: () => send('goto', `body:${row.id}`) }
+          : {
+              label: t('sandbox.menu.gotoCoord'),
+              action: () => send('pointRaDec', { raDeg: sky.raDeg, decDeg: sky.decDeg, instant: 0, scope: 0 }),
+              disabled: below,
+            },
+      );
+    } else {
+      items.push('separator', { label: t('sandbox.menu.closeScope'), action: () => send('telescope', { on: 0 }) });
+    }
+    return items;
+  }
+
   const editItems: MenuItem[] = [
     { label: t('sandbox.menu.undo'), action: () => c.edit('undo'), disabled: !c.canUndo, shortcut: 'Ctrl+Z' },
     { label: t('sandbox.menu.redo'), action: () => c.edit('redo'), disabled: !c.canRedo, shortcut: 'Ctrl+Y' },
@@ -67,6 +107,23 @@ export function buildSandboxMenu(c: SandboxMenuContext, info: PickInfo, position
           ? { label: t('sandbox.menu.unfollow'), action: () => send('focus', -1) }
           : { label: t('sandbox.menu.follow'), action: () => send('focus', row.id), hint: t('sandbox.menu.followHint') },
         { label: t('sandbox.menu.circular'), action: () => send('circular', row.id), hint: t('sandbox.menu.circularHint') },
+        // 別の天体に入れ替える（ユーザーの要望 2026-12-12、ADR 0064）：位置・速度はそのまま。質量のある種類は「質量を保つ」も
+        {
+          label: t('sandbox.menu.replace'),
+          hint: t('sandbox.menu.replaceHint'),
+          children: BODY_CLASSES.map((k) =>
+            k === 'comet' || k === 'probe'
+              ? { label: classLabel(k), action: () => send('replace', { id: row.id, class: k, keepMass: 0 }), keywords: `${k} replace` }
+              : {
+                  label: classLabel(k),
+                  keywords: `${k} replace`,
+                  children: [
+                    { label: t('sandbox.menu.replaceKeepMass'), action: () => send('replace', { id: row.id, class: k, keepMass: 1 }) },
+                    { label: t('sandbox.menu.replaceDefault'), action: () => send('replace', { id: row.id, class: k, keepMass: 0 }) },
+                  ],
+                },
+          ),
+        },
         'separator',
         { label: t('sandbox.menu.copy'), action: () => send('copy', row.id), shortcut: 'Ctrl+C' },
         { label: t('sandbox.menu.remove'), action: () => send('remove', row.id), danger: true, shortcut: 'Delete' },
@@ -136,9 +193,15 @@ function typingTarget(e: KeyboardEvent): boolean {
  * 置く点の近くの天体（円軌道の相手）の表示には、メニューを開いた時点の state の位置 b{i}X/Y/Z [R☉] を使う。
  * テレメトリは 10〜15 Hz で来るので、ハンドラは ref から最新を読む（rAF と React の分離、§15）。
  */
-export function useSandboxInteraction(engine: CoreEngine | null, tel: EngineTelemetry, t: TranslateFn, enabled: boolean): void {
-  const ref = useRef({ tel, t, enabled });
-  ref.current = { tel, t, enabled };
+export function useSandboxInteraction(
+  engine: CoreEngine | null,
+  tel: EngineTelemetry,
+  t: TranslateFn,
+  enabled: boolean,
+  skyPick?: { active: boolean; onDone: () => void },
+): void {
+  const ref = useRef({ tel, t, enabled, skyPick });
+  ref.current = { tel, t, enabled, skyPick };
 
   useEffect(() => {
     if (!engine) return;
@@ -192,6 +255,17 @@ export function useSandboxInteraction(engine: CoreEngine | null, tel: EngineTele
       if (ev.kind === 'menu') {
         if (info) openMenu(ev.clientX, ev.clientY, info);
       } else {
+        const cur = ref.current;
+        if (cur.skyPick?.active) {
+          if (info?.target?.kind === 'body') {
+            send('goto', { target: `body:${info.target.index}`, instant: 1, scope: 1 });
+            cur.skyPick.onDone();
+          } else if (info?.sky && (cur.tel.experiment.state?.standKind === 'probe' || info.sky.altDeg >= -0.5)) {
+            send('pointRaDec', { raDeg: info.sky.raDeg, decDeg: info.sky.decDeg, instant: 1, scope: 1 });
+            cur.skyPick.onDone();
+          }
+          return;
+        }
         const id = info?.target?.kind === 'body' ? info.target.index : -1;
         const now = performance.now();
         if (id >= 0 && lastClick && lastClick.id === id && now - lastClick.at < DOUBLE_CLICK_MS) {
@@ -206,10 +280,21 @@ export function useSandboxInteraction(engine: CoreEngine | null, tel: EngineTele
 
     const onKey = (e: KeyboardEvent) => {
       const cur = ref.current;
-      if (!cur.enabled || e.repeat || typingTarget(e)) return;
+      if (!cur.enabled || typingTarget(e)) return;
       const state = cur.tel.experiment.state ?? {};
-      const selected = num(state.selectedId);
       const ctrl = e.ctrlKey || e.metaKey;
+      if (e.key === 'Escape' && cur.skyPick?.active) {
+        e.preventDefault();
+        cur.skyPick.onDone();
+        return;
+      }
+      if ((e.key === 'PageUp' || e.key === 'PageDown') && !ctrl && !e.altKey && num(state.standOn) >= 0) {
+        e.preventDefault();
+        send('siteAltStep', e.key === 'PageUp' ? 1 : -1);
+        return;
+      }
+      if (e.repeat) return;
+      const selected = num(state.selectedId);
       const key = e.key.toLowerCase();
       if (isMenuKey(e)) {
         e.preventDefault();

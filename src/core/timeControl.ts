@@ -31,8 +31,8 @@ export interface TimeControlState {
   reference: TimeReference;
 }
 
-/** 手動速度の範囲（log10 [s/実秒]）：10⁻⁴（恒星質量 BH の内部を超スロー）〜 10⁹（超大質量 BH の外を早送り） */
-export const RATE_LOG10_RANGE = { min: -4, max: 9 } as const;
+/** 手動速度の範囲（log10 [s/実秒]）：10⁻⁶（1 μs/s、恒星質量 BH 付近の超スロー）〜 10⁹（超大質量 BH の外を早送り） */
+export const RATE_LOG10_RANGE = { min: -6, max: 9 } as const;
 
 export const DEFAULT_TIME_CONTROL: TimeControlState = { paused: false, mode: 'auto', log10Rate: 0, reference: 'distant' };
 

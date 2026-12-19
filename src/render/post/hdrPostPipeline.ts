@@ -324,6 +324,7 @@ void main() {
   if (uBloomStrength > 0.0) c += tentBloom(suv) * uBloomStrength;
   float expo = uExposure;
   if (uAutoExposure > 0.5) expo *= aeFactor(texelFetch(uAdapt, ivec2(0), 0).r, uExposureEv);
+  else expo *= exp2(uExposureEv);
   c *= expo;
   vec2 cv = vUv - 0.5;
   c *= mix(1.0, smoothstep(0.95, 0.15, length(cv * vec2(1.25, 1.0))), uVignette);
@@ -367,6 +368,8 @@ export interface ScopePost {
  */
 const scopeBlurFrag = /* glsl */ `
 ${GLSL_HEAD}
+// 星の像の山（skyCatalogGpu の peak の上限 400 × PSF の補正）より十分大きく、3σ の切り口が見えない明るさ [APPROXIMATION]
+const float SCOPE_IN_MAX = 4000.0;
 uniform sampler2D uSrc;
 uniform vec2 uStep;
 uniform float uSigma;
@@ -382,7 +385,10 @@ void main() {
     float x = float(i);
     if (abs(x) > R) continue;
     float w = exp(k * x * x);
-    acc += texture(uSrc, uv + x * uStep).rgb * w;
+    // NaN・無限大は読む所で除く：縦横に分けたぼかしは 1 画素の NaN を (2R+1)² の黒い長方形に、無限大を明るい四角に広げた
+    // （ユーザーの指摘 2026-12-19：宇宙から口径 1000 mm で木星を見ると看板のような形）
+    // 上限 SCOPE_IN_MAX：ぼかしは 3σ で切るので、極端に明るい点（半精度の上限 6×10⁴）は切り口が四角い光の縁になった
+    acc += min(safe3(texture(uSrc, uv + x * uStep).rgb), vec3(SCOPE_IN_MAX)) * w;
     ws += w;
   }
   fragColor = vec4(acc / ws, 1.0);
@@ -404,25 +410,26 @@ uniform float uSpikeW[${SCOPE_SPIKE_TAPS}];
 uniform int uSpikeN;
 uniform float uSpikeStep;
 void main() {
-  vec3 acc = texture(uSrc, vUv).rgb * uCore;
+  vec3 acc = safe3(texture(uSrc, vUv).rgb) * uCore;
   for (int r = 0; r < ${SCOPE_RINGS}; r++) {
     if (r >= uRingN) break;
     vec4 R = uRings[r];
     vec3 s = vec3(0.0);
     for (int a = 0; a < 16; a++) {
       float th = (float(a) + 0.5 * float(r)) * 0.39269908;
-      s += texture(uSrc, vUv + R.x * vec2(cos(th), sin(th)) * uTexel).rgb;
+      s += safe3(texture(uSrc, vUv + R.x * vec2(cos(th), sin(th)) * uTexel).rgb);
     }
     acc += s * (R.y / 16.0);
   }
   for (int j = 0; j < ${SCOPE_SPIKE_TAPS}; j++) {
     if (j >= uSpikeN) break;
     float t = float(j + 1) * uSpikeStep;
-    vec3 s = texture(uSrc, vUv + vec2(t, 0.0) * uTexel).rgb + texture(uSrc, vUv - vec2(t, 0.0) * uTexel).rgb
-           + texture(uSrc, vUv + vec2(0.0, t) * uTexel).rgb + texture(uSrc, vUv - vec2(0.0, t) * uTexel).rgb;
+    vec3 s = safe3(texture(uSrc, vUv + vec2(t, 0.0) * uTexel).rgb) + safe3(texture(uSrc, vUv - vec2(t, 0.0) * uTexel).rgb)
+           + safe3(texture(uSrc, vUv + vec2(0.0, t) * uTexel).rgb) + safe3(texture(uSrc, vUv - vec2(0.0, t) * uTexel).rgb);
     acc += s * uSpikeW[j];
   }
-  fragColor = vec4(acc, 1.0);
+  // 足し合わせで半精度の上限を超えると無限大になる
+  fragColor = vec4(safe3(acc), 1.0);
 }
 `;
 
@@ -444,6 +451,7 @@ export class HdrPostPipeline {
   readonly sceneTarget: THREE.WebGLRenderTarget;
 
   exposure = 1;
+  exposureEv = 0;
   bloomStrength = 0.6;
   bloomThreshold = 1.0;
   bloomKnee = 0.6;
@@ -800,12 +808,15 @@ export class HdrPostPipeline {
     }
 
     // 2) ブルーム
+    const totalEv = POST_SETTINGS.exposureEv + this.exposureEv;
+    const evGain = 2 ** totalEv;
     const levels = this.bloomLevels;
     if (levels > 0 && this.down.length === levels) {
       const du = this.downMat.uniforms;
-      const knee = Math.max(this.bloomKnee, 1e-4);
-      (du.uCurve.value as THREE.Vector3).set(this.bloomThreshold - knee, 2 * knee, 0.25 / knee);
-      du.uThreshold.value = this.bloomThreshold;
+      const thr = this.bloomThreshold / evGain;
+      const knee = Math.max(this.bloomKnee / evGain, 1e-4);
+      (du.uCurve.value as THREE.Vector3).set(thr - knee, 2 * knee, 0.25 / knee);
+      du.uThreshold.value = thr;
       let src: THREE.Texture = resolved;
       let srcW = this.width;
       let srcH = this.height;
@@ -843,7 +854,7 @@ export class HdrPostPipeline {
     }
     cu.uExposure.value = this.exposure;
     cu.uAutoExposure.value = auto ? 1 : 0;
-    cu.uExposureEv.value = POST_SETTINGS.exposureEv;
+    cu.uExposureEv.value = totalEv;
     cu.uAdapt.value = auto ? this.adapt![this.adaptRead].texture : null;
     cu.uVignette.value = this.vignette;
     cu.uBand.value = this.band;

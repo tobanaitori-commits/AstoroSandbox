@@ -106,6 +106,31 @@ export function loopBandWeights(ageS: number): { xray: number; uv: number; ha: n
   return { xray: Math.exp(-Math.max(ageS, 0) / c.xrayTauS), uv: g(ageS, c.uvPeakS, c.uvWidthS), ha: g(ageS, c.haPeakS, c.haWidthS) };
 }
 
+/**
+ * フレアの終わり方（ユーザーの指摘 2026-12-12「打ち出したあとにピタッと消える」）。
+ * 前は始まりから 6 時間で描くのをやめ、ループも終わりまで同じ割合でできていたので、時間を速めると一度に消えた。
+ * ループのでき方はエネルギーの解放の速さ（軟 X 線の形、極大までは 1）に比例させ、描く終わりは
+ * 極大 + 減衰の時間の 6 倍（形 < 0.3 %）+ 最後にできたループが Hα で冷えきる時間。終わりの 25 % でなめらかに 0 へ [APPROXIMATION]
+ */
+export function flareShowEndS(peakFlux: number): number {
+  const { riseS, decayS } = flareTimescales(peakFlux);
+  return 2 * riseS + 6 * decayS + LOOP_COOLING.haPeakS + 2 * LOOP_COOLING.haWidthS;
+}
+
+/** 描く明るさの薄め（1 → 0）。終わりの 75 % から終わりまで smoothstep */
+export function flareFade(peakFlux: number, tS: number): number {
+  const end = flareShowEndS(peakFlux);
+  const x = Math.min(1, Math.max(0, (tS - 0.75 * end) / (0.25 * end)));
+  return 1 - x * x * (3 - 2 * x);
+}
+
+/** 始まりから tS にできたループの重み（極大までは 1、その後は exp(−(t − t_peak) / τ_decay)） */
+export function loopFormationWeight(peakFlux: number, tS: number): number {
+  const { riseS, decayS } = flareTimescales(peakFlux);
+  const tp = 2 * riseS;
+  return tS <= tp ? 1 : Math.exp(-(tS - tp) / decayS);
+}
+
 /** 白色光の核の光球に対するコントラスト（衝撃相の極大で）。M5 未満は 0 */
 export function whiteLightContrast(peakFlux: number): number {
   if (peakFlux < 5e-5) return 0;

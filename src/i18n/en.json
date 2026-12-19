@@ -3,6 +3,16 @@
     "title": "AstroSandbox",
     "subtitle": "Extreme Astrophysics & Relativistic Cosmic Laboratory",
     "loading": "Loading experiment module…",
+    "loadingStages": {
+      "module": "Fetching module…",
+      "resources": "Building rendering resources…",
+      "noise": "Generating 3D noise textures…",
+      "sky": "Building sky & HDR pipeline…",
+      "scene": "Building 3D scene…",
+      "setup": "Initializing scene…",
+      "render": "Rendering initial frame…",
+      "done": "Ready"
+    },
     "webgl2Unavailable": "WebGL2 is not available in this browser. Please use a WebGL2-capable browser.",
     "runtimeError": "Render error: {message}",
     "controlsHint": "Drag: rotate / Wheel: zoom (logarithmic) / H: toggle HUD",
@@ -10,7 +20,27 @@
     "contextLost": "The WebGL context was lost (e.g. GPU reset). Waiting for it to be restored; reload the page if it does not recover.",
     "controlsHintClocks": "Drag: look around / Wheel: field of view / Right-click: place & actions / Click: select / Space: pause / Ctrl+Z: undo / H: HUD",
     "shaderPreparing": "Preparing the view (compiling shaders; the first time takes a while)…",
-    "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom towards the cursor / Ctrl+Wheel: field of view (magnifies the background) / Shift+Drag: pan / Right-click: place & actions / Click: select / Double-click: zoom to a body, then double-click its surface to land there / F: follow / Space: pause / Ctrl+Z: undo / H: HUD"
+    "shaderPrewarming": "Precompiling shaders…",
+    "shaderProgress": "{done} / {total}",
+    "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom towards the cursor / Ctrl+Wheel: field of view (magnifies the background) / In the telescope, Wheel: magnification / Shift+Drag: pan / Right-click: place & actions / Click: select / Double-click: zoom to a body, then double-click its surface to land there / F: follow / Space: pause / Ctrl+Z: undo / H: HUD",
+    "shaderWhat": {
+      "item": "{bodies} · {view} · {layer}",
+      "itemNoLayer": "{bodies} · {view}",
+      "view": {
+        "space": "from space",
+        "stand": "from the ground"
+      },
+      "others": "planets of other types (ahead of time)",
+      "now": "Compiling: ",
+      "scene": {
+        "rocky": "rocky planet",
+        "sun": "star",
+        "white_dwarf": "white dwarf",
+        "brown_dwarf": "brown dwarf",
+        "gas_giant": "gas giant"
+      },
+      "background": "background sky for close-up views"
+    }
   },
   "hud": {
     "autoExposure": {
@@ -50,7 +80,7 @@
     "showGrid": "Celestial grid",
     "on": "On",
     "off": "Off",
-    "resetCamera": "Reset camera",
+    "resetCamera": "Reset view",
     "experiment": "Experiment",
     "view": "Viewpoint",
     "blackHoleMass": "Black hole mass",
@@ -71,7 +101,7 @@
     "disabled": "OFF",
     "dynamicResolution": "Dynamic resolution",
     "dynamicResolutionDesc": "If the frame time stays above the 33.3 ms (30 fps) target, the render resolution steps down (floor 0.40x); with enough headroom it steps back up to the quality preset's scale.",
-    "shareUrl": "Copy share URL",
+    "shareUrl": "🔗 Share",
     "shareCopied": "Copied ✓",
     "shareFailed": "Could not copy to the clipboard. Select the URL below and copy it manually.",
     "side": {
@@ -83,19 +113,24 @@
         "experiment": "Experiment",
         "bodies": "Bodies",
         "view": "View",
+        "observe": "Observe",
+        "sceneView": "Scene & View",
         "info": "Info",
         "display": "Display",
         "capture": "Capture",
         "credits": "Credits",
         "scene": "Scene"
-      }
+      },
+      "expandShort": "Menu"
     },
     "explorer": {
-      "label": "Body list",
-      "expand": "Open the body list (E)",
-      "collapse": "Collapse the body list (E)",
+      "label": "Scene & bodies",
+      "expand": "Open scene & bodies (E)",
+      "expandShort": "Bodies",
+      "collapse": "Collapse scene & bodies (E)",
       "resize": "Drag to resize the list (double-click to reset)"
-    }
+    },
+    "shareHint": "Copy share URL"
   },
   "bhShowcase": {
     "views": {
@@ -276,6 +311,11 @@
       "remove": "Delete",
       "undo": "Undo",
       "redo": "Redo",
+      "peekCoordScope": "🔭 View this coordinate in telescope",
+      "peekBodyScope": "🔭 View {name} in telescope",
+      "centerHere": "🎯 Center this position",
+      "gotoCoord": "🎯 GoTo & track this coordinate",
+      "closeScope": "👁️ Close telescope",
       "issue": {
         "full": "Up to 4 clocks (GPU limit for the glowing spheres)",
         "staticInside": "Inside the horizon and just outside it (r < 1.02), no rocket can hold position",
@@ -671,6 +711,12 @@
     "massValue": "{value} M☉",
     "hrDiagram": "Hertzsprung–Russell diagram",
     "hrCaption": "Horizontal: surface temperature [K] (hotter to the left). Vertical: luminosity [L☉]. Yellow circles are stages (click to jump); the white dot is the star now. Click near the line to go to that age. Dashed lines are the other masses.",
+    "hrRegions": {
+      "mainSequence": "Main sequence",
+      "redGiants": "Red giants",
+      "supergiants": "Supergiants",
+      "whiteDwarfs": "White dwarfs"
+    },
     "playback": "Playback",
     "autoTimeScale": "Automatic time scale",
     "jump": "Jump to stage",
@@ -1165,6 +1211,9 @@
     "sbExactKerr": "Spinning BH near the camera: drawn exactly by Kerr–Schild ray tracing (D-shaped shadow, frame dragging)",
     "sbExactNs": "Neutron star near the camera: drawn exactly by PG-coordinate ray tracing (far side visible, gravitational redshift)",
     "sbExactNsSpin": "Frame dragging and oblateness from the neutron star spin are ignored (spherical exterior spacetime)",
+    "nsUltraCompact": "A neutron star with radius < 1.5 R_s (or < 10 km) is a theoretical experiment beyond realistic equations of state and the Buchdahl limit",
+    "spacetimeFlamm": "Spacetime curvature sheet (single body): exact Flamm paraboloid z = 2√(R_s(r − R_s)), time dilation √(1 − R_s/r), and null geodesics (NS interior uses a constant-density spherical cap approximation)",
+    "spacetimeApprox": "Spacetime curvature sheet (multi-body / weak-field): depth-exaggerated gravity-well sheet using compressed mass scaling (M^0.25 in weak fields) so stars, planets, and moons remain clearly visible",
     "sbObserverOneBody": "The observer's motion is computed exactly in the spacetime of one reference body (other bodies' gravity does not act on the observer)",
     "sbClocksOneBody": "The clocks' motion is computed exactly in the spacetime of one reference black hole (other bodies' gravity does not act on them). The seen time assumes the distant observer lies on the clock's radial line",
     "sbCloseView": "Close-up view: white dwarfs, brown dwarfs and gas giants drawn with their actual radius, temperature, oblateness and ring proportions (as in compact-objects; light bending is negligible and not drawn)",
@@ -1180,6 +1229,7 @@
     "sbSunModel": "Sun close-up: limb darkening (Neckel & Labs 1994) and interior temperature and density (standard solar model BS05), as in sun-showcase",
     "sbSunAnyAge": "Main-sequence stars of 1 M☉ initial mass are drawn with the present-day Sun (4.6 Gyr) at any age. The observer standing on the photosphere does not move",
     "sbRadiationReaction": "Radiation reaction is 2.5PN (same dissipation as Peters). Black holes merge at 5 GM/c²; remnant mass (4.8%×(4η)² radiated) and spin (Buonanno et al. 2008) are fits to numerical relativity, no recoil kick",
+    "sbNsMerger": "Neutron star merger: subtracts ~3% mass loss to gravitational waves and ejecta at equal mass; remnants ≤ 2.2 M☉ remain a heavy neutron star, while heavier remnants collapse to a black hole (spin approximated via Buonanno et al. 2008, no recoil kick). Collapse timescales around 2.2–2.9 M☉ are uncertain and depend on the equation of state",
     "sbTde": "TDE debris are test particles on Kepler orbits around the black hole (frozen-in energy spread Δε = GMR/r_p², fallback ∝ t^(−5/3)); debris brightness and colour are illustrative",
     "sbAurora": "Aurora: geomagnetic dipole from IGRF-14 (2025), Kp-dependent oval (midnight equatorward edge 66° − 2Kp), altitude profiles of green 557.7, red 630.0 and blue 427.8 nm, 1 kR ≈ Milky Way brightness (IBC)",
     "sbAuroraShape": "Aurora curtain shapes (bends, patches, rays, motion) and camera-like rendering of red and blue",
@@ -1194,7 +1244,18 @@
     "sbPlanetMaps": "Planet maps: Mars from USGS Viking MDIM 2.1, Jupiter from the Cassini global map (PIA07782, December 2000). Mean luminance scaled to the geometric albedo (Mars 0.17, Jupiter 0.52). Jupiter's cloud longitudes and layout do not match the actual date",
     "sbSaturnBands": "Saturn bands: per-latitude colors measured on the southern hemisphere of a Cassini photo (PIA06193). The north mirrors the south, with no longitudinal structure",
     "sbEntry": "Atmospheric entry: relative speed and angle when reaching the surface (the difference from the top of the atmosphere is ignored). For Earth-like atmospheres only, the burst altitude uses the same entry model as comet-showcase (exponential atmosphere, drag, ablation, pancake fragmentation). Strength: 10⁴ Pa for comets, 1.5 MPa otherwise. The impactor is absorbed by the planet (mass and momentum conserved)",
-    "sbBreakup": "Comet tidal breakup: inside the Roche limit, once tidal stress exceeds the 30 Pa strength, the nucleus splits into 21 equal pieces. The pieces are test particles with no gravity and do not collide with each other (in reality they re-accrete under their own gravity)"
+    "sbSplit": "Partial comet split (illustrative): when and where it splits (closest approach to a planet), the separation speed (0.2–1 km/s; real ones are a few m/s) and the direction and speed given to a fragment so that it hits the planet (tens of km/s, impossible naturally) are staged. Fragment motion uses the same gravity as every other body, and entry uses the atmospheric-entry model. The outburst brightens H by 1.5 mag and fades over 3 days",
+    "sbBreakup": "Comet tidal breakup: inside the Roche limit, once tidal stress exceeds the 30 Pa strength, the nucleus splits into 21 equal pieces. The pieces are test particles with no gravity and do not collide with each other (in reality they re-accrete under their own gravity)",
+    "sbRlof": "Binary mass transfer: the Roche lobe is the equipotential through L1 (an overflowing star is drawn in this teardrop shape; its volume-equivalent radius agrees with Eggleton 1983 to 1%). Gas leaves L1 as ballistic particles in the co-rotating frame (circular orbit, no pressure, launch speed = sound speed 0.03 aΩ; Lubow & Shu 1975). A ring forms at the circularisation radius (Hessman & Hopp 1990); the disk outer edge is 0.6a/(1+q). No mass is actually moved (masses and orbits are unchanged)",
+    "sbRlofLook": "Brightness, blur and colour of the transferred gas (only the disk temperature shape ∝ r^(−3/4) is used; the outer-edge temperature is a guess) and how fast the ring spreads into a disk (really tens of orbits or more) are illustrative",
+    "sbRlofEvolution": "Long-term mass transfer: the donor radius follows its single-star track (MIST; a giant radius is set by its core mass) and the donor loses mass so as always to fill its Roche lobe. The accretor takes up to the Eddington rate; the rest leaves carrying the accretor's specific angular momentum. Stability limit from Hurley et al. (2002). Overflow up to 1.5× the lobe on a bound orbit is treated as mass transfer, not tidal disruption. Final periods agree with Rappaport et al. (1995) to about 10%",
+    "sbHalpha": "Hα-filtered Sun: seeing only the line core (dark sky, visible prominences) follows the physics; the placement and shapes of the network, active regions, filaments and prominences are generated patterns",
+    "sbNeutrinoFlux": "Neutrino numbers are approximate (Sun: pp/CNO reaction counts and the flux of Bahcall et al.; Earth: U, Th and K estimates; supernova: SN 1987A). Geoneutrinos of other planets are scaled by mass (illustrative)",
+    "sbNeutrinoImage": "Neutrino image: source sizes (stellar core 0.15 R★), detector blur and false colour are illustrative. Not hiding anything behind the ground or bodies (they pass through) follows the physics",
+    "sbGwStrain": "Gravitational-wave amplitude and frequency: circular-orbit quadrupole formula (current separation; orientation and eccentricity ignored). Only a rough guide in the near zone",
+    "sbGwImage": "Gravitational-wave image: the size of each source spot (at the barycentre), blur and colours are illustrative. Not being blocked by anything follows the physics",
+    "sbAllSkyMap": "The radio, X-ray and gamma-ray all-sky maps are real observations (Haslam 408 MHz, ROSAT, Fermi LAT; 0.35° pixels)",
+    "sbAllSkyStar": "The stellar discs drawn on the all-sky maps (the Sun's coronal brightness and size) and the colours are illustrative"
   },
   "telemetry": {
     "spikeMode": "Mode",
@@ -1469,6 +1530,10 @@
     "sbObserverRadiusRs": "Observer radius [r_s]",
     "sbObserverProperTimeS": "Observer proper time [s]",
     "sbObserverClockRate": "Observer clock rate dτ/dt",
+    "sbNsRadiusRs": "Surface radius [R_s]",
+    "sbNsHorizonElevDeg": "Apparent horizon elevation [°] (+ rises overhead)",
+    "sbNsSkyPercent": "Outside sky fraction [%]",
+    "sbNsSurfaceG": "Proper surface gravity [g₀]",
     "sbObserverHorizon": "Horizon",
     "sbObserverHoverProperTimeS": "Proper time of the hovering observer (left half) [s]",
     "sbGwFreqHz": "GW frequency f_GW [Hz]",
@@ -1482,6 +1547,7 @@
     "sbAuroraMagLat": "Aurora: geomagnetic latitude of the site [°]",
     "sbAuroraOvalDeg": "Aurora: equatorward edge of the oval at midnight [°]",
     "sbAuroraSight": "Aurora: what you would see at midnight",
+    "sbAuroraSubstorm": "Aurora: substorm (cycle compressed to 6 min)",
     "sbSwPhase": "Space weather: phase",
     "sbSwFlare": "Space weather: flare class",
     "sbSwRScale": "Space weather: radio blackout (day side)",
@@ -1515,60 +1581,66 @@
     "sbScopeSpike": "Telescope: light fraction in the spikes",
     "sbTdeFallbackDays": "TDE: first debris return t_fb [days]",
     "sbTdeSincePeriDays": "TDE: time since periapsis [days]",
-    "sbTdeRateMsunYr": "TDE: fallback rate [M☉/yr]"
+    "sbTdeRateMsunYr": "TDE: fallback rate [M☉/yr]",
+    "sbRlofFill": "Mass transfer: donor radius / Roche lobe",
+    "sbRlofQ": "Mass transfer: mass ratio q = M_donor / M_accretor",
+    "sbRlofMode": "Mass transfer: where the stream goes",
+    "sbRlofMinRsun": "Mass transfer: stream closest approach to accretor [R☉]",
+    "sbRlofQCrit": "Mass transfer: critical mass ratio q_crit (Hurley et al. 2002)",
+    "sbRlofStability": "Mass transfer: stability"
   },
   "experiments": {
     "phase0Spike": {
-      "title": "Phase 0: Compositing methods & large-scale precision",
+      "title": "Compositing methods & large-scale precision",
       "units": "BH scenes: R_s = 1, c = 1 / Scale test: km"
     },
     "bhShowcase": {
-      "title": "Phase 1: Black hole (look up, fall in, hold on)",
+      "title": "Black hole (look up, fall in, hold on)",
       "units": "R_s = 1, c = 1 (time in R_s/c) / display converted to km, s, m/s² for the selected mass"
     },
     "kerrBh": {
-      "title": "Phase 2: Kerr black hole (rotating spacetime)",
+      "title": "Kerr black hole (rotating spacetime)",
       "units": "G = c = M = 1 (length r_g = GM/c², time r_g/c) / display converted to km and s for the selected mass"
     },
     "sunShowcase": {
-      "title": "Phase 2: The Sun (a star)",
+      "title": "The Sun (a star)",
       "units": "Lengths in R☉ = 695,700 km / physical quantities in SI (K, kg/m³, Pa)"
     },
     "compactObjects": {
-      "title": "Phase 2: Compact objects and a gas giant",
+      "title": "Compact objects and a gas giant",
       "units": "Physical quantities in km, K, Hz and SI / drawing unit = the object's radius (ray tracer: R_s = 1)"
     },
     "cometShowcase": {
-      "title": "Phase 3: Earth, comet tails, SL9 & Chelyabinsk (3A)",
+      "title": "Earth, comet tails, SL9 & Chelyabinsk",
       "units": "Comet: AU/day / SL9: R_J/s (stress Pa) / Entry: SI (km, MPa, kt TNT)"
     },
     "nbodyLab": {
-      "title": "Phase 3: N-body, post-Newtonian & TDE (3B)",
+      "title": "N-body, post-Newtonian & TDE",
       "units": "Binary: G = c = M = 1 / Precession: G = M = a = 1 / Three-body: G = 1 / TDE: display r_t = 1 (physics in SI)"
     },
     "supernovaLab": {
-      "title": "Phase 4: Supernovae & light echoes (4A)",
+      "title": "Supernovae & light echoes",
       "units": "Time in s and days / luminosity W / mass M☉ / distance ly (c = 1 ly per year)"
     },
     "selector": {
-      "supernovaLab": "Phase 4: Supernovae & light echoes (4A)",
-      "nbodyLab": "Phase 3: N-body, post-Newtonian & TDE (3B)",
-      "cometShowcase": "Phase 3: Earth, comet & impacts (3A)",
-      "compactObjects": "Phase 2: Compact objects & gas giant",
-      "sunShowcase": "Phase 2: The Sun (a star)",
-      "kerrBh": "Phase 2: Kerr black hole",
-      "bhShowcase": "Phase 1: Black hole",
-      "phase0": "Phase 0: Technical spike",
-      "stellarEvolution": "Phase 4: Stellar evolution & HR diagram (4B)",
-      "wormholeLab": "Phase 5: Theory lab – wormholes",
+      "supernovaLab": "Supernovae & light echoes",
+      "nbodyLab": "N-body & tidal disruption",
+      "cometShowcase": "Comets & impacts on Earth",
+      "compactObjects": "Neutron stars, white dwarfs & gas giants",
+      "sunShowcase": "The Sun up close",
+      "kerrBh": "Spinning black hole",
+      "bhShowcase": "Black hole (horizon, infall, clocks)",
+      "phase0": "Technical spike (developers)",
+      "stellarEvolution": "Life of a star & HR diagram",
+      "wormholeLab": "Wormholes (theory)",
       "sandbox": "Sandbox (place bodies freely)"
     },
     "stellarEvolution": {
-      "title": "Phase 4: Stellar evolution, HR diagram, planet engulfment (4B)",
+      "title": "Stellar evolution, HR diagram, planet engulfment",
       "units": "Age yr / length AU / mass M☉ / luminosity L☉ / radius R☉ (1 AU = 215 R☉)"
     },
     "wormholeLab": {
-      "title": "Phase 5: Traversable wormholes and time machines (theory)",
+      "title": "Traversable wormholes and time machines (theory)",
       "units": "Length: throat radius ρ = 1 (displayed for ρ = 1 km) / c = 1 / Time machine: years, light-years"
     },
     "sandbox": {
@@ -1694,6 +1766,8 @@
     "rateInput": "Time per real second",
     "rateUnit": "Unit",
     "unitName": {
+      "us": "μs",
+      "ms": "ms",
       "s": "s",
       "min": "min",
       "h": "h",
@@ -1710,22 +1784,31 @@
     "experimentHint": "Switch experiment",
     "add": "Place",
     "addHint": "Place an object (or right-click the view or the map to place it there)",
-    "hide": "Hide HUD (H)",
+    "hide": "Hide (H)",
     "addClockHeader": "Place a clock (free direction, default radius)",
-    "addRightClickHint": "To choose the spot, right-click the view or the map"
+    "addRightClickHint": "To choose the spot, right-click the view or the map",
+    "scene": "Scene",
+    "sceneHint": "Choose a scene (ideas, presets, special scenes)",
+    "more": "More",
+    "moreHint": "Share, capture, scene info, hide HUD"
   },
   "sandbox": {
     "goto": {
       "title": "GoTo (point at a target)",
       "target": "Target",
+      "searchPlaceholder": "Search bodies, stars, nebulae…",
       "none": "(choose)",
-      "groupBodies": "Bodies in the scene",
-      "groupStars": "Bright stars",
-      "groupDsos": "Nebulae, galaxies & clusters",
       "go": "Point",
       "stop": "Stop",
       "readAltAz": "Az {az}° ({dir})   Alt {alt}°",
       "readAltAzShort": "Az {az}°   Alt {alt}°",
+      "readPlace": "On {body}   {lat}, {lon}",
+      "readPlaceNoSite": "On {body}",
+      "readPlaceProbe": "View from {body}",
+      "latN": "{v}° N",
+      "latS": "{v}° S",
+      "lonE": "{v}° E",
+      "lonW": "{v}° W",
       "readRaDec": "RA {ra}   Dec {dec} (J2000)",
       "state": {
         "slewing": "Slewing to {name}…",
@@ -1733,7 +1816,22 @@
         "below": "{name} is below the horizon (waiting for it to rise)"
       },
       "note": "Choose a target and press Point: the view (or the telescope, if you are looking through it) slews at 6°/s to centre the target and keeps tracking it through the diurnal motion. Dragging stops it. The current pointing (Az/Alt, RA/Dec) is shown at the top left. Star and nebula positions are J2000 (no precession).",
-      "spaceNote": "Available when standing on a body (Stand on the ground)."
+      "spaceNote": "In space the camera stays where it is and only turns towards the target, then keeps tracking it as it moves (there is no horizon, so no azimuth or altitude).",
+      "group": {
+        "planets": "Planets",
+        "moons": "Moons",
+        "stars": "Sun & stars",
+        "dwarfs": "Dwarf planets",
+        "small": "Asteroids",
+        "comets": "Comets",
+        "probes": "Spacecraft",
+        "brightStars": "Bright stars",
+        "nebulae": "Nebulae",
+        "clusters": "Star clusters",
+        "galaxies": "Galaxies"
+      },
+      "belowMark": "(below horizon)",
+      "horizonNote": "Only objects above the horizon right now are listed. As time passes, rising objects are added and setting ones disappear."
     },
     "tree": {
       "show": "Show {name}",
@@ -1741,6 +1839,7 @@
       "collapse": "Collapse",
       "expand": "Expand",
       "dblHint": "Click: select / Double-click: fly to it",
+      "filterPlaceholder": "Filter bodies…",
       "groups": {
         "stars": "Stars etc.",
         "planets": "Planets",
@@ -1762,10 +1861,25 @@
     "placing": "Placement plane",
     "planeNote": "The plane for right-click placement, orbit orientation and dragging. Coordinate planes pass through the view centre; 'perpendicular to view' passes through the selected body.",
     "display": "Display",
+    "displayPocketWatch": "Dual pocket watch (local vs distant)",
+    "displaySpacetime": "Spacetime curvature sheet (gravity well)",
+    "displaySpacetimeRays": "3D light bending rays (null geodesics)",
+    "spacetimeModeFlamm": "Single BH/neutron star: exact Flamm paraboloid colored by time dilation dτ/dt (red = slower time). Gold ring = photon sphere 1.5 R_s, red ring = horizon R_s.",
+    "spacetimeModeMulti": "Multi-body / weak-field scene: gravity-well sheet scaled to bodies in view with compressed weak-field mass ratios so planets and moons visibly curve space (linear mass ratios for compact binaries).",
+    "spacetimeLegendFast": "dτ/dt ≈ 1 (flat)",
+    "spacetimeLegendSlow": "Deep well (slow clock)",
     "exaggerate": "Easy to see (minimum size)",
     "exaggerateNote": "Off = true size (distant bodies may vanish below a pixel).",
     "contactBanner": "{a} and {b} touched. This pair is not in the interaction rules (not computed), so the simulation stopped here. Undo (Ctrl+Z) or rewind and place them again.",
     "strongFieldBanner": "Strong gravity: GM/(rc²) = {v}. Beyond the comfortable range of the 1PN approximation.",
+    "nsSurfaceBanner": {
+      "label": "Neutron star surface",
+      "bowl": "Bowl-shaped (horizon raised +{deg}°)",
+      "flat": "Apparent horizon {deg}° (outside 1.5 R_s photon sphere: nearly flat)",
+      "radiusLabel": "Star radius:",
+      "gridToggle": "Draw surface lat/lon grid and eye-level (0°) line",
+      "exit": "Return to space"
+    },
     "classes": {
       "black_hole": "Black hole",
       "star": "Star",
@@ -1785,155 +1899,213 @@
     "presets": {
       "sun-earth": {
         "title": "Sun and Earth (+ a clock near Mercury)",
-        "desc": "Earth orbits once a year. The clock near the Sun loses about 1.5 s per year against a distant clock at rest, from gravity and speed (Earth: about 0.5 s)."
+        "desc": "Earth orbits once a year. The clock near the Sun loses about 1.5 s per year against a distant clock at rest, from gravity and speed (Earth: about 0.5 s).",
+        "look": "Speed up time at the bottom and watch the Earth go round the Sun once a year.\nSelect the clock near Mercury in the Bodies tab: the clock rate in \"Current values\" shows how much it loses per day. Clocks closer to the Sun, and faster, run slower.\nSelect the Earth and change its distance from the Sun to see how the orbital period and the clock lag change."
       },
       "bh-precession": {
-        "title": "Periapsis precession around a black hole (from nbody-lab's Mercury-like orbit)",
-        "desc": "A white dwarf circles a black hole as heavy as Sgr A* on an elliptical orbit every ~26 hours (a Sun-like star would be torn apart by tides this close). Gravity is so strong that the 1PN effect advances the periapsis by about 18° per orbit, tracing a rosette (for Mercury it is 0.1 arcsec per orbit)."
+        "title": "Periapsis precession around a black hole",
+        "desc": "A white dwarf circles a black hole as heavy as Sgr A* on an elliptical orbit every ~26 hours (a Sun-like star would be torn apart by tides this close). Gravity is so strong that the 1PN effect advances the periapsis by about 18° per orbit, tracing a rosette (for Mercury it is 0.1 arcsec per orbit).",
+        "look": "Watch the white dwarf's elliptical orbit turn by about 18° each lap (periapsis precession). After a few laps the path traces a rosette.\nTurn on the Orbits lines in the Display tab to keep the shape on screen.\nTurn 1PN off under Advanced settings in the Scene & view tab: the periapsis stops advancing and the orbit becomes a Newtonian ellipse."
       },
       "bh-gw-chirp": {
-        "title": "Binary black hole merger and gravitational waves (from nbody-lab)",
-        "desc": "Two black holes totalling one million solar masses (mass ratio 0.82) lose energy to gravitational waves (2.5PN) and spiral together, merging in about 4 hours. The orbit and the wave frequency speed up (a chirp); afterwards a single black hole remains, lighter by the radiated ~4.8% and spinning at about 0.69."
+        "title": "Binary black hole merger and gravitational waves",
+        "desc": "Two black holes totalling one million solar masses (mass ratio 0.82) lose energy to gravitational waves (2.5PN) and spiral together, merging in about 4 hours. The orbit and the wave frequency speed up (a chirp); afterwards a single black hole remains, lighter by the radiated ~4.8% and spinning at about 0.69.",
+        "look": "Watch the two black holes lose energy to gravitational waves and orbit faster and closer (the chirp).\nJust before the merger the orbital speed shoots up; afterwards there is one spinning black hole. Check its mass and spin in the Bodies tab.\nTurn on the gravitational-wave chirp sound to hear the rising frequency."
       },
       "bh-tde": {
-        "title": "Tidal disruption of a star by a black hole (from nbody-lab)",
-        "desc": "A Sun-like star on a parabolic orbit approaches a one-million-solar-mass black hole and is torn apart at the tidal radius (about 1.2 au). Half the debris is bound and starts returning after a few weeks, with the fallback rate dropping as t^(−5/3) (like Swift J1644+57); the other half escapes."
+        "title": "Tidal disruption of a star by a black hole",
+        "desc": "A Sun-like star on a parabolic orbit approaches a one-million-solar-mass black hole and is torn apart at the tidal radius (about 1.2 au). Half the debris is bound and starts returning after a few weeks, with the fallback rate dropping as t^(−5/3) (like Swift J1644+57); the other half escapes.",
+        "look": "Watch the star approach the black hole and get torn apart inside the tidal disruption radius.\nHalf of the debris falls back towards the black hole and the other half escapes. Speed up time to follow the returning stream.\nChange the star's orbit in the Bodies tab and it may pass by without being disrupted."
       },
       "bh-companion": {
         "title": "Black hole and companion (like Cygnus X-1)",
-        "desc": "A 21 M☉ BH and a 25 M☉ star orbit at 0.2 au (about 4.8 days; the real Cygnus X-1 has 5.6 days). Mass transfer and the accretion disk are not computed."
+        "desc": "A 21 M☉ BH and a 25 M☉ star orbit at 0.2 au (about 4.8 days; the real Cygnus X-1 has 5.6 days). Mass transfer and the accretion disk are not computed.",
+        "look": "Watch the invisible black hole and the bright star orbit each other in about 5 days. The heavier body moves on the smaller circle around the common centre of mass.\nFly close to the black hole to see the background starlight bent (gravitational lensing).\nSelect the star and change its mass to see the orbital speed and the centre of mass shift."
       },
       "neutron-star-binary": {
         "title": "Neutron star binary (Hulse–Taylor)",
-        "desc": "Period 7.75 h, eccentricity 0.617. 1PN advances periastron by about 4.2° per year (gravitational-wave decay is not included in 6B)."
+        "desc": "Period 7.75 h, eccentricity 0.617. 1PN advances periastron by about 4.2° per year (gravitational-wave decay is not included in 6B).",
+        "look": "The two neutron stars orbit each other every 7.75 hours on a very elongated ellipse: fast at periapsis, slow at apoapsis.\nSpeed up time and the orbit slowly turns (about 4.2° per year).\nTurn on the Orbits lines in the Display tab to follow the change of the orbit's orientation."
       },
       "kerr-high-spin-shadow": {
-        "title": "D-shaped shadow of a spinning black hole (from kerr-bh, χ = 0.998)",
-        "desc": "A near-maximally spinning 10⁸ M☉ black hole seen from slightly above its equator (28 r_g). The shadow is lopsided, with a flat edge on the prograde side, and the disk reaches almost to the horizon."
+        "title": "D-shaped shadow of a spinning black hole (χ = 0.998)",
+        "desc": "A near-maximally spinning 10⁸ M☉ black hole seen from slightly above its equator (28 r_g). The shadow is lopsided, with a flat edge on the prograde side, and the disk reaches almost to the horizon.",
+        "look": "Look at how the black hole's shadow is lopsided: the edge on the side moving towards you flattens into a D shape.\nLower the spin χ to 0 in the Bodies tab and the shadow becomes a circle again.\nDrag to change the viewing angle and watch the shadow and the disk change."
       },
       "kerr-relativistic-jet": {
-        "title": "Relativistic jets and a precessing disk (from kerr-bh, χ = 0.95)",
-        "desc": "With the disk tilted 15° from the spin axis, the disk and jet axis slowly precess around it. The approaching jet is bright and blue-white; the receding one is faint and red."
+        "title": "Relativistic jets and a precessing disk (χ = 0.95)",
+        "desc": "With the disk tilted 15° from the spin axis, the disk and jet axis slowly precess around it. The approaching jet is bright and blue-white; the receding one is faint and red.",
+        "look": "Compare the approaching jet (bright and blue-white) with the receding one (dim and red): relativistic beaming.\nSpeed up time: the tilted disk and the jet axis slowly precess around the spin axis.\nSet the disk tilt to 0° in the Bodies tab and the precession stops."
+      },
+      "ns-surface": {
+        "title": "Stand on a neutron star (bowl horizon)",
+        "desc": "Stand on the crust of a heavy neutron star (1.8 M☉, 10.5 km). Look around to see the far side rise toward the horizon, then shrink the radius inside the photon sphere (1.5 R_s) to stand at the bottom of a luminous bowl with the whole universe compressed into an overhead window (grid on shows the 0° flat horizontal line and the opposite hemisphere).",
+        "look": "Drag to look around: light bends so strongly that ground from the far side of the star rises above the horizon.\nUse the radius buttons (photon sphere, bowl, …) in the Bodies tab to shrink the star: the ground wraps around you and the whole sky is squeezed into a round window overhead.\nUse the 0° line of the grid to compare the true horizontal with where the far hemisphere appears."
       },
       "pulsar-lensing": {
-        "title": "Pulsar: seeing the far side (from compact-objects, 1.4 M☉, 12 km)",
-        "desc": "A neutron star bends light so strongly that parts of its far side are visible. Orange areas on the grid would be hidden without gravity. It spins at 30 Hz and the beams from its magnetic axis sweep around (frame dragging and oblateness from the spin are ignored)."
+        "title": "Pulsar: seeing the far side (1.4 M☉, 12 km)",
+        "desc": "A neutron star bends light so strongly that parts of its far side are visible. Orange areas on the grid would be hidden without gravity. It spins at 30 Hz and the beams from its magnetic axis sweep around (frame dragging and oblateness from the spin are ignored).",
+        "look": "Notice that part of the far side of the neutron star is visible. The orange part of the grid would be hidden without gravity.\nWatch the beams from the magnetic axis sweep round as the star spins.\nMake the radius smaller (or the mass larger) in the Bodies tab: the bending gets stronger and more of the far side shows."
       },
       "kerr-extreme-time-dilation": {
-        "title": "Time dilation of an observer near the ISCO (from kerr-bh, χ = 0.998)",
-        "desc": "Seen by an observer on a prograde circular orbit at 1.3 r_g (0.65 r_s) in the equatorial plane of a near-maximally spinning black hole. The observer's clock runs much slower than a distant one (see the clock rate in the HUD)."
+        "title": "Time dilation of an observer near the ISCO (χ = 0.998)",
+        "desc": "Seen by an observer on a prograde circular orbit at 1.3 r_g (0.65 r_s) in the equatorial plane of a near-maximally spinning black hole. The observer's clock runs much slower than a distant one (see the clock rate in the HUD).",
+        "look": "Check on the clock readout that the observer's clock runs far slower than a distant one.\nThe sky crowds towards the direction of motion and brightens there (aberration and Doppler shift).\nIncrease the observer's radius in the Bodies tab and the time dilation shrinks."
       },
       "bh-infall": {
-        "title": "Falling into a black hole (from bh-showcase, 10 M☉, from 5 r_s)",
-        "desc": "Through the eyes of an observer released from rest at 5 r_s, falling across the horizon to just before the singularity. For 10 M☉ the proper time from horizon to singularity is about 10⁻⁴ s. Changing the mass leaves the view the same and only rescales time."
+        "title": "Falling into a black hole (10 M☉, from 5 r_s)",
+        "desc": "Through the eyes of an observer released from rest at 5 r_s, falling across the horizon to just before the singularity. For 10 M☉ the proper time from horizon to singularity is about 10⁻⁴ s. Changing the mass leaves the view the same and only rescales time.",
+        "look": "Watch through the falling observer's eyes as you cross the horizon: nothing special happens at that moment.\nThe outside universe shrinks into a small circle above you.\nChanging the black hole's mass leaves the view the same and only changes the time scale (about 10⁻⁴ s from horizon to singularity for 10 M☉)."
       },
       "bh-hover-vs-fall": {
-        "title": "Hovering vs. falling side by side (from bh-showcase, 10⁸ M☉, 2.2 r_s)",
-        "desc": "Compares an observer hovering at 2.2 r_s (left) with one falling from the same place (right). The HUD shows both proper times."
+        "title": "Hovering vs. falling side by side (10⁸ M☉, 2.2 r_s)",
+        "desc": "Compares an observer hovering at 2.2 r_s (left) with one falling from the same place (right). The HUD shows both proper times.",
+        "look": "Compare the view of the hovering observer (left) with the falling one (right): at the same place the sky looks different depending on motion.\nBoth proper times are shown on screen. Check which clock runs faster."
       },
       "bh-planet-surface": {
-        "title": "Looking up from a planet's surface (from bh-showcase, 10⁸ M☉, r = 10 r_s)",
-        "desc": "Look up at the black hole and its accretion disk from the surface of a planet orbiting a 10⁸ M☉ black hole at 10 r_s. The planet's size is exaggerated for visibility."
+        "title": "Looking up from a planet's surface (10⁸ M☉, r = 10 r_s)",
+        "desc": "Look up at the black hole and its accretion disk from the surface of a planet orbiting a 10⁸ M☉ black hole at 10 r_s. The planet's size is exaggerated for visibility.",
+        "look": "Look up from the planet's surface at the black hole and its accretion disk hanging in the sky. Drag to look around.\nNear the black hole, background stars and disk light are bent, so the disk also appears above and below the shadow.\nSpeed up time and the sky moves with the planet's rotation and orbit."
       },
       "total-solar-eclipse": {
-        "title": "Total solar eclipse (from the ground)",
-        "desc": "Stand on the ground at latitude 35° and look up as the Moon near perigee covers the Sun. It starts as a thin partial crescent; after about 8 minutes comes roughly 3 minutes of totality (corona, prominences, a darkened sky and a sunset-like ring on the horizon). The Moon's shadow moves by the N-body simulation itself. The corona streamers and prominence patterns are illustrative."
+        "title": "Total solar eclipse (2 Sep 2035, Ibaraki, Japan)",
+        "desc": "Watch the total solar eclipse of 2 September 2035 from the centre line in central Ibaraki, Japan (southwest of Mito). It starts at 10:00 JST as a crescent partial eclipse; about 8 minutes later comes about two and a half minutes of totality (corona, prominences, a darkened sky and a sunset-like ring on the horizon). The Sun, Moon and planets start from the ephemeris (Astronomy Engine) and then move by the N-body simulation. The corona streamers and prominence patterns are illustrative.",
+        "look": "Wait about 8 minutes for the crescent partial phase to turn into totality: only then do the corona and the red prominences appear.\nDuring totality look around: the sky darkens and the horizon glows all round like a sunset.\nUse the 🕶 eclipse glasses in the Observe tab to see the shape of the partial Sun. You can also magnify the Sun with the telescope."
       },
       "total-lunar-eclipse": {
         "title": "Total lunar eclipse (from the ground)",
-        "desc": "Stand on the night side and look up at the Moon inside Earth's shadow. It starts as a deep partial eclipse; totality begins about 20 minutes later and lasts about 90 minutes. During totality the Moon is lit only by sunlight refracted through Earth's atmosphere and turns coppery red (about 1/10,000 of the full Moon at the centre, brighter and more orange toward the umbra's edge). The darkened Moon is drawn with its brightness compressed as if by the eye's adaptation (illustrative). Time runs at 10×."
+        "desc": "Stand on the night side and look up at the Moon inside Earth's shadow. It starts as a deep partial eclipse; totality begins about 20 minutes later and lasts about 90 minutes. During totality the Moon is lit only by sunlight refracted through Earth's atmosphere and turns coppery red (about 1/10,000 of the full Moon at the centre, brighter and more orange toward the umbra's edge). The darkened Moon is drawn with its brightness compressed as if by the eye's adaptation (illustrative). Time runs at 10×.",
+        "look": "Watch the Moon enter the Earth's shadow and turn coppery red. Totality starts after about 20 minutes and lasts about 90.\nThe part near the edge of the umbra is brighter and orange; the part near its centre is darkest.\nMagnify the Moon with the telescope to see how the colour changes across the shadow's edge."
       },
       "meteor-geminids": {
         "title": "Geminid meteor shower (from the ground)",
-        "desc": "On the night of about 14 December (solar longitude 262.2°), stand at 35°N and watch the Geminid radiant 61° up in the east. The radiant and speed (33.5 km/s geocentric) are computed from Phaethon's orbit and Earth's orbital motion. Meteors are shown at 10× the real rate (switch to ×1 for the real rate: even at ZHR 150 you see only one or two a minute). At 1× speed each meteor lasts 0.1–1 s."
+        "desc": "On the night of about 14 December (solar longitude 262.2°), stand at 35°N and watch the Geminid radiant 61° up in the east. The radiant and speed (33.5 km/s geocentric) are computed from Phaethon's orbit and Earth's orbital motion. Meteors are shown at 10× the real rate (switch to ×1 for the real rate: even at ZHR 150 you see only one or two a minute). At 1× speed each meteor lasts 0.1–1 s.",
+        "look": "Watch meteors shoot out in all directions from the Gemini radiant high in the east.\nSet the meteor count multiplier in the Observe tab to ×1 for the real rate (1–2 per minute).\nKeep time at ×1 so the meteors move at their true speed."
       },
       "asteroid-airburst": {
         "title": "Asteroid airburst (from the ground)",
-        "desc": "A Chelyabinsk-class asteroid (19.5 m, 19 km/s, 18° entry angle, the February 2013 values) flies west-north-west 40 km south of a town on a winter morning. It appears in the east-south-east after 15 s, outshines the Sun at about 30 km altitude as it breaks up, and lights up the town. The path and brightness come from the entry calculation (drag, ablation, pancake fragmentation) and the luminous efficiency of Brown et al. (2002). The smoke trail's shape and colour are illustrative. The shock wave would arrive about 2 minutes later (no sound is played)."
+        "desc": "A Chelyabinsk-class asteroid (19.5 m, 19 km/s, 18° entry angle, the February 2013 values) flies west-north-west 40 km south of a town on a winter morning. It appears in the east-south-east after 15 s, outshines the Sun at about 30 km altitude as it breaks up, and lights up the town. The path and brightness come from the entry calculation (drag, ablation, pancake fragmentation) and the luminous efficiency of Brown et al. (2002). The smoke trail's shape and colour are illustrative. The shock wave would arrive about 2 minutes later (no sound is played).",
+        "look": "After about 15 seconds a fireball appears in the east-southeast. Watch it flare brighter than the Sun at about 30 km altitude and break apart.\nSee the fireball light up the town and the shadows move.\nLook at the smoke trail left behind. The shock wave arrives about 2 minutes later (there is no sound)."
       },
       "sl9-tidal-breakup": {
-        "title": "Comet Shoemaker–Levy 9 breaks up (from comet-showcase)",
-        "desc": "In July 1992 the nucleus of SL9 (0.9 km radius) grazed Jupiter 23,000 km above the clouds (1.35 R_J) and was split into 21 pieces by Jupiter's tides. With a nucleus strength of 30 Pa (a loose rubble pile), the tidal stress exceeds the strength about 34 minutes before closest approach, 1.7 R_J from Jupiter's centre. The pieces follow the same orbit with slightly different periods; over months the train stretched to hundreds of thousands of km (only tens of km in the few hours of this scene). The two years around the Sun until the July 1994 impacts are not included."
+        "title": "Comet Shoemaker–Levy 9 breaks up",
+        "desc": "In July 1992 the nucleus of SL9 (0.9 km radius) grazed Jupiter 23,000 km above the clouds (1.35 R_J) and was split into 21 pieces by Jupiter's tides. With a nucleus strength of 30 Pa (a loose rubble pile), the tidal stress exceeds the strength about 34 minutes before closest approach, 1.7 R_J from Jupiter's centre. The pieces follow the same orbit with slightly different periods; over months the train stretched to hundreds of thousands of km (only tens of km in the few hours of this scene). The two years around the Sun until the July 1994 impacts are not included.",
+        "look": "Watch the nucleus split into 21 pieces under Jupiter's tides, about 34 minutes before closest approach.\nThe fragments follow the same orbit with slight offsets and stretch out into a line.\nChange the nucleus fragility in the Bodies tab to move the point where the break-up starts."
       },
       "comet-earth-orbit": {
-        "title": "A comet passing near Earth (from comet-showcase)",
-        "desc": "A comet past perihelion, receding at 1 au from the Sun, seen from 51,000 km from the centre of Earth (the comet is about 4.1 million km away). The blue ion tail is pushed by the solar wind and tilts a few degrees from the anti-solar direction toward the trailing side, and the yellow-white dust tail curves behind the orbit (the same formulas as comet-showcase). The comet's direction and the time were chosen for the view; it is not a real comet."
+        "title": "A comet passing near Earth",
+        "desc": "A comet past perihelion, receding at 1 au from the Sun, seen from 51,000 km from the centre of Earth (the comet is about 4.1 million km away). The blue ion tail is pushed by the solar wind and tilts a few degrees from the anti-solar direction toward the trailing side, and the yellow-white dust tail curves behind the orbit (the same formulas as comet-showcase). The comet's direction and the time were chosen for the view; it is not a real comet.",
+        "look": "Compare the blue ion tail with the yellow-white dust tail: the ion tail points almost directly away from the Sun, the dust tail curves back along the orbit.\nDrag to change the viewing direction and see how the two tails fan apart."
       },
       "comet-surface-tail": {
-        "title": "A comet's tail in the evening sky (from comet-showcase)",
-        "desc": "After sunset, a comet 0.8 au from the Sun (about 50 million km from Earth) stretches its tail across the western sky, seen from the ground at 35° N with a 75° field of view. The tail's direction and curvature use the same formulas as comet-showcase (solar-wind aberration, dust release time and β). The comet's direction and the time were chosen for the view; it is not a real comet."
+        "title": "A comet's tail in the evening sky",
+        "desc": "After sunset, a comet 0.8 au from the Sun (about 50 million km from Earth) stretches its tail across the western sky, seen from the ground at 35° N with a 75° field of view. The tail's direction and curvature use the same formulas as comet-showcase (solar-wind aberration, dust release time and β). The comet's direction and the time were chosen for the view; it is not a real comet.",
+        "look": "Watch the comet's tail rise in the western sky after sunset.\nRun time forward: the tail shows better as the sky darkens.\nYou can also magnify the head with the telescope."
       },
       "comet-great-close": {
         "title": "A great comet passes very close to Earth (fictional)",
-        "desc": "A large comet with a 10 km nucleus passes 2.2 million km from Earth (about 6 lunar distances) at 24 km/s. This is the same distance as Lexell's comet (1770), the closest recorded approach of a comet. The scene starts on an evening at 35° N, 1.5 hours before closest approach. The tail points straight away from the Sun, but seen from so close it sweeps across the sky by perspective and appears to converge on the anti-solar point (the telemetry shows the tail's apparent length and its angle to the anti-solar point). It stays far outside Earth's Roche limit (about 34,000 km), so it neither breaks up nor falls. You can move the viewpoint to space or the Moon, or run time backwards. The comet is fictional."
+        "desc": "A large comet with a 10 km nucleus passes 2.2 million km from Earth (about 6 lunar distances) at 24 km/s. This is the same distance as Lexell's comet (1770), the closest recorded approach of a comet. The scene starts on an evening at 35° N, 1.5 hours before closest approach. The tail points straight away from the Sun, but seen from so close it sweeps across the sky by perspective and appears to converge on the anti-solar point (the telemetry shows the tail's apparent length and its angle to the anti-solar point). It stays far outside Earth's Roche limit (about 34,000 km), so it neither breaks up nor falls. You can move the viewpoint to space or the Moon, or run time backwards. The comet is fictional.",
+        "look": "See how the nearby comet's tail stretches across the sky in perspective and converges on the antisolar point.\nRun time forward: at closest approach about 1.5 hours later the comet races across the sky.\nSwitch to 🌌 Space, or stand on the Moon, to check the tail's true shape from outside."
       },
       "comet-hyakutake-1996": {
         "title": "Comet Hyakutake (March 1996, from the ground)",
-        "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky."
+        "desc": "Comet Hyakutake on 1996 March 25, passing 0.10 au from Earth (about 40 times the Moon's distance), seen in the midnight sky at 35°N. The head is near the zenith and the gas-rich comet's blue ion tail stretches far across the sky. Positions and velocities of the Sun, Earth and comet are from JPL. The tail is about as bright as the Milky Way and only shows in a dark sky.",
+        "look": "Look up almost overhead and see the blue ion tail stretch far across the sky.\nThe tail is about as bright as the Milky Way. Increase light pollution in the Observe tab and see it fade.\nRun time forward: the comet, passing close to the Earth, moves visibly among the stars."
       },
       "comet-neowise-2020": {
         "title": "Comet NEOWISE (July 2020, evening)",
-        "desc": "Comet NEOWISE low in the north-west about an hour after sunset on 2020 July 15: a curved, spreading yellow-white dust tail and a thin, straight blue ion tail. Positions and velocities are from JPL."
+        "desc": "Comet NEOWISE low in the north-west about an hour after sunset on 2020 July 15: a curved, spreading yellow-white dust tail and a thin, straight blue ion tail. Positions and velocities are from JPL.",
+        "look": "In the low north-western sky, tell apart the curved, spreading yellow-white dust tail and the thin, straight blue ion tail.\nYou can magnify the head with the telescope.\nRun time forward to watch the comet set."
       },
       "comet-great-fictional": {
         "title": "A fictional great comet (a tail across the night sky)",
-        "desc": "What if a comet with a large nucleus (12 km radius) passed 0.12 au from Earth (about 47 times the Moon's distance)? On a July night after astronomical twilight, the north-western sky shows a head brighter than Jupiter (about −3 mag), a fan-shaped yellow-white dust tail and a straight blue ion tail reaching past the zenith. This is not a real comet: its orbit (a parabola with perihelion 0.45 au) and brightness are chosen from real great comets, and the tails are drawn from the N-body motion and comet physics. The tail follows a great circle towards the antisolar point, so with a wide field of view it appears as an arc."
+        "desc": "What if a comet with a large nucleus (12 km radius) passed 0.12 au from Earth (about 47 times the Moon's distance)? On a July night after astronomical twilight, the north-western sky shows a head brighter than Jupiter (about −3 mag), a fan-shaped yellow-white dust tail and a straight blue ion tail reaching past the zenith. This is not a real comet: its orbit (a parabola with perihelion 0.45 au) and brightness are chosen from real great comets, and the tails are drawn from the N-body motion and comet physics. The tail follows a great circle towards the antisolar point, so with a wide field of view it appears as an arc.",
+        "look": "See the fan-shaped dust tail and the straight ion tail reaching from the north-west past the zenith.\nWiden the field of view: the tail arcs along the great circle towards the antisolar point.\nRun time forward and watch how the tail looks as the sky changes."
+      },
+      "comet-fragment-impact": {
+        "title": "A fragment of a great comet strikes Earth (fictional)",
+        "desc": "A great comet (12 km nucleus) that split on its previous return approaches together with its fragment (0.25 km), both on the same orbit six hours apart. In the evening north-north-eastern sky the −4 mag parent and the 4th-mag fragment stand 4° apart. About 56 hours later the parent passes about 580,000 km from Earth (about 1.5 times the Moon's distance); some 4 hours after that, the fragment is torn apart again by Earth's tides about 1,100 km above the ground and enters the atmosphere at about 45 km/s. Split fragments separate at only a few m/s, so they stay on nearly the same orbit; for a long-period comet that becomes a gap of hours to days at the next return (as with the fragments of the real comet 73P). The scene is fictional, but the orbits follow the gravity calculation. Speed up time to get there sooner.",
+        "look": "In the evening sky, see the bright parent comet and the faint fragment 4° apart.\nSpeed up time: about 56 hours later the parent passes the Earth, and about 4 hours after that the fragment breaks up and enters the atmosphere.\nSwitch to 🌌 Space to see the parent and fragment travelling the same orbit a few hours apart."
       },
       "empty": {
         "title": "Empty",
-        "desc": "Empty space. Right-click to place any body."
+        "desc": "Empty space. Right-click to place any body.",
+        "look": "Right-click on the screen to place a star, a planet, a black hole and more.\nWhen placing a planet, choose \"On a circular orbit around (star)\" and it starts orbiting the star straight away.\nChange the mass, size and orbit of what you placed in the Bodies tab. Ctrl+Z undoes any step."
       },
       "solar-system": {
         "title": "Solar System (now)",
-        "desc": "The real Solar System at the moment you open it: the Sun, the eight planets, the Moon, the Galilean moons (Io, Europa, Ganymede, Callisto) and Pluto. Positions and velocities come from an ephemeris (Astronomy Engine), with the real eccentric and inclined orbits, and gravity (1PN) moves them from there. Spin axes and rotation phases are real too, so standing on Earth shows the actual sky at this time. Use \"Date and time\" above to pick another date."
+        "desc": "The real Solar System at the moment you open it: the Sun, the eight planets, the Moon, the Galilean moons (Io, Europa, Ganymede, Callisto) and Pluto. Positions and velocities come from an ephemeris (Astronomy Engine), with the real eccentric and inclined orbits, and gravity (1PN) moves them from there. Spin axes and rotation phases are real too, so standing on Earth shows the actual sky at this time. Use \"Date and time\" above to pick another date.",
+        "look": "This is the Solar System at the current date. Speed up time and see the inner planets go round faster.\nDouble-click a planet to fly to it. Jupiter has its Galilean moons in orbit.\nSwitch to 🏔 Ground and stand on the Earth to see the real sky for this date and time."
       },
       "inner-solar-system": {
         "title": "Inner Solar System (Mercury to Jupiter)",
-        "desc": "Sun, Mercury, Venus, Earth, Mars and Jupiter. Orbits are approximated as coplanar circles (the real ones are slightly elliptical and inclined). Jupiter's pull slowly perturbs the inner planets."
+        "desc": "Sun, Mercury, Venus, Earth, Mars and Jupiter. Orbits are approximated as coplanar circles (the real ones are slightly elliptical and inclined). Jupiter's pull slowly perturbs the inner planets.",
+        "look": "Speed up time and compare how fast Mercury, Venus, Earth and Mars go round.\nWatch Jupiter's pull slowly perturb the inner planets' orbits.\nSelect Jupiter and increase its mass to make the perturbations larger."
       },
       "figure-eight": {
-        "title": "Three-body figure-eight (from nbody-lab)",
-        "desc": "Three equal-mass stars chase each other along one figure-eight path (Chenciner & Montgomery 2000). One lap takes about a year. Nudge one to watch it fall apart."
+        "title": "Three-body figure-eight",
+        "desc": "Three equal-mass stars chase each other along one figure-eight path (Chenciner & Montgomery 2000). One lap takes about a year. Nudge one to watch it fall apart.",
+        "look": "Watch three equal stars chase each other along a single figure-eight path.\nTurn on the Orbits lines in the Display tab to see the figure eight.\nDrag one star slightly off its path and the motion soon falls apart."
       },
       "pythagorean": {
-        "title": "Pythagorean three-body (from nbody-lab)",
-        "desc": "BHs of 3, 4 and 5 M☉ are released from rest at the corners of a 3-4-5 right triangle (Burrau 1913). They approach and recede repeatedly until one is ejected."
+        "title": "Pythagorean three-body",
+        "desc": "BHs of 3, 4 and 5 M☉ are released from rest at the corners of a 3-4-5 right triangle (Burrau 1913). They approach and recede repeatedly until one is ejected.",
+        "look": "Watch the three black holes, released at rest, fall together and repeatedly approach and recede.\nAfter several close encounters one is flung away and the other two form a binary.\nChange one mass slightly and the ending follows a completely different path (chaos)."
       },
       "bh-time-clocks": {
-        "title": "Time inside and outside a black hole (from bh-showcase, Sgr A*, 3 clocks)",
-        "desc": "Three clocks around Sgr A*: static (2 r_s), dropped from rest (6 r_s) and raindrop (6 r_s), seen from 40 r_s. The clock table and spacetime diagram compare each clock's proper time with the time a distant observer sees. Falling clocks appear to freeze, redden and fade just outside the horizon."
+        "title": "Time inside and outside a black hole (Sgr A*, 3 clocks)",
+        "desc": "Three clocks around Sgr A*: static (2 r_s), dropped from rest (6 r_s) and raindrop (6 r_s), seen from 40 r_s. The clock table and spacetime diagram compare each clock's proper time with the time a distant observer sees. Falling clocks appear to freeze, redden and fade just outside the horizon.",
+        "look": "Compare the three clocks in the clock table and the spacetime diagram.\nSeen from afar, the falling clock freezes just outside the horizon and fades to red.\nTurn on the dual pocket watch in the Display tab to compare a local clock with a distant one side by side."
       },
       "white-dwarf": {
-        "title": "White dwarf: a Sun's worth of mass in an Earth-sized ball (from compact-objects)",
-        "desc": "Representative values for Sirius B. The wire sphere shows the size of the Earth."
+        "title": "White dwarf: a Sun's worth of mass in an Earth-sized ball",
+        "desc": "Representative values for Sirius B. The wire sphere shows the size of the Earth.",
+        "look": "The wire sphere around the white dwarf is the size of the Earth: a Sun-like mass packed into an Earth-sized ball.\nIn the Bodies tab, turn on \"Radius from mass\" and then increase the mass: the white dwarf gets smaller, not larger."
       },
       "brown-dwarf": {
-        "title": "Brown dwarf: heat leaking through cloud gaps (infrared) (from compact-objects)",
-        "desc": "Too light to fuse hydrogen. In infrared, the hot deeper layers shine through gaps in the clouds."
+        "title": "Brown dwarf: heat leaking through cloud gaps (infrared)",
+        "desc": "Too light to fuse hydrogen. In infrared, the hot deeper layers shine through gaps in the clouds.",
+        "look": "Switch the observing band to infrared in the Display tab and see the hot deep layers glow through gaps in the clouds.\nChange the temperature in the Bodies tab and see the appearance change."
       },
       "gas-giant-ring": {
-        "title": "Gas giant and its Keplerian rings (from compact-objects)",
-        "desc": "A Saturn-like planet. Inner ring particles orbit faster than outer ones, and the planet and rings cast shadows on each other."
+        "title": "Gas giant and its Keplerian rings",
+        "desc": "A Saturn-like planet. Inner ring particles orbit faster than outer ones, and the planet and rings cast shadows on each other.",
+        "look": "See the ring particles orbit faster further in (Keplerian rotation).\nLook for the planet's shadow on the rings and the rings' shadow on the planet.\nAdjust the ring width and opacity under Rings in the Bodies tab."
       },
       "solar-overview": {
-        "title": "The whole Sun (granulation, sunspots, corona) (from sun-showcase)",
-        "desc": "The Sun in visible light. The limb is darker and redder than the centre (limb darkening). Sunspots look dark because they are cooler than their surroundings."
+        "title": "The whole Sun (granulation, sunspots, corona)",
+        "desc": "The Sun in visible light. The limb is darker and redder than the centre (limb darkening). Sunspots look dark because they are cooler than their surroundings.",
+        "look": "See that the Sun's limb is darker and redder than the centre (limb darkening).\nLook at the sunspots and the fine granulation on the surface.\nSwitch the observing band in the Display tab to Hα or X-ray to see other layers of the Sun."
       },
       "photosphere-halpha": {
-        "title": "Standing above the photosphere (Hα: prominences and spicules) (from sun-showcase)",
-        "desc": "The chromosphere in the hydrogen Hα line. Prominences follow magnetic loops, and countless thin jets (spicules) rise from the horizon."
+        "title": "Standing above the photosphere (Hα: prominences and spicules)",
+        "desc": "The chromosphere in the hydrogen Hα line. Prominences follow magnetic loops, and countless thin jets (spicules) rise from the horizon.",
+        "look": "Look around at prominence loops rising from the horizon and the thin jets called spicules.\nChange the latitude in the Observe tab: the scenery changes between the sunspot belts, the poles and so on."
       },
       "solar-interior-walk": {
-        "title": "Interior cutaway and the photon random walk (from sun-showcase)",
-        "desc": "One eighth of the Sun is cut away. Energy released as light at the centre works its way out through countless scatterings."
+        "title": "Interior cutaway and the photon random walk",
+        "desc": "One eighth of the Sun is cut away. Energy released as light at the centre works its way out through countless scatterings.",
+        "look": "Look at the layers inside the cut-away Sun: core, radiative zone and convective zone.\nFollow light born in the core as it scatters again and again and slowly works its way out (random walk).\nMove the probe radius slider in the Bodies tab to change the depth you look at."
+      },
+      "binary-transfer-disk": {
+        "title": "Binary mass transfer (accretion disk around a black hole)",
+        "desc": "Starts just as a red giant fills its Roche lobe (the teardrop-shaped region of its gravity, pointed at L1) and begins to overflow. Gas streams from L1 toward the black hole, is bent by the Coriolis force of the orbiting pair and swings past it. The stream collides with itself to form a ring, which spreads into an accretion disk; where the stream hits the disk rim is the hot spot. Similar to the X-ray binary GRS 1915+105 (black hole about 12 M☉, period about 34 days); the donor is much lighter, so the transfer is stable.",
+        "look": "Watch gas flow from the red giant through the L1 point towards the black hole and curve around it.\nSee the stream collide into a ring that spreads into an accretion disk, and find the hot spot where the stream hits the disk's edge.\nUse \"Binary mass transfer\" in the Bodies tab to jump ahead in time and see how the binary evolves."
+      },
+      "binary-transfer-direct": {
+        "title": "Binary mass transfer (direct impact)",
+        "desc": "An Algol-like pair: an evolved subgiant fills its Roche lobe and starts to overflow, and gas flows to its main-sequence companion. The companion is large, so the stream strikes its surface directly before it can swing around, and no disk forms (period about 1.5 days).",
+        "look": "Watch the overflowing gas hit the companion's surface directly without forming a disk.\nCompare with the \"accretion disk forms around a BH\" scene: the size of the companion changes how the stream flows.\nUse \"Binary mass transfer\" in the Bodies tab to jump ahead in time and see how the binary evolves."
       }
     },
     "params": {
       "mass": "Mass",
       "spin": "Spin χ",
       "spinNote": "Spin is not included in the gravity (1PN). When the camera comes close, the BH is drawn as a spinning (Kerr) BH.",
-      "initialMass": "Initial mass (MIST track)",
+      "initialMass": "Initial mass",
       "age": "Age",
+      "hrCaption": "Horizontal: surface temp [K] (hotter left), vertical: luminosity [L☉]. Shaded band: main sequence. Click or drag along the track, or pick a stage under “Play evolution”.",
+      "stageJump": "Evolution stage",
       "ageNote": "Stars do not evolve in 6B (age is fixed). Whole-life evolution comes in 6F.",
       "radius": "Radius",
       "probeNote": "A clock is a massless observer. It moves under gravity and keeps its own proper time.",
@@ -1941,6 +2113,8 @@
       "cometAbsMag": "Absolute magnitude H",
       "cometActivityN": "Activity index n",
       "cometDust": "Dust fraction",
+      "cometFragility": "Fragility",
+      "cometFragilityNote": "Illustrative (ADR 0075): at its closest pass within 0.5 au of a planet, with this probability a piece of the nucleus (2% of the radius) breaks off and falls onto that planet a few days later. The falling piece is given the speed it needs to hit (about the planet-relative speed, tens of km/s); natural splits separate at only a few m/s, so this cannot really happen. 0–2 small fragments also drift away at 0.2–1 km/s, and the parent brightens for a few days. For the physically consistent version, see the preset “A fragment of a great comet strikes Earth”.",
       "cometNote": "Brightness follows the total-magnitude law m = H + 5 log Δ + 2.5 n log r (r: distance from the star in au, Δ: distance from the viewer in au). From the star that lights it most, the coma (1/ρ falloff), the blue ion tail (along the solar wind, tilted a few degrees by aberration) and the yellow-white dust tail (one curve per radiation-pressure ratio β, fanning out and curving back) are computed. Beyond about 3 au water stops sublimating and the tails vanish. Dust scatters forward, so the comet brightens when seen from beyond the star. Colours follow observations (no rainbow). The nucleus mass assumes 500 kg/m³.",
       "disk": "Accretion disk",
       "jet": "Jet",
@@ -1948,6 +2122,15 @@
       "diskNote": "The disk and jet appear when the camera is close and the BH is ray traced (same formulas as kerr-bh and bh-showcase; the turbulence pattern and display temperature are illustrative). Disk mass and gravity are not computed.",
       "spinHz": "Spin frequency",
       "magneticTilt": "Magnetic axis tilt (from the spin axis)",
+      "nsCompactnessRow": "Compactness R / R_s = {v}",
+      "nsInsidePhotonSphere": "Inside photon sphere [Theory]",
+      "nsPresets": {
+        "normal": "Normal (2.5 R_s)",
+        "photonSphere": "Photon sphere (1.5 R_s)",
+        "bowl": "Bowl (1.2 R_s)",
+        "extreme": "Extreme (1.06 R_s)"
+      },
+      "nsUltraCompactNote": "Inside the photon sphere (1.5 R_s), even horizontally emitted light curves back to the star, raising the apparent horizon above eye level (a theoretical experiment crossing the 1.125 R_s Buchdahl limit).",
       "pulsarNote": "A spin above 0 draws pulsar beams (lighthouse model). The phase follows coordinate time, so at some time rates it looks frozen (slow time down manually to see it turn).",
       "teff": "Surface temperature",
       "wdRadiusFromMass": "Radius from mass",
@@ -1956,7 +2139,34 @@
       "rotationHours": "Rotation period",
       "obliquityDeg": "Axial tilt",
       "ring": "Rings",
-      "planetNote": "Planets of 10 Earth masses or more are drawn up close as gas giants (bands, oblateness, rings); lighter planets are drawn as rocky planets whose surface and atmosphere follow from the starlight they receive and their mass and radius (Earth-like, Mars-like, Venus-like, frozen, airless, or with a molten dayside). Rings use Saturn's proportions (1.24–2.32 equatorial radii). Axial tilt changes how the rings are lit (at 0° the star lies in the ring plane and the rings look dark). The frame is the J2000 ecliptic (y is the north ecliptic pole), so Earth's 23.44° tilt points its axis at the north celestial pole (near Polaris). Oblateness, rotation, rings and tilt do not enter the gravity."
+      "ringInner": "Ring inner radius (R_p)",
+      "ringOuter": "Ring outer radius (R_p)",
+      "ringOpacity": "Ring density (optical depth)",
+      "ringIce": "Ring ice fraction (0 dust / 1 ice)",
+      "atmoSection": "Atmosphere (pressure, composition, haze)",
+      "atmoComp": "Composition",
+      "atmoComp0": "Auto (from mass & insolation)",
+      "atmoComp1": "N₂ / O₂ (Earth-like blue sky)",
+      "atmoComp2": "CO₂ + dust (Mars-like)",
+      "atmoComp3": "H₂ / He (gas giant)",
+      "atmoComp4": "H₂ + CH₄ (ice giant cyan)",
+      "atmoComp5": "N₂ + organic haze (Titan-like)",
+      "atmoPressure": "Atmospheric pressure",
+      "atmoAirless": "0× (airless)",
+      "atmoHaze": "Haze & dust",
+      "magSection": "Magnetic field & auroras",
+      "magMode": "Aurora morphology",
+      "magMode0": "Auto (from body type)",
+      "magMode1": "Dipole oval (Earth, Jupiter, Saturn, Ganymede)",
+      "magMode2": "Offset dipole (Uranus & Neptune)",
+      "magMode3": "Crustal anomaly patches (Mars)",
+      "magMode4": "Nightside diffuse / exosphere (Venus, Europa, Io)",
+      "magField": "Aurora activity",
+      "magOff": "0 (off)",
+      "magTiltDeg": "Magnetic tilt",
+      "planetNote": "Planets of 10 Earth masses or more are drawn up close as gas giants (bands, oblateness, rings); lighter planets are drawn as rocky worlds whose surface and atmosphere follow from starlight, mass, and radius, while “Atmosphere” lets you override composition, pressure, and haze freely. “Magnetic field & auroras” controls aurora strength, dipole tilt, and morphology across Earth, Jupiter (with live Io footprint), Saturn, Uranus/Neptune (offset poles), Mars (crustal patches), Venus (nightside diffuse glow), and Galilean moons (Ganymede, Europa, Io); switching observation band to UV highlights sunlit polar UV auroras. Rings default to Saturn's proportions and adjust inner/outer radius, density, and ice fraction. Oblateness, rotation, rings, tilt, atmosphere, and magnetic fields do not enter gravity.",
+      "massPreset": "Typical masses",
+      "nsPresetLabel": "Radius preset (compactness)"
     },
     "derived": {
       "mass": "Mass (now)",
@@ -2025,12 +2235,103 @@
       "unfollow": "Stop following",
       "circular": "Make orbit circular",
       "circularHint": "Around the strongest-pull body (in the placement plane)",
+      "replace": "Replace with another body",
+      "replaceHint": "Keeps position and velocity and changes the kind (e.g. turn the Sun into a black hole)",
+      "replaceKeepMass": "Keep the mass",
+      "replaceDefault": "Use the default values",
       "copy": "Copy",
       "remove": "Remove",
       "undo": "Undo",
       "redo": "Redo",
+      "peekCoordScope": "🔭 View this coordinate in telescope",
+      "peekBodyScope": "🔭 View {name} in telescope",
+      "centerHere": "🎯 Center this position",
+      "gotoCoord": "🎯 GoTo & track this coordinate",
+      "closeScope": "👁️ Close telescope",
       "issue": {
         "tooMany": "No more room (32 max)"
+      }
+    },
+    "orbit": {
+      "heading": "Orbit & position",
+      "shapeHeading": "1. Orbit (shape & orientation)",
+      "posHeading": "2. Position on orbit",
+      "parent": "Central body",
+      "noParent": "— (none / primary)",
+      "unbound": "Currently on an unbound trajectory or radial plunge.",
+      "makeCircular": "Make circular",
+      "semiMajorAxis": "Semi-major axis a",
+      "eccentricity": "Eccentricity e",
+      "inclination": "Inclination i",
+      "orientationSummary": "Orientation (node Ω, periapsis ω)",
+      "omega": "Ascending node Ω",
+      "argp": "Arg. of periapsis ω",
+      "trueAnomaly": "True anomaly ν (position)",
+      "periapsis": "Periapsis",
+      "apoapsis": "Apoapsis",
+      "period": "Period",
+      "posPeri": "Peri 0°",
+      "pos90": "90°",
+      "posApo": "Apo 180°",
+      "pos270": "270°",
+      "posNote": "Moves the body along the fixed orbit curve while updating its velocity."
+    },
+    "evolution": {
+      "play": "▶ Play evolution",
+      "pause": "⏸ Pause",
+      "reset": "↺ Reset",
+      "restoreStar": "↺ Restore progenitor",
+      "zoomRemnant": "🔭 Inspect remnant",
+      "collapseToBh": "🕳️ Collapse to black hole",
+      "collapseToNs": "💥 Explode → neutron star",
+      "adiabatic": "Expand orbits with mass loss (adiabatic)",
+      "timeScale": "Time scale",
+      "close": "Close",
+      "events": {
+        "steady_ms": {
+          "title": "Main sequence (steady burning)",
+          "desc": "Core hydrogen fuses steadily into helium as luminosity and radius climb slowly."
+        },
+        "shell_ignition": {
+          "title": "Hydrogen shell ignition (subgiant)",
+          "desc": "Core hydrogen is exhausted; shell burning ignites and the outer envelope begins swelling rapidly."
+        },
+        "rgb_expansion": {
+          "title": "Red-giant expansion",
+          "desc": "Giant boiling convective cells cover the cooling red photosphere as the star swells past 150 R☉."
+        },
+        "helium_flash": {
+          "title": "Helium flash (runaway ignition)",
+          "desc": "The degenerate helium core ignites explosively in seconds, triggering a flash and rapid contraction."
+        },
+        "core_helium": {
+          "title": "Core helium burning",
+          "desc": "Helium fuses stably into carbon and oxygen in a compact, hotter horizontal-branch core."
+        },
+        "agb_thermal_pulses": {
+          "title": "AGB thermal pulses & superwind",
+          "desc": "Unstable double-shell burning drives violent radial pulsations that shed concentric gas and dust shells."
+        },
+        "nebula_ionization": {
+          "title": "Planetary nebula ionization",
+          "desc": "The exposed core heats past 100,000 K; fierce UV ionizes the ejected shells into crimson and emerald glow."
+        },
+        "white_dwarf_cooling": {
+          "title": "Nebula dispersed — white dwarf",
+          "desc": "The ejected envelope fades into interstellar space, leaving the compact carbon-oxygen white dwarf to cool."
+        },
+        "rsg_shell_burning": {
+          "title": "Red supergiant shell burning",
+          "desc": "Rapid onion-layer fusion toward an iron core drives strong pulsations and heavy mass loss."
+        },
+        "supernova_ns": {
+          "title": "Core-collapse supernova → neutron star",
+          "desc": "The iron core collapsed, launching a supernova shockwave and leaving a spinning pulsar."
+        },
+        "core_collapse_bh": {
+          "title": "Core collapse → black hole born",
+          "desc": "The massive core collapsed inside its event horizon, leaving a rotating black hole."
+        }
       }
     },
     "name": "Name",
@@ -2044,8 +2345,17 @@
     "view": "Sandbox",
     "date": {
       "title": "Date and time",
+      "details": "Date details and time jumps",
       "local": "{date} (this device's time)",
       "utc": "{date} (UTC)",
+      "solarTime": "Local solar time {time}",
+      "jump": {
+        "morning": "Morning",
+        "noon": "Noon",
+        "evening": "Evening",
+        "night": "Night",
+        "midnight": "Midnight"
+      },
       "input": "Date and time (this device's time)",
       "apply": "Solar System at this time",
       "now": "Now",
@@ -2057,6 +2367,9 @@
         "yearUnit": "/",
         "month": "Month",
         "day": "Day",
+        "hour": "Hour",
+        "minute": "Minute",
+        "second": "Second",
         "time": "Time"
       },
       "note": "Places the Sun, the eight planets, the Moon, the Galilean moons and Pluto at their positions and velocities for this date, then lets gravity move them (Astronomy Engine, about 1′ accuracy). Other moons, spacecraft and artificial satellites follow orbit data (JPL Horizons) and exert no gravity; dwarf planets, asteroids and comets start from Horizons states and move by N-body gravity. Earth's rotation follows Greenwich sidereal time and the planets' spin axes use IAU values, so standing on the surface shows the real sky. In a scene that already has a date, only the date changes: the viewpoint, site and display settings stay. Years 3001 BC to AD 6000 (years use astronomical numbering, 0 = 1 BC; the Gregorian calendar is used before 1582 too; planet positions lose accuracy far from today, and the uncertainty in Earth's rotation ΔT can shift the sky by a few hours; moon and small-body data cover about 1600–2400; artificial satellites only near the date the data was made)."
@@ -2075,23 +2388,38 @@
     },
     "landscape": {
       "title": "Landscape",
-      "plain": "Plain",
-      "sea": "Sea",
-      "mountain": "Mountaintop",
-      "town": "Town"
+      "horizon": "Land horizon",
+      "ocean": "Ocean horizon",
+      "lake": "Highland lake",
+      "forest": "Forest",
+      "city": "City",
+      "observatory": "Observatory",
+      "note": {
+        "horizon": "A flat, unobstructed land horizon. The ground is dark and calm—ideal for horizon astronomy and low-altitude eclipses.",
+        "ocean": "An unobstructed 360° ocean horizon with deep-water swells where the Sun, Moon, stars and Milky Way cast shimmering light columns.",
+        "lake": "Three layered alpine ridges with snow caps and a calm lake reflecting the mountains, stars, the Moon and sunsets above a wet gravel shore.",
+        "forest": "An open meadow encircled by a 3D conifer forest and low hills behind; treetops softly catch the night airglow.",
+        "city": "A rooftop/plaza in a city: 3D buildings and a radio tower all around, lit windows and red aviation lights. Light pollution starts at 0.8 (set it to 0 to see the Milky Way over the city).",
+        "observatory": "A dry high-altitude plateau with 3D observatory domes and parabolic radio dishes, dark skies and faint red night-vision lights."
+      }
     },
     "aurora": {
       "title": "Aurora",
       "on": "Aurora on",
       "off": "Aurora off",
       "kp": "Kp (geomagnetic activity 0–9)",
-      "note": "Earth only. The higher Kp, the farther the auroral oval reaches toward the equator and the brighter it gets (geomagnetic latitude 56° at Kp 5, 48° at Kp 9). Green at 100–150 km, red above 200 km, a blue-violet lower edge. Kp is a setting, not the actual record for the date. Not visible in daylight or behind clouds.",
+      "note": "Renders dipole ovals (Earth, Jupiter, Saturn, Ganymede), offset dipoles (Uranus and Neptune), crustal anomaly patches (Mars), and nightside diffuse or exospheric glow (Venus, Europa, Io). Visible auroras shine best on the night side, while switching the observation band to UV reveals sunlit polar UV ovals and Jupiter's live Io magnetic footprint.",
       "sight": {
         "equatorward": "Equatorward sky (poleward of the oval)",
         "overhead": "Overhead (inside the oval)",
         "green": "Green on the poleward sky",
         "red": "Red only, low on the poleward horizon",
         "none": "Not visible"
+      },
+      "substorm": {
+        "growth": "Growth phase (arcs drift quietly equatorward)",
+        "expansion": "Expansion phase (sudden brightening before midnight, spreading)",
+        "recovery": "Recovery phase (pulsating aurora in the morning sector)"
       }
     },
     "spaceWeather": {
@@ -2131,6 +2459,7 @@
     },
     "telescope": {
       "title": "Telescope",
+      "summary": "{mag}× · TFOV {fov} · {ap} mm",
       "on": "Look through a telescope",
       "off": "Stop using the telescope",
       "erect": "Erect image (prism)",
@@ -2141,23 +2470,76 @@
       "seeing": "Seeing (FWHM of star blur)",
       "obstruction": "Central obstruction (secondary ÷ aperture)",
       "vane": "Spider vane width (0 = no vanes)",
-      "note": "Magnification = focal length ÷ eyepiece; true field ≈ apparent field ÷ magnification. Star images are blurred by diffraction (Airy disc and rings; a central obstruction brightens the rings) and atmospheric seeing, and the image dances (diffraction only where there is no atmosphere). The vanes holding a Newtonian secondary make cross-shaped spikes on bright stars and planets (a refractor has obstruction 0 and vanes 0). At high magnification Jupiter's belts, Saturn's rings and Mars's markings show (real maps). When the exit pupil is smaller than the eye pupil (7 mm), the surface brightness of the Moon and planets drops, but the eye adapts, so the screen brightness is kept (shown in telemetry). A normal telescope image is upside down and reversed. Ctrl + wheel changes the eyepiece. Baked faint stars (fainter than magnitude 6.5) blur at high magnification, and stars down to the limiting magnitude are not added (the bundled catalog reaches about magnitude 9).",
+      "note": "Magnification = focal length ÷ eyepiece; true field ≈ apparent field ÷ magnification. Star images are blurred by diffraction (Airy disc and rings; a central obstruction brightens the rings) and atmospheric seeing, and the image dances (diffraction only where there is no atmosphere). The vanes holding a Newtonian secondary make cross-shaped spikes on bright stars and planets (a refractor has obstruction 0 and vanes 0). At high magnification Jupiter's belts, Saturn's rings and Mars's markings show (real maps). When the exit pupil is smaller than the eye pupil (7 mm), the surface brightness of the Moon and planets drops, but the eye adapts, so the screen brightness is kept (shown in telemetry). A normal telescope image is upside down and reversed. The wheel changes the eyepiece (and so the magnification). Faint stars are real Tycho-2 stars down to magnitude 11 (about 12 MB is loaded the first time you look through the telescope); fainter stars, down to the limiting magnitude, are filled in statistically from the sky density of 10–11 mag stars (their individual positions are not real).",
       "overMag": "Too much magnification (over 2 × aperture in mm: the image only gets dimmer and blurrier)",
       "underMag": "Too little magnification (the exit pupil is larger than the eye pupil; some light is lost)",
-      "okMag": "Useful magnification"
+      "okMag": "Useful magnification",
+      "pickSky": "Pick sky point",
+      "pickBanner": "Click any point in the sky to view through the telescope (Esc to cancel)",
+      "raDecToggle": "RA / Dec",
+      "stepAuto": "¼ FOV",
+      "moveNow": "Point here",
+      "ra": "RA",
+      "dec": "Dec",
+      "exposure": "Exposure",
+      "expPlanet": "Planets",
+      "expNormal": "Normal",
+      "expNebula": "Nebulae",
+      "panelToggle": "Controls",
+      "tab": {
+        "point": "Pointing",
+        "look": "View",
+        "optics": "Optics"
+      },
+      "raDecWheelHint": "Scroll the wheel over an input to step that digit (h/m/s, °/′/″) by one. The sliders are centred on the current pointing and reach five fields of view either way (they spring back when released). The wheel over a slider moves by the step below.",
+      "panelMovedNote": "While observing, GoTo, pointing, exposure, the solar filter, aperture, focal length, eyepiece and erect image are in the telescope panel at the bottom left of the screen. The GoTo button below opens it too.",
+      "groupTitle": "Telescope & GoTo"
     },
     "viewpoint": {
       "title": "Viewpoint",
+      "locationTitle": "Observation site",
+      "sitePresets": "Site presets",
+      "envTitle": "Landscape & sky",
+      "preset": {
+        "tokyo": "Tokyo",
+        "maunaKea": "Mauna Kea",
+        "atacama": "Atacama",
+        "tromso": "Tromsø",
+        "greenwich": "Greenwich"
+      },
       "space": "View from space",
       "ground": "Stand on the ground",
       "body": "Body to stand on",
       "lat": "Latitude (north +)",
+      "sunZone": {
+        "label": "This latitude",
+        "equator": "Near the equator (hardly any sunspots)",
+        "active": "Activity belt (sunspots, low active-region loops)",
+        "quiet": "Quiet Sun (quiescent prominences only)",
+        "crown": "Polar crown filament belt (prominences strung east–west on the pole side)",
+        "hole": "Polar coronal hole (no prominences, taller spicules, dark in X-rays)"
+      },
+      "sunZoneJump": {
+        "equator": "Equator 0°",
+        "active": "Activity belt 15°",
+        "quiet": "Quiet 45°",
+        "crown": "Below polar crown 55°",
+        "hole": "Pole 85°"
+      },
       "lon": "Longitude (east +)",
       "alt": "Altitude (above ground)",
       "meters": "{v} m",
+      "jumpDay": "Move to day side",
+      "jumpAurora": "Jump to auroral oval",
+      "aimEarth": "Point at Earth",
+      "probeViewNote": "Ride along with this spacecraft and look out at Earth, planets and stars from its exact trajectory. Drag to look around; GoTo and Telescope work directly from orbit or deep space.",
+      "nsStandingNote": "Standing on the neutron star's curved surface (first-person ray-traced view). Use the radius presets (2.5 to 1.06 R_s) in the Bodies tab to watch the horizon curl upward, or switch back to Space above.",
+      "altLiftHint": "You can rise up to 300 km (also with Shift+wheel or PageUp / PageDown). Above about 100 km you look down from outside the atmosphere. Use “Space” in the toolbar to go to space.",
       "noStandable": "No body to stand on (rocky planets/moons or Sun-like stars). Right-click to place one.",
       "nucleusNote": "Comet nucleus (ADR 0037): drawn as a sphere (real nuclei are irregular, like 67P) [illustrative]. The surface is dark (albedo about 0.04) and spins with a nominal 12-hour period. Gravity is thousands to tens of thousands of times weaker than Earth's (about 1/6,000 for a 12 km radius at 500 kg/m³). The sky shows the coma seen from inside (brighter near the nucleus; column density ∝ θ / sin θ at angle θ from the outward direction) and the tail stretching away from the Sun. Earth appears as a disc only if it is close (only rocky planets are drawn per pixel; a distant Earth is a point).",
-      "groundNote": "Day and night follow the body's rotation. Drag to look around (azimuth 0 = north), wheel for field of view. Altitude from 10 m (ground) to 30 km (stratospheric balloon); use “View from space” for higher. Longitude 0 is the reference meridian set by the body's spin phase parameter. The sky comes from precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative. Landscapes: the sea reflects the sky (Fresnel) with sun glitter (Cox & Munk wave slopes); the mountaintop shows ranges below (paler and bluer with distance) and a snow line (choosing it raises the altitude to at least 3,000 m); the town has buildings, lit windows at night and light pollution (about 19.5 mag/arcsec² at the zenith, which hides the faint Milky Way and stars). The shapes of buildings and mountains are illustrative."
+      "groundNote": "Day and night follow the body's rotation. Drag to look around (azimuth 0 = north), wheel for field of view. Altitude adjusts from 10 m (ground) to 30 km (stratospheric balloon); continue raising altitude past 30 km to lift off seamlessly into space. Longitude 0 is the reference meridian set by the body's spin phase parameter. The sky comes from precomputed atmospheric scattering tables; the distant ridges and ground texture are illustrative. Landscapes (Observe tab / bottom-right Landscape): the ocean horizon is a 360° open sea; the highland lake reflects sky and mountains (Fresnel) with wave slopes (Cox & Munk), so stars, the Moon and sunsets appear as vertical streaks; the forest has 3D conifers; the observatory has 3D domes and radio dishes; the city has 3D buildings, lit windows and a radio tower. Light pollution is a slider in the Observe tab (the city starts at 0.8). The shapes of buildings, trees, mountains and domes are illustrative.",
+      "sunZoneSelect": "Latitude zone",
+      "km": "{v} km"
     },
     "cameraObservers": {
       "distant": "Observer ignoring gravity (raster view)",
@@ -2182,7 +2564,8 @@
       "inside": "Inside (heading to the singularity)",
       "outside": "Outside",
       "stopped": "Stopped (before the singularity / at the surface)",
-      "surface": "Stand on an orbiting planet"
+      "surface": "Stand on an orbiting planet",
+      "nsSurface": "Stand on surface (first-person)"
     },
     "gridExact": "Grid (on the exactly rendered body)",
     "gridExactNote": "Overlays the coordinate grid near a black hole, or latitude/longitude lines on a neutron star (orange areas on a neutron star would be hidden without gravity).",
@@ -2194,21 +2577,23 @@
     "sunNote": "How a Sun-like star (1 M☉ initial mass, main sequence) is drawn up close (same model as sun-showcase).",
     "standOn": "Stand on the photosphere",
     "standOff": "Leave the photosphere",
-    "standNote": "Stand on the star's photosphere (latitude and longitude fixed to the star, its rotation ignored) and look up (drag to look, wheel for field of view). Sun-like stars only. The granulation is uniform, so the site only changes which way the sky faces.",
+    "standNote": "Stand on the star's photosphere (latitude and longitude fixed to the star, its rotation ignored) and look up (drag to look, wheel for field of view). Sun-like stars only. Granulation is the same everywhere, but sunspots, prominences and coronal holes depend on latitude (activity belts ±5–35°, polar crown filaments near 60°, polar coronal holes above 70°; a typical mid-cycle picture, approximated).",
     "standSurfaceOn": "Stand on the surface",
     "standSurfaceOff": "Leave the surface",
+    "standProbeOn": "View from this spacecraft",
+    "standProbeOff": "Leave spacecraft view",
     "standSurfaceNote": "Stand on a 50 m hill at 35° N (the cloud tops for Venus-like planets) and look at the sky and horizon (drag to look, yaw 0 is north; wheel for field of view). Day and night follow the planet's rotation. The sky comes from the precomputed atmospheric scattering tables; the horizon hills and ground texture are illustrative.",
     "presetGroups": {
       "solar": "Sun and Solar System",
       "comet": "Comets and meteors",
       "nbody": "N-body problems",
       "blackHole": "Black holes",
-      "compact": "Compact objects and planets",
+      "compact": "Compact objects and binaries",
       "other": "Other"
     },
     "presetCustom": "(your own arrangement)",
     "cloudAmount": "Cloud amount",
-    "cloudAmountNote": "0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. It changes only the weather around the observing site (about 1,500 km); seen from space, the rest of the planet keeps its climate clouds (latitude bands and clear deserts follow real cloud cover). Cloud shapes are illustrative.",
+    "cloudAmountNote": "Starts at 0.02 (nearly clear). 0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. It changes only the weather around the observing site (about 1,500 km); seen from space, the rest of the planet keeps its climate clouds (latitude bands and clear deserts follow real cloud cover). Cloud shapes are illustrative.",
     "axisGuide": {
       "title": "Axis guide (ecliptic frame: X and Z in the ecliptic, Y toward the north ecliptic pole)",
       "lookFrom": "View from the {axis} side"
@@ -2222,7 +2607,9 @@
       "gridEq": "Equatorial grid",
       "bodyNames": "Body names",
       "constellationNames": "Constellation names",
+      "constellationLines": "Constellation lines",
       "dsoNames": "Nebula, galaxy & cluster names",
+      "starNames": "Bright star names",
       "orbits": "Orbits",
       "distanceGrid": "Distance rings",
       "zenith": "Zenith",
@@ -2235,7 +2622,9 @@
         "SW": "SW",
         "W": "W",
         "NW": "NW"
-      }
+      },
+      "magneticField": "Magnetic field lines",
+      "radialVelocity": "Radial velocity (blue = approaching, red = receding)"
     },
     "events": {
       "swallow": "{b} fell into {a} and was absorbed (its mass and momentum were added to {a}).",
@@ -2243,6 +2632,7 @@
       "tidal_disruption": "{b} was torn apart by the tides of {a}.",
       "breakup": "{b} broke up in the tides of {a}.",
       "atmospheric_entry": "{b} entered the atmosphere of {a}.",
+      "split": "Part of the nucleus of {b} broke off near {a} (one fragment is heading for {a}).",
       "uncomputed": "Contact between {a} and {b} is not computed."
     },
     "eventEntry": {
@@ -2252,6 +2642,7 @@
     },
     "eventRules": {
       "bh_bh_merge": "(rule: black hole merger)",
+      "ns_ns_merge": "(rule: neutron star merger)",
       "bh_swallow": "(rule: nothing comes back out of a black hole)",
       "ns_swallow_small": "(rule: small body falling onto a neutron star)",
       "wd_swallow_small": "(rule: small body falling onto a white dwarf)",
@@ -2260,16 +2651,201 @@
       "planet_impact_small": "(rule: probes and larger small bodies falling onto a planet (mass ratio 10⁻⁶ to 0.1%); giant impacts are uncomputed)",
       "bh_tidal_disruption": "(rule: torn apart when the tidal radius r_t = 2.44 R (M/m)^(1/3) lies outside the horizon)",
       "comet_tidal_breakup": "(rule: inside the Roche limit, once tidal stress exceeds the nucleus strength of 30 Pa, it splits into 21 equal pieces; the pieces do not attract each other)",
-      "planet_atmospheric_entry": "(rule: comets and asteroids falling onto a planet (mass ratio up to 10⁻⁶) enter the atmosphere; on airless planets they are simply absorbed)"
+      "planet_atmospheric_entry": "(rule: comets and asteroids falling onto a planet (mass ratio up to 10⁻⁶) enter the atmosphere; on airless planets they are simply absorbed)",
+      "comet_split": "(rule: a comet with fragility above 0 sheds part of its nucleus at its closest approach within 0.5 au of a planet; once only; illustrative)"
+    },
+    "eventNsMerger": {
+      "heavy_ns": "Remnant survived as a heavy neutron star (~{m} M☉).",
+      "delayed_bh": "Remnant (~{m} M☉) collapsed into a black hole (spin χ ≈ {chi}; may pass through an uncertain hypermassive neutron star phase depending on the equation of state).",
+      "prompt_bh": "Remnant (~{m} M☉) promptly collapsed into a black hole (spin χ ≈ {chi})."
     },
     "radiationReaction": "Gravitational-wave emission (2.5PN)",
-    "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c².",
+    "radiationReactionNote": "When on, binaries lose energy and angular momentum to gravitational waves and spiral in (as in Peters 1964). Black holes merge at a separation of 5 GM/c², and neutron stars merge on contact (sum of radii).",
     "gwAudio": "Gravitational-wave chirp sound",
     "gwAudioNote": "The wave frequency and amplitude mapped to audible pitch and loudness (an illustration). It rises as the merger approaches and rings down afterwards. Sound does not travel through space.",
     "selectedBody": "Selected body",
     "selectHint": "Click a body in the list on the left or on screen to see it here.",
     "starDisplay": "Star display",
-    "sceneFile": "Scene file"
+    "sceneFile": "Scene file",
+    "standCloudOn": "☁ Float above the clouds",
+    "standCloudNote": "Gas and ice giants have no ground, so you float 10 km above the cloud tops (the 1 bar level) and look up. The cloud colours and bands match the view from space; the nearby cloud texture is illustrative. On ice giants, methane above absorbs red light, so the sky looks blue.",
+    "standCloudOff": "Leave the clouds",
+    "skyLook": {
+      "title": "Sky & landscape look",
+      "fineTune": "Fine-tune sky & atmosphere",
+      "mode": {
+        "naked": "Naked eye",
+        "photo": "Astrophoto",
+        "guide": "Observing guide"
+      },
+      "modeNote": {
+        "naked": "True brightness ratios, with faithful light pollution and limiting magnitude (mountains still show as scenery).",
+        "photo": "Like a long-exposure photo: emphasises the Milky Way, nebulae, bright-star glow and ground reflections (illustrative).",
+        "guide": "Easier to find constellations and objects: brighter stars and nebulae, low horizon, subdued ground (illustrative).",
+        "custom": "Custom (sliders differ from every mode)."
+      },
+      "starsTitle": "Sky",
+      "groundTitle": "Landscape & atmosphere",
+      "starMag": "Star brightness",
+      "starGlow": "Star size & glow (bloom)",
+      "spikes": "Diffraction spikes (cross)",
+      "mwStrength": "Milky Way strength (brightness, contrast, dark lanes)",
+      "mwLift": "Milky Way faint-light lift (band width)",
+      "mwSaturation": "Milky Way saturation",
+      "mwWarmth": "Milky Way color tone (cream core, brown dust lanes)",
+      "nebulaGlow": "Nebula glow",
+      "lightPollution": "Light pollution (city lights)",
+      "skyBlue": "Night-sky blue (airglow, horizon glow)",
+      "mountains": "Horizon relief (mountain height)",
+      "groundLight": "Ground brightness (starlight)",
+      "water": "Water reflections (puddles, sea)",
+      "fog": "Distance haze (aerial perspective)",
+      "note": "Everything except 'Naked eye' is illustrative, for beauty and readability. ×1.00 is the astrophoto standard; right is stronger, left weaker. Light pollution resets when you choose a landscape (town: 0.7) and changes the sky brightness and which faint stars show (limiting magnitude). Real airglow is faintly green and looks brownish near the horizon through extinction. Night-sky blue, ground, water and haze apply only when the Sun is more than 6–12° below the horizon."
+    },
+    "skyTune": {
+      "title": "Night-sky look",
+      "eye": "👁 Naked eye",
+      "photo": "📷 Photo-like",
+      "starMag": "Star & planet brightness",
+      "starSize": "Star & planet size",
+      "milkyWay": "Milky Way & faint stars",
+      "contrast": "Milky Way contrast",
+      "magUnit": "{v} mag",
+      "note": "Naked eye keeps the true brightness ratios. Moving the sliders is an illustrative enhancement (closer to a long-exposure photo). Raising the contrast brings out the dense Milky Way and darkens its faint parts."
+    },
+    "sunFilter": "🕶 Eclipse glasses",
+    "sunFilterNote": "View through a solar filter that dims light 100,000 times. During a partial eclipse the glare hides the shape to the naked eye; with eclipse glasses you can watch the Sun shrink into a crescent. Take them off only during totality to see the corona. Never look at the real Sun without eclipse glasses, or through a telescope or binoculars.",
+    "rlof": {
+      "disk": "Accretion disk (stream misses the accretor)",
+      "direct": "Direct impact on the surface (no disk)",
+      "stable": "Stable (the donor slowly loses its envelope, the orbit widens and the flow weakens)",
+      "unstable": "Unstable (q > q_crit: in reality the flow runs away into a common envelope; only the stream is drawn here)",
+      "heading": "Binary mass transfer (long term)",
+      "periodNow": "Orbital period now",
+      "days": "{v} d",
+      "mdot": "Transfer rate (lost by the donor)",
+      "msunYr": "{v} M☉/yr",
+      "toEnd": "Until the envelope is gone",
+      "notInTrack": "Not before the end of the evolution track",
+      "finalDonor": "Final donor (helium white dwarf)",
+      "finalAccretor": "Final accretor",
+      "finalPeriod": "Final orbital period",
+      "years": "{v} yr",
+      "forward": "Advance {v}",
+      "forwardEnd": "Advance until the envelope is gone",
+      "note": "The donor expands along its evolution track and loses just enough mass to keep filling its Roche lobe. The accretor takes up to its Eddington rate and the rest leaves from near the accretor. Mass flows from the lighter to the heavier star, so the orbit widens. Advancing is a scene edit and does not change the clock (Ctrl+Z undoes it). Nova eruptions and disk instabilities are not included.",
+      "unstableNote": "This pair is not stable (the donor is too heavy). In reality the transfer runs away and the giant envelope engulfs both stars (common envelope). The long-term evolution is not computed here.",
+      "unsupportedNote": "The long-term evolution is computed only when the donor is a star with an evolution track.",
+      "result": {
+        "done": "Advanced {v}.",
+        "exhausted": "The envelope is gone ({v}). The giant core is left as a helium white dwarf and the transfer has stopped.",
+        "collapsed": "Advanced {v}. The neutron star passed its maximum mass and was turned into a black hole (the maximum depends on the equation of state).",
+        "chandrasekhar": "Advanced {v}. The white dwarf reached just below the Chandrasekhar mass (1.38 M☉) and was held there (beyond it a type Ia supernova may follow; not modelled)."
+      }
+    },
+    "section": {
+      "basic": "Basics",
+      "bhDisk": "Disk & jet",
+      "evolution": "Play evolution",
+      "spinShape": "Rotation & shape",
+      "look": "Appearance & activity",
+      "numbers": "Current values",
+      "aids": "Visual aids",
+      "on": "On",
+      "off": "Off",
+      "orbitSummary": "around {name} · e {e}",
+      "unbound": "not orbiting"
+    },
+    "inspector": {
+      "follow": "📷 Follow with camera",
+      "followHint": "When on, the camera keeps this body at the centre of the screen",
+      "duplicate": "+ Duplicate",
+      "duplicateHint": "Place another body with the same settings near the view centre (Ctrl+Z undoes it)",
+      "remove": "Delete",
+      "removeHint": "Remove this body from the scene (Ctrl+Z undoes it)"
+    },
+    "guide": {
+      "title": "This scene",
+      "look": "★ What to look for",
+      "bodies": "Bodies",
+      "edited": "(changed since it was opened)",
+      "custom": "A scene you built yourself or loaded from a file. Open a ready-made scene with “Choose a scene…” to see its description and highlights here."
+    },
+    "sunFilterTitle": "Solar filter",
+    "sunFilterKind": {
+      "none": "None",
+      "glasses": "🕶 Eclipse glasses",
+      "ha": "🔴 Hα"
+    },
+    "sunFilterHaNote": "An Hα filter passes only about 0.05 nm around hydrogen's red line (656.3 nm), as used in solar telescopes. Almost no sky light gets through, so even without a total eclipse you can see the prominences at the Sun's limb and, on the disc, the chromospheric network, bright active regions and dark filaments (prominences seen against the disc). Magnify with the telescope to see them better. The placement and shapes of the features are illustrative. From space, a nearby Sun is drawn in the Hα band.",
+    "observe": {
+      "title": "Observe with",
+      "light": "💡 Light",
+      "neutrino": "ν Neutrinos",
+      "note": "Neutrinos pass almost straight through the ground and through stars. Look down from the ground and you can see the Sun on the other side of the Earth, even at night. The sources are the cores of hydrogen-burning stars (about 15% of the radius), radioactive elements in planets (geoneutrinos), and supernovae at the moment of core collapse. The false colour shows the logarithm of the flux.",
+      "gain": "Sensitivity (gain)",
+      "gainValue": "+{v} decades",
+      "gainNote": "At 0 the Sun at 1 au is just white. Other stars' neutrinos are more than 10 decades fainter than the Sun's, so turn the gain far up to see them.",
+      "detector": "Detector blur (about 25°, like Super-Kamiokande)",
+      "flux": "Flux here",
+      "fluxValue": "{v} /cm²/s ({r} × the Sun at 1 au)",
+      "top": "Strongest source",
+      "topValue": "{name} ({p}%)",
+      "supernovaNote": "Make a star collapse and you will see the neutrino flash (about 10⁵⁸ neutrinos in about 10 s). In reality they arrive hours before the light (SN 1987A).",
+      "gw": "〰 Gravitational waves",
+      "gwNote": "Shows the strain amplitude h, here, of the gravitational waves from bodies orbiting each other (binaries, a planet and its star, a moon and its planet). Nothing blocks them, and the amplitude falls off as 1 / distance. The false colour shows the logarithm of the amplitude.",
+      "gwGainNote": "At 0, h = 10⁻²¹ (about the peak of GW150914, the first detection) is bright green. Turn the gain up to see faint, distant sources. Inside a system (closer than a wavelength) the amplitude comes out large.",
+      "gwDetector": "Detector-network localisation blur (about 8°, like LIGO–Virgo–KAGRA)",
+      "gwTop": "Strongest pair",
+      "gwH": "Amplitude h",
+      "gwF": "Frequency",
+      "gwBand": "Detectable by",
+      "gwBands": {
+        "pta": "Pulsar timing (nanohertz)",
+        "lisa": "Space interferometers (LISA etc.)",
+        "ground": "Ground interferometers (LIGO, KAGRA etc.)",
+        "none": "No detector band"
+      },
+      "gwNone": "No bodies orbiting each other.",
+      "gwNear": "The strongest pair is closer than one gravitational wavelength (near zone). The amplitude shown uses the far-away formula and is only a rough guide.",
+      "radio": "📡 Radio",
+      "xray": "☢ X-ray",
+      "gamma": "γ Gamma rays",
+      "radioNote": "The real all-sky survey at 408 MHz. Besides the Milky Way's plane, radiation from electrons spiralling in the Galaxy's magnetic field (synchrotron) shows as great arcs (the North Polar Spur). The Sun's million-degree corona glows brightly (a drawn disc). The ground blocks radio waves.",
+      "xrayNote": "The real all-sky survey in X-rays (0.1–2.4 keV). Bubbles of hot gas (the North Polar Spur, the Vela supernova remnant, the Cygnus Loop), X-ray binaries (Sco X-1) and the Large Magellanic Cloud shine. Ordinary stars are nearly invisible. The thin stripes are traces of the survey's scanning. The Sun's corona is the brightest object here (a drawn disc).",
+      "gammaNote": "The real all-sky survey in gamma rays (0.3–1 GeV). The Milky Way's plane glows where cosmic rays hit interstellar gas; pulsars (Vela, Geminga, the Crab) and the giant black holes at the centres of distant galaxies (blazars) shine as points. The Sun glows faintly too, from cosmic rays hitting it (a drawn disc).",
+      "mapLoading": "Loading the all-sky map…",
+      "mapGain": "Brightness",
+      "radioCredit": "Data: Haslam et al. 1982 (408 MHz), via NASA SkyView",
+      "xrayCredit": "Data: ROSAT All-Sky Survey (MPE), via NASA SkyView",
+      "gammaCredit": "Data: NASA/DOE/Fermi LAT Collaboration, via NASA SkyView",
+      "rowLight": "Light (simulated)",
+      "rowMaps": "Real survey data (all-sky maps)",
+      "rowOther": "Beyond light"
+    },
+    "shaderMark": {
+      "label": "Close-up rendering",
+      "space": "From space",
+      "stand": "Surface / cloud tops",
+      "ready": "Ready",
+      "compiling": "Preparing",
+      "none": "Not prepared",
+      "treeTitle": "Close-up shader: {state}",
+      "hint": "Shader readiness for close-up and telescope views (● ready · ◐ partly shown · ● compiling · ○ not started). Shaders are precompiled in the background after loading, starting with the Earth-like type. Surface, atmosphere, clouds and stars compile separately and join the view as each finishes. Approaching a body whose surface is not ready yet darkens the view meanwhile (the telescope keeps the distant look).",
+      "partial": "partly shown",
+      "layers": {
+        "ground": "surface",
+        "water": "lakes",
+        "sky": "sky",
+        "stars": "stars",
+        "clouds": "clouds",
+        "atmo": "atmosphere",
+        "ring": "rings",
+        "all": "all",
+        "body": "body",
+        "background": "background"
+      }
+    }
   },
   "credits": {
     "title": "Data and image sources",
@@ -2289,7 +2865,8 @@
       "nasaJupiterCassini": "Jupiter global map (Cassini, December 2000). Reduced from 3601×1801 to 2048×1024 and scaled to a mean geometric albedo of 0.52. The clouds change daily, so longitudes are not matched to the actual date",
       "nasaSaturnCassini": "Saturn band colors. Linear colors were measured per latitude on the southern hemisphere of the photo (center and tilt B = −14.8° from a fit to the ring ellipse); the northern hemisphere mirrors the south (illustrative). ±2° around the equator is interpolated",
       "astronomyEngine": "Ephemeris for the dated Solar System (VSOP87 planets; positions and velocities of the Moon, Pluto and the Galilean moons; spin axes; Greenwich sidereal time). Used unmodified via the npm package astronomy-engine.",
-      "jplSsd": "Positions and velocities of planetary moons, dwarf planets, asteroids, comets, spacecraft and artificial satellites (Horizons values, fitted or thinned and bundled in src/data/ephem), small-body diameters, masses and rotation periods (SBDB), and satellite mean elements, masses and radii. Built by scripts/buildSatellites.ts, buildSmallBodies.ts, buildProbes.ts and buildArtificial.ts."
+      "jplSsd": "Positions and velocities of planetary moons, dwarf planets, asteroids, comets, spacecraft and artificial satellites (Horizons values, fitted or thinned and bundled in src/data/ephem), small-body diameters, masses and rotation periods (SBDB), and satellite mean elements, masses and radii. Built by scripts/buildSatellites.ts, buildSmallBodies.ts, buildProbes.ts and buildArtificial.ts.",
+      "tycho2": "Faint-star catalog for the telescope (820,000 stars not in Hipparcos, to V = 11) and the sky density of 10–11 mag stars used to statistically fill in fainter stars; bundled in a converted format (scripts/buildDeepStars.ts)"
     }
   },
   "constellations": {
@@ -2449,5 +3026,189 @@
   },
   "meta": {
     "lang": "en"
+  },
+  "ui": {
+    "note": {
+      "more": "more",
+      "less": "less"
+    },
+    "gallery": {
+      "title": "Choose a scene",
+      "challenges": "Try this",
+      "scenes": "Sandbox scenes",
+      "scenesNote": "Scenes where you can freely place and move bodies.",
+      "showcases": "Special scenes (dedicated views)",
+      "showcasesNote": "Each explores one topic in depth with its own controls.",
+      "dev": "For developers",
+      "close": "Close",
+      "current": "Open now"
+    },
+    "help": {
+      "title": "Controls & ideas",
+      "controls": "Controls",
+      "challenges": "Try this",
+      "keyNote": "Press ? to open or close this window.",
+      "button": "? Help",
+      "explorerNote": "See “? Help” in the toolbar (or press ?) for all controls."
+    },
+    "settings": {
+      "title": "Settings",
+      "button": "⚙ Settings",
+      "quality": "Quality & performance",
+      "language": "Language",
+      "tone": "Colour rendering (tone mapping)",
+      "close": "Close"
+    },
+    "detail": {
+      "simple": "Simple",
+      "detailed": "Detailed",
+      "label": "How many settings to show",
+      "hint": "“Detailed” also shows advanced settings (gravity corrections, placement plane, scene file, fine telescope settings, …)."
+    },
+    "quick": {
+      "label": "Display toggles",
+      "names": "Names",
+      "orbits": "Orbits",
+      "exaggerate": "Enlarge",
+      "distance": "Scale",
+      "spacetime": "Spacetime",
+      "grid": "Grid",
+      "goto": "GoTo",
+      "pickScope": "Pick & peek",
+      "namesHint": "Show or hide all names (bodies, bright stars, nebulae and galaxies, constellations)",
+      "orbitsHint": "Show orbit lines",
+      "exaggerateHint": "Enlarge small bodies so they are visible (not to scale)",
+      "distanceHint": "Show distance rings",
+      "spacetimeHint": "Overlay 3D spacetime curvature sheet (gravity well, time dilation color & light rays)",
+      "gridHint": "Show compass and alt-azimuth grid",
+      "landscapeHint": "Switch ground landscape",
+      "gotoHint": "Search and slew telescope/view to a target",
+      "pickScopeHint": "Click any spot in the sky to peek through the telescope"
+    },
+    "view": {
+      "label": "Viewpoint",
+      "space": "🌌 Space",
+      "ground": "🏔 Ground",
+      "probe": "🛰 Spacecraft",
+      "chooseGround": "Choose body or spacecraft",
+      "telescope": "🔭 Telescope",
+      "spaceHint": "Look around freely from space",
+      "groundHint": "Stand on a body and look up at the sky",
+      "probeHint": "Look out from the selected spacecraft",
+      "telescopeHint": "Look through a telescope (wheel to change magnification)",
+      "noGround": "No body to stand on in this scene",
+      "spaceNote": "You are viewing from space. Stand on a body to look up at its sky and landscape."
+    },
+    "challenge": {
+      "label": "Try this",
+      "dismiss": "Close the hint"
+    },
+    "scene": {
+      "choose": "Choose a scene…",
+      "current": "Current scene",
+      "advanced": "Advanced settings"
+    },
+    "challenges": {
+      "eclipse": {
+        "title": "Watch a total solar eclipse",
+        "hint": "Press ▶ below to run time: the Moon slowly covers the Sun. At totality the corona appears, the sky darkens and stars come out."
+      },
+      "land": {
+        "title": "Land on Earth",
+        "hint": "Double-click Earth to fly to it. Then double-click any spot on its surface to land there and look up at the sky."
+      },
+      "meteors": {
+        "title": "Count shooting stars",
+        "hint": "A Geminid meteor shower night. How many meteors can you count in one minute? Drag to look around."
+      },
+      "blackHole": {
+        "title": "Fall into a black hole",
+        "hint": "You see through the eyes of someone falling in. After crossing the horizon (the point of no return) the sky looks different. Use the bar below to pause or run time."
+      },
+      "threeBody": {
+        "title": "Break the figure-eight",
+        "hint": "Three stars chase each other along one figure-eight. Click a star and drag it a little: the pattern falls apart. Ctrl+Z undoes it."
+      },
+      "build": {
+        "title": "Build your own planetary system",
+        "hint": "Use “+ Place” at the top to add a star, then a planet. Right-click the planet and choose “Make orbit circular” to set it circling the star."
+      },
+      "redMoon": {
+        "title": "See the red Moon",
+        "hint": "A total lunar eclipse night. Run time and the Moon slips fully into Earth's shadow and glows copper-red, lit by sunset light bent through Earth's air."
+      },
+      "cometTails": {
+        "title": "Find the comet's two tails",
+        "hint": "Comet NEOWISE. Look for the curved yellow dust tail and the straight blue ion tail. Zoom in with 🔭 Telescope in the toolbar."
+      }
+    },
+    "select": {
+      "choose": "Choose…",
+      "other": "Other value ({v})",
+      "between": "Between stages"
+    }
+  },
+  "pocketWatch": {
+    "title": "Pocket watches (time dilation)",
+    "toggle": "Pocket watch",
+    "openHint": "Compare local proper time and distant clock side by side",
+    "insideHorizon": "Inside horizon",
+    "sync": "Sync to 0",
+    "synced": "Re-sync 0",
+    "syncHint": "Zero both watches here to measure elapsed divergence from this instant",
+    "collapse": "Collapse",
+    "scaleLabel": "Dial scale",
+    "scales": {
+      "auto": "Auto",
+      "s": "s",
+      "ms": "ms",
+      "us": "μs",
+      "ns": "ns"
+    },
+    "revMetric": "1 rev = {v}",
+    "tooFast": "Time rate is too fast to track this dial",
+    "matchRate": "Match speed",
+    "targetInfinity": "🌌 Infinity (coord T)",
+    "leftTargetLabel": "Left watch",
+    "rightTargetLabel": "Right watch",
+    "targetLabel": "Left watch target",
+    "targetCamera": "📷 Camera (current)",
+    "targetBodiesGroup": "Bodies (surface / BH radius)",
+    "targetClocksGroup": "Placed clocks",
+    "bhRadiusLabel": "Radius [R_s]",
+    "localLabel": "Local ({mode})",
+    "rightLabel": "Right ({mode})",
+    "modes": {
+      "hover": "Hover",
+      "orbit": "Orbit",
+      "fall": "Free fall",
+      "surface": "Surface",
+      "static": "Static",
+      "dropFromRest": "Drop from rest",
+      "raindrop": "Raindrop",
+      "circular": "Circular",
+      "zamo": "ZAMO",
+      "prograde": "Prograde",
+      "stand": "Surface",
+      "weak": "Weak field",
+      "uncomputed": "Uncomputed",
+      "infinity": "Infinity (coord T)",
+      "bodyBh": "BH hover",
+      "bodySurface": "Surface",
+      "bodyProbe": "Orbiting"
+    },
+    "rateUndefined": "Static clock undefined",
+    "distantSourceLabel": "Distant clock reference",
+    "distantCoord": "Distant (coord T)",
+    "distantSeen": "Apparent (by light)",
+    "seenRate": "Apparent {r}×",
+    "coordRate": "Ref 1.000",
+    "deltaCoord": "Δτ (local − coord T)",
+    "deltaSeen": "Δτ (local − seen)",
+    "deltaPair": "Δτ (left − right)",
+    "speedCompare": "Clock rate",
+    "lagPerSec": "{v} {u} per s",
+    "relativeMultiplier": "Local = {v}× distant",
+    "relativePairMultiplier": "Left = {v}× right"
   }
 }

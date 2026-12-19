@@ -7,7 +7,7 @@
  */
 import presetsJson from '../../data/presets/stellar-evolution.json';
 import type { PresetConfig } from '../../core/types';
-import { TRACK_MARKERS, TRACK_MASSES, trackByMass, type StellarTrack, type TrackMarkerId } from '../../physics/stellarEvolution';
+import { STELLAR_TRACKS, TRACK_MARKERS, TRACK_MASSES, trackByMass, trackMarkers, type StellarTrack, type TrackMarkerId } from '../../physics/stellarEvolution';
 import type { ObservationBand } from '../../render/post/hdrPostPipeline';
 import type { ToneMappingMode } from '../../render/post/postMath';
 import { BANDS, TONE_MAPS } from '../bh-showcase/params';
@@ -165,8 +165,9 @@ export function hrDiagramPoint(logTeff: number, logL: number): { x: number; y: n
 }
 
 /** トラックの SVG パス（点の間は log L と log T を年齢に線形補間するので HR 図上では直線） */
-export function hrDiagramTrackPath(track: StellarTrack): string {
-  return track.points
+export function hrDiagramTrackPath(track: StellarTrack, maxAgeYr?: number): string {
+  const pts = maxAgeYr === undefined ? track.points : track.points.filter((p) => p.ageYr <= maxAgeYr);
+  return pts
     .map((p, i) => {
       const { x, y } = hrDiagramPoint(p.logTeff, p.logL);
       return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
@@ -174,24 +175,67 @@ export function hrDiagramTrackPath(track: StellarTrack): string {
     .join(' ');
 }
 
-/** HR 図上の点 (x, y) に最も近いトラック上の年齢（クリックで移動するため） */
-export function nearestTrackAge(track: StellarTrack, x: number, y: number): number {
-  const SUB = 40;
+/** HR 図上の点 (x, y) に最も近いトラック上の年齢（線分への連続射影で滑らかに求める） */
+export function nearestTrackAge(track: StellarTrack, x: number, y: number, maxAgeYr?: number): number {
   let best = 0;
   let bestD = Infinity;
   const p = track.points;
   for (let i = 0; i < p.length - 1; i++) {
+    if (maxAgeYr !== undefined && p[i].ageYr > maxAgeYr) break;
+    const nextAge = p[i + 1].ageYr;
+    const segFracMax =
+      maxAgeYr !== undefined && nextAge > maxAgeYr && nextAge > p[i].ageYr
+        ? (maxAgeYr - p[i].ageYr) / (nextAge - p[i].ageYr)
+        : 1;
     const a = hrDiagramPoint(p[i].logTeff, p[i].logL);
     const b = hrDiagramPoint(p[i + 1].logTeff, p[i + 1].logL);
-    for (let k = 0; k <= SUB; k++) {
-      const f = k / SUB;
-      const dx = a.x + (b.x - a.x) * f - x;
-      const dy = a.y + (b.y - a.y) * f - y;
-      const d = dx * dx + dy * dy;
-      if (d < bestD) {
-        bestD = d;
-        best = p[i].ageYr + (p[i + 1].ageYr - p[i].ageYr) * f;
-      }
+    const vx = b.x - a.x;
+    const vy = b.y - a.y;
+    const len2 = vx * vx + vy * vy;
+    const f = len2 > 1e-12 ? Math.max(0, Math.min(segFracMax, ((x - a.x) * vx + (y - a.y) * vy) / len2)) : 0;
+    const dx = a.x + vx * f - x;
+    const dy = a.y + vy * f - y;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) {
+      bestD = d;
+      best = p[i].ageYr + (nextAge - p[i].ageYr) * f;
+    }
+  }
+  return maxAgeYr !== undefined ? Math.min(best, maxAgeYr) : best;
+}
+
+/** 主系列帯（ZAMS〜TAMS、低質量星まで延長）を覆う閉じた SVG パス */
+export function hrMainSequenceBandPath(): string {
+  const ordered = [...STELLAR_TRACKS].sort((a, b) => b.initialMassSolar - a.initialMassSolar);
+  const zamsPts = ordered.map((tr) => tr.points[0]);
+  const tamsPts = ordered.map((tr) => tr.points.find((pt) => pt.marker === 'tams') ?? tr.points[tr.points.length - 1]);
+  // 赤色矮星側への滑らかな延長（主系列が右下へ続くことを示す目安）
+  const zams = [
+    ...zamsPts.map((pt) => hrDiagramPoint(pt.logTeff, pt.logL)),
+    hrDiagramPoint(3.5, -2.1),
+  ];
+  const tams = [
+    hrDiagramPoint(3.47, -1.8),
+    ...[...tamsPts].reverse().map((pt) => hrDiagramPoint(pt.logTeff, pt.logL)),
+  ];
+  const ring = [...zams, ...tams];
+  return `${ring.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ')} Z`;
+}
+
+/** 現在の年齢に一致する段階マーカー（最寄りが許容範囲内ならその ID、そうでなければ null） */
+export function activeTrackMarker(track: StellarTrack, ageYr: number, maxAgeYr?: number): TrackMarkerId | null {
+  if (!Number.isFinite(ageYr)) return null;
+  const maxAge = maxAgeYr ?? track.points[track.points.length - 1]?.ageYr ?? 0;
+  let best: TrackMarkerId | null = null;
+  let bestDist = Infinity;
+  for (const m of trackMarkers(track)) {
+    const ptAge = track.points[m.index].ageYr;
+    if (maxAgeYr !== undefined && ptAge > maxAgeYr) continue;
+    const tol = Math.max(1e-3 * maxAge, 1e-3 * ptAge, 1e4);
+    const d = Math.abs(ptAge - ageYr);
+    if (d <= tol && d < bestDist) {
+      bestDist = d;
+      best = m.marker;
     }
   }
   return best;

@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Kerr BH",
       "class": "black_hole",
       "mass": 100000000.0,
       "spin": 0.998,

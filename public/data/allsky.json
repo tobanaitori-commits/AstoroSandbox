@@ -1,0 +1,24 @@
+{
+  "radio": {
+    "lo": 1.1311,
+    "hi": 2.7468,
+    "unit": "K",
+    "credit": "Haslam et al. 1982 (408 MHz), via NASA SkyView",
+    "survey": "408MHz"
+  },
+  "xray": {
+    "lo": -0.4973,
+    "hi": 1.2977,
+    "unit": "counts/s/arcmin^2 (relative)",
+    "credit": "ROSAT All-Sky Survey (MPE), via NASA SkyView",
+    "survey": "RASS-Int Broad"
+  },
+  "gamma": {
+    "lo": -6.9663,
+    "hi": -4.6381,
+    "unit": "counts (relative)",
+    "credit": "NASA/DOE/Fermi LAT Collaboration, via NASA SkyView",
+    "survey": "Fermi 3"
+  },
+  "_frame": "galactic CAR 1024x512: x = 511.5 - l/0.3515625 (mod 1024), y = 255.5 - b/0.3515625 (row 0 = b +90)"
+}

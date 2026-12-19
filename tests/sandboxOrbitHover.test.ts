@@ -59,4 +59,23 @@ describe('強調・選んだ天体の軌道（ADR 0055 追記 5）', () => {
       expect(withOrbit(m), name).toEqual([id]);
     }
   });
+
+  it('日時のある太陽系では小惑星・彗星・探査機・人工衛星を既定で隠し、ほかのシーンを読めば戻る（ADR 0055 追記 6）', () => {
+    const m = createSandbox();
+    const ctx = makeCtx();
+    m.setup(ctx, { preset: 'solar-system' });
+    m.step(ctx, 1 / 60);
+    const read = () => {
+      const s = m.telemetry().state ?? {};
+      const out = new Map<string, boolean>();
+      for (let i = 0; i < Number(s.bodiesCount); i++) out.set(JSON.parse(String(s[`b${i}Spec`])).name, s[`b${i}Hidden`] === true);
+      return out;
+    };
+    const h = read();
+    for (const n of ['Earth', 'Moon', 'Jupiter', 'Io', 'Pluto', 'Ceres']) expect(h.get(n), n).toBe(false);
+    for (const n of ['Vesta', '1P/Halley', 'Voyager 1']) expect(h.get(n), n).toBe(true);
+    m.handleCommand!(ctx, { type: 'experiment', name: 'preset', value: 'sun-earth' });
+    m.step(ctx, 1 / 60);
+    expect([...read().values()].some((x) => x)).toBe(false);
+  });
 });

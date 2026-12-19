@@ -640,6 +640,10 @@ class KerrBhExperiment implements ExperimentModule {
     values.coordTimeS = this.simTime * tUnit;
     values.properTimeS = this.properTime * tUnit;
     values.timeScale = SIM_SPEED[this.mode] * tUnit;
+    const coordS = this.simTime * tUnit;
+    const localTauS = this.properTime * tUnit;
+    const obsRadiusM = obs ? kerrSchildRadius(obs.pos, chi) : Number.NaN;
+    const watchRate = obs ? 1 / obs.tetrad.u[0] : Number.NaN;
     return {
       values,
       badges: this.currentBadges(),
@@ -655,6 +659,18 @@ class KerrBhExperiment implements ExperimentModule {
         toneMapping: this.toneMapping,
         preset: this.preset ?? '',
         floatTargets: this.post?.supportsFloat ?? true,
+        watchCoordS: coordS,
+        watchLocalTauS: localTauS,
+        watchLagS: localTauS - coordS,
+        watchRate,
+        watchRateMinus1: Number.isFinite(watchRate) ? watchRate - 1 : Number.NaN,
+        watchSeenDistantS: Number.NaN,
+        watchSeenDistantRate: Number.NaN,
+        watchMode: this.mode,
+        watchInsideHorizon: false,
+        watchRadiusRs: obsRadiusM / 2,
+        watchStrong: true,
+        watchScaleS: Math.abs(coordS),
       },
     };
   }

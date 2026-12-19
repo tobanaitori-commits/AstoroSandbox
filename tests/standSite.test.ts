@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STAND_SITE, LANDSCAPES, MOUNTAIN_MIN_ALT_M, STAND_SITE_RANGES, clampStandSite, landscapeIndex, parseStandSite, withLandscape } from '../src/world/standSite';
+import { DEFAULT_STAND_SITE, LANDSCAPES, STAND_SITE_RANGES, clampStandSite, landscapeIndex, parseStandSite, withLandscape } from '../src/world/standSite';
 import { rockyEyeHeight, rockyStandPose, ROCKY_EYE_M, ROCKY_STAND_LAT_DEG } from '../src/render/sandbox/closeRouting';
 import { standSiteBody } from '../src/render/rocky/cloudAmount';
 import { parseScene } from '../src/world/scene';
@@ -12,7 +12,8 @@ describe('立つ地点（緯度・経度・高度）', () => {
   it('既定は北緯 35°・経度 0・高さ 50 m（これまでの固定の地点と同じ）', () => {
     expect(DEFAULT_STAND_SITE).toEqual({ latDeg: ROCKY_STAND_LAT_DEG, lonDeg: 0, altitudeM: ROCKY_EYE_M });
   });
-  it('範囲に収める：緯度は ±90、経度は −180〜180 に回す、高度は 10 m〜30 km', () => {
+  it('範囲に収める：緯度は ±90、経度は −180〜180 に回す、高度は 10 m〜300 km', () => {
+    expect(STAND_SITE_RANGES.altitudeM).toEqual([10, 300000]);
     expect(clampStandSite({ latDeg: 120, lonDeg: 200, altitudeM: 1 })).toEqual({ latDeg: 90, lonDeg: -160, altitudeM: STAND_SITE_RANGES.altitudeM[0] });
     expect(clampStandSite({ latDeg: -95, lonDeg: -190, altitudeM: 1e9 })).toEqual({ latDeg: -90, lonDeg: 170, altitudeM: STAND_SITE_RANGES.altitudeM[1] });
     expect(clampStandSite({ latDeg: 10, lonDeg: 180, altitudeM: 100 }).lonDeg).toBe(180);
@@ -77,35 +78,47 @@ describe('シーンに地点を書く', () => {
   });
 });
 
-describe('地上の風景（平原・海・山頂・町）', () => {
+describe('地上の風景（地平線・水平線・高原と湖畔・森林・高地天文台・都市、ADR 0068）', () => {
   it('風景の一覧と、シェーダーへ渡す番号', () => {
-    expect(LANDSCAPES).toEqual(['plain', 'sea', 'mountain', 'town']);
+    expect(LANDSCAPES).toEqual(['horizon', 'ocean', 'lake', 'forest', 'observatory', 'city']);
     expect(landscapeIndex(undefined)).toBe(0);
-    expect(landscapeIndex('town')).toBe(3);
+    expect(landscapeIndex('city')).toBe(3);
+    expect(landscapeIndex('observatory')).toBe(4);
+    expect(landscapeIndex('ocean')).toBe(5);
   });
-  it('読み込み：知らない風景は書かない（平原）、知っている風景は残す', () => {
-    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'sea' })!.landscape).toBe('sea');
+  it('読み込み：知らない風景は書かない（地平線）、知っている風景は残す。古い名前は読み替える', () => {
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'ocean' })!.landscape).toBe('ocean');
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'lake' })!.landscape).toBe('lake');
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'observatory' })!.landscape).toBe('observatory');
     expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'lava' })!.landscape).toBeUndefined();
-    expect(clampStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'town' }).landscape).toBe('town');
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'plain' })!.landscape).toBeUndefined();
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'sea' })!.landscape).toBe('ocean');
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'mountain' })!.landscape).toBe('lake');
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'town' })!.landscape).toBe('city');
+    expect(clampStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'city' }).landscape).toBe('city');
   });
-  it('山頂を選ぶと、それより低い高度は 3,000 m に上げる（高い所はそのまま）。ほかの風景は高度を変えない', () => {
+  it('風景を替えても高度は変えない。地平線は書かない', () => {
     const s = { latDeg: 35, lonDeg: 0, altitudeM: 50 };
-    expect(withLandscape(s, 'mountain')).toEqual({ ...s, altitudeM: MOUNTAIN_MIN_ALT_M, landscape: 'mountain' });
-    expect(withLandscape({ ...s, altitudeM: 5000 }, 'mountain').altitudeM).toBe(5000);
-    expect(withLandscape(s, 'sea')).toEqual({ ...s, landscape: 'sea' });
-    expect(withLandscape({ ...s, landscape: 'sea' }, 'plain').landscape).toBeUndefined();
+    expect(withLandscape(s, 'forest')).toEqual({ ...s, landscape: 'forest' });
+    expect(withLandscape(s, 'ocean')).toEqual({ ...s, landscape: 'ocean' });
+    expect(withLandscape(s, 'observatory')).toEqual({ ...s, landscape: 'observatory' });
+    expect(withLandscape({ ...s, landscape: 'lake' }, 'horizon')).toEqual(s);
   });
-  it('JSON と共有コードで残る（平原は書かない）', () => {
+  it('JSON と共有コードで残る（地平線は書かない）', () => {
     const raw = {
       format: 'astrosandbox-scene',
       version: 1,
       gravity: { onePN: false },
       bodies: [{ id: 1, class: 'star', initialMass: 1, ageYr: 4.6e9, position: [0, 0, 0], velocity: [0, 0, 0] }],
-      site: { latDeg: 10, lonDeg: 20, altitudeM: 3000, landscape: 'mountain' },
+      site: { latDeg: 10, lonDeg: 20, altitudeM: 3000, landscape: 'forest' },
     };
     const doc = parseScene(raw)!;
-    expect(doc.site!.landscape).toBe('mountain');
+    expect(doc.site!.landscape).toBe('forest');
     expect(decodeSceneCode(encodeSceneCode(doc))!.site).toEqual(doc.site);
+    const oceanDoc = parseScene({ ...raw, site: { latDeg: 35, lonDeg: 139, altitudeM: 50, landscape: 'ocean' } })!;
+    expect(decodeSceneCode(encodeSceneCode(oceanDoc))!.site).toEqual(oceanDoc.site);
+    const obsDoc = parseScene({ ...raw, site: { latDeg: 19.82, lonDeg: -155.47, altitudeM: 4205, landscape: 'observatory' } })!;
+    expect(decodeSceneCode(encodeSceneCode(obsDoc))!.site).toEqual(obsDoc.site);
     const plain = parseScene({ ...raw, site: { latDeg: 10, lonDeg: 20, altitudeM: 50 } })!;
     expect(decodeSceneCode(encodeSceneCode(plain))!.site).toEqual({ latDeg: 10, lonDeg: 20, altitudeM: 50 });
   });

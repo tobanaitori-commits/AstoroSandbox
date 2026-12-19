@@ -7,11 +7,13 @@
  * を足す [APPROXIMATION]。地表の拡散光は天空照度の表 uAtIrr。表は src/physics/atmosphereLuts.ts（CPU で前計算）、
  * テクスチャは atmosphereTextures.ts の atmosphereUniforms(a) を material の uniforms に入れる。
  */
+import * as THREE from 'three';
 import { IRR_LUT_W, MS_LUT_SIZE, TRANS_LUT_H, TRANS_LUT_W } from '../../physics/atmosphereLuts';
 import type { AtmosphereParams } from '../../physics/atmosphereScattering';
 import type { QualityPreset } from '../../core/types';
 import { ECLIPSE_MAX_OCCLUDERS } from '../../physics/eclipse';
 import { ECL_LUT_D, ECL_LUT_K, ECL_LUT_KG, ECL_LUT_KW, ECL_LUT_U1, ECL_S0 } from '../../physics/eclipseLut';
+import { UMBRA_LUT_H, UMBRA_LUT_W } from '../../physics/umbraLight';
 
 /** 視線に沿った標本の数（品質ごと。撮影は offline） */
 export const ATMOSPHERE_STEPS: Record<QualityPreset | 'offline', number> = { low: 8, medium: 12, high: 16, ultra: 24, offline: 32 };
@@ -21,10 +23,12 @@ const v3 = (a: readonly number[], s: number) => `vec3(${a.map((x) => f(x * s)).j
 
 /**
  * 天空照度の表のテクスチャ uAtIrr の大きさ：1 行目が天空照度（IRR_LUT_W 個）、2 行目から下が日食の見え方の表
- * （ECL_LUT_K 行 × ECL_LUT_D 列、ADR 0053）
+ * （ECL_LUT_K 行 × ECL_LUT_D 列、ADR 0053）、その下が月食の影の表（UMBRA_LUT_H 行 × UMBRA_LUT_W 列の RGB、ADR 0086）
  */
-export const AT_IRR_TEX_W = Math.max(IRR_LUT_W, ECL_LUT_D);
-export const AT_IRR_TEX_H = 1 + ECL_LUT_K;
+export const AT_IRR_TEX_W = Math.max(IRR_LUT_W, ECL_LUT_D, UMBRA_LUT_W);
+/** 月食の影の表（src/physics/umbraLight.ts、ADR 0086）の始まりの行（日食の表の下） */
+export const AT_IRR_UMBRA_ROW = 1 + ECL_LUT_K;
+export const AT_IRR_TEX_H = AT_IRR_UMBRA_ROW + UMBRA_LUT_H;
 
 /** 日食の遮蔽天体の最大数（ADR 0029） */
 export const MAX_OCCLUDERS = ECLIPSE_MAX_OCCLUDERS;
@@ -33,13 +37,15 @@ export const MAX_OCCLUDERS = ECLIPSE_MAX_OCCLUDERS;
  * 日食の遮蔽（ADR 0029）：点 p から見た恒星の円盤のうち、遮蔽天体（uOcc[i].xyz 中心・.w 半径、惑星の半径の単位）に
  * 隠されずに見えている明るさの割合。周縁減光を入れた src/physics/eclipse.ts の limbDarkenedVisibility（小角の平面近似）を
  * 表（src/physics/eclipseLut.ts、ADR 0053）から引く。表は天空照度の表 uAtIrr の 2 行目から下に入れてある（テクスチャの上限 16 のため）。
- * 恒星は無限遠（向き sunDir・見かけの半径 uAtSunRadius）とみなす。
+ * 恒星の向きは uOccSunD（恒星までの距離）があれば点 p から見た向きに直す（視差）。見かけの半径は uAtSunRadius。
  */
 function eclipseGlsl(declareLut: boolean): string {
   return /* glsl */ `
 ${declareLut ? 'uniform highp sampler2D uAtIrr;' : ''}
 uniform vec4 uOcc[${MAX_OCCLUDERS}];
 uniform int uOccN;
+// 恒星までの距離（惑星の半径の単位）。0 なら無限遠。点 p から見た恒星の向きを直す（視差は地球で最大 8.8″、ADR 0029 追記 2026-12-16）
+uniform float uOccSunD;
 float ecl_overlap(float a, float b, float d) {
   if (d >= a + b) return 0.0;
   if (d <= b - a) return 1.0;
@@ -64,15 +70,18 @@ float ecl_visLD(float a, float b, float d) {
   vec2 v = textureLod(uAtIrr, vec2((0.5 + u * ${f(ECL_LUT_D - 1)}) / ${f(AT_IRR_TEX_W)}, (1.5 + s * ${f(ECL_LUT_K - 1)}) / ${f(AT_IRR_TEX_H)}), 0.0).rg;
   return k < ${f(ECL_LUT_KG)} ? clamp(1.0 - v.y * k * k, 0.0, 1.0) : v.x;
 }
-float at_eclipse(vec3 p, vec3 sunDir, float sunRadius) {
+float at_eclipse(vec3 p, vec3 sunDir0, float sunRadius) {
   float vis = 1.0;
+  vec3 sunDir = uOccSunD > 0.0 ? normalize(sunDir0 * uOccSunD - p) : sunDir0;
   for (int i = 0; i < ${MAX_OCCLUDERS}; i++) {
     if (i >= uOccN) break;
     vec3 d = uOcc[i].xyz - p;
     float along = dot(d, sunDir);
     if (along <= 0.0) continue;
     float l = length(d);
-    float beta = asin(min(1.0, uOcc[i].w / l));
+    // 小さい角は級数で（D3D11 の asin は小角で約 6e-5 rad = 12″ ずれ、皆既の 30 秒前の三日月を消していた。ADR 0029 追記 2026-12-16）
+    float sb = min(1.0, uOcc[i].w / l);
+    float beta = sb < 0.1 ? sb * (1.0 + sb * sb * (0.16666667 + sb * sb * 0.075)) : asin(sb);
     // 離角は atan2 で（acos は 1 の近くで float の精度が足りない）
     float theta = atan(length(cross(d, sunDir)), along);
     vis *= ecl_visLD(sunRadius, beta, theta);
@@ -85,11 +94,65 @@ float at_eclipse(vec3 p, vec3 sunDir, float sunRadius) {
 /** 大気のない区分の日食の遮蔽（表 uAtIrr を自分で宣言する。テクスチャは atmosphereTextures の eclipseOnlyUniforms） */
 export const GLSL_ECLIPSE = eclipseGlsl(true);
 
-/** prefix 付きの関数群（at_scatter / at_sunTransmittance など）を返す。eclipse なら日食の遮蔽（GLSL_ECLIPSE）を光に掛ける */
-export function atmosphereGlsl(a: AtmosphereParams, opts: { eclipse?: boolean } = {}): string {
+export interface AtmosphereParamUniforms {
+  uAtP0: THREE.IUniform<THREE.Vector4>;
+  uAtP1: THREE.IUniform<THREE.Vector4>;
+  uAtP2: THREE.IUniform<THREE.Vector4>;
+  uAtBr: THREE.IUniform<THREE.Vector3>;
+  uAtBo: THREE.IUniform<THREE.Vector3>;
+  uAtBma: THREE.IUniform<THREE.Vector3>;
+}
+
+export function setAtmosphereParamUniforms(u: AtmosphereParamUniforms, a: AtmosphereParams): void {
+  const R = a.planetRadiusM;
+  const top = 1 + a.topM / R;
+  u.uAtP0.value.set(top, a.rayleighScaleHeightM / R, a.mieScaleHeightM / R, a.mieG);
+  u.uAtP1.value.set(a.mieScatteringPerM * R, a.mieExtinctionPerM * R, a.ozoneCenterM / R, a.ozoneHalfWidthM / R);
+  u.uAtP2.value.set(Math.sqrt(top * top - 1), 0, 0, 0);
+  u.uAtBr.value.set(a.rayleighScatteringPerM[0] * R, a.rayleighScatteringPerM[1] * R, a.rayleighScatteringPerM[2] * R);
+  u.uAtBo.value.set(a.ozoneAbsorptionPerM[0] * R, a.ozoneAbsorptionPerM[1] * R, a.ozoneAbsorptionPerM[2] * R);
+  const bma = a.mieAbsorptionPerM ?? [0, 0, 0];
+  u.uAtBma.value.set(bma[0] * R, bma[1] * R, bma[2] * R);
+}
+
+export function createAtmosphereParamUniforms(a: AtmosphereParams): AtmosphereParamUniforms {
+  const u: AtmosphereParamUniforms = {
+    uAtP0: { value: new THREE.Vector4() },
+    uAtP1: { value: new THREE.Vector4() },
+    uAtP2: { value: new THREE.Vector4() },
+    uAtBr: { value: new THREE.Vector3() },
+    uAtBo: { value: new THREE.Vector3() },
+    uAtBma: { value: new THREE.Vector3() },
+  };
+  setAtmosphereParamUniforms(u, a);
+  return u;
+}
+
+/** prefix 付きの関数群（at_scatter / at_sunTransmittance など）を返す。eclipse なら日食の遮蔽（GLSL_ECLIPSE）を光に掛け、dynamic なら係数を uniform 化する */
+export function atmosphereGlsl(a: AtmosphereParams, opts: { eclipse?: boolean; dynamic?: boolean } = {}): string {
   const R = a.planetRadiusM;
   const ecl = opts.eclipse === true;
-  return /* glsl */ `
+  const header = opts.dynamic
+    ? /* glsl */ `
+uniform vec4 uAtP0;
+uniform vec4 uAtP1;
+uniform vec4 uAtP2;
+uniform vec3 uAtBr;
+uniform vec3 uAtBo;
+uniform vec3 uAtBma;
+#define AT_TOP uAtP0.x
+#define AT_HR uAtP0.y
+#define AT_HM uAtP0.z
+#define AT_G uAtP0.w
+#define AT_BM_S uAtP1.x
+#define AT_BM_E uAtP1.y
+#define AT_OC uAtP1.z
+#define AT_OW uAtP1.w
+#define AT_H uAtP2.x
+#define AT_BR uAtBr
+#define AT_BO uAtBo
+#define AT_BMA uAtBma`
+    : /* glsl */ `
 const float AT_TOP = ${f(1 + a.topM / R)};
 const vec3 AT_BR = ${v3(a.rayleighScatteringPerM, R)};
 const float AT_HR = ${f(a.rayleighScaleHeightM / R)};
@@ -101,7 +164,9 @@ const vec3 AT_BO = ${v3(a.ozoneAbsorptionPerM, R)};
 const float AT_OC = ${f(a.ozoneCenterM / R)};
 const float AT_OW = ${f(a.ozoneHalfWidthM / R)};
 const vec3 AT_BMA = ${v3(a.mieAbsorptionPerM ?? [0, 0, 0], R)};
-const float AT_H = ${f(Math.sqrt((1 + a.topM / R) ** 2 - 1))};
+const float AT_H = ${f(Math.sqrt((1 + a.topM / R) ** 2 - 1))};`;
+  return /* glsl */ `
+${header}
 const float AT_PI = 3.14159265;
 uniform highp sampler2D uAtTrans;
 uniform highp sampler2D uAtMs;

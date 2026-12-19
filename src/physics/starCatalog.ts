@@ -50,10 +50,10 @@ export interface CatalogDso {
   name: string;
 }
 
-/** 毎フレーム描く明るい星の限界等級（これより暗い星はキューブマップへ焼く） */
+/** 毎フレーム描く明るい星の限界等級（これより暗い星は余白を詰めてセルへ） */
 export const BRIGHT_STAR_MAG = 6.5;
 /** セルの索引の 1 面あたりの分割数と、隣のセルへ重複して入れる余白（セルの幅の割合） */
-export const STAR_CELL_GRID = 24;
+export const STAR_CELL_GRID = 64;
 export const STAR_CELL_MARGIN = 0.35;
 /** 点の星の表示：P₀ と等級の圧縮 γ */
 export const STAR_P0 = 8;
@@ -209,12 +209,12 @@ export function packTempMag(teff: number, mag: number): number {
   return Math.floor(teff) + Math.min(0.999, Math.max(0, (mag + 2) / 20));
 }
 
-/** 明るい星をセルへ。余白（セルの幅 × margin）の内側に入る隣のセルにも重複して入れる */
-export function buildStarCells(stars: readonly CatalogStar[], n: number, margin: number): StarCells {
+/** 星をセルへ。余白（セルの幅 × margin）の内側に入る隣のセルにも重複して入れる */
+export function buildStarCells(stars: readonly CatalogStar[], n: number, margin: number, marginOf?: (s: CatalogStar) => number): StarCells {
   const lists: number[][] = Array.from({ length: 6 * n * n }, () => []);
   const cellAngle = Math.PI / 2 / n;
-  const off = margin * cellAngle;
   stars.forEach((s, k) => {
+    const off = (marginOf ? marginOf(s) : margin) * cellAngle;
     const d = s.dir;
     // 接平面の 2 つの向き
     const a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
@@ -261,8 +261,16 @@ function normalize(v: readonly number[]): number[] {
 }
 
 /**
+ * 天の川の画像（eso0932a）の座標の向きの補正（行優先 3×3）：本当の銀河座標の単位ベクトル → 画像の銀河座標（ADR 0074）。
+ * 画像の座標は本当の銀河座標から 3.78° 回っていて、M31・カリフォルニア星雲などが写真（正しい位置）から 3〜4° ずれて 2 つに見えた。
+ * * 星のある元の画像を星表（V < 6.5）と 10° ごとの区画で照らし合わせ、ずれの測れた 377 区画（外れを除いて 312）に剛体の回転を当てはめた
+ * （残りのずれの中央値 0.12°・90% 0.21°、scripts/registerMilkyWay.py）
+ */
+export const MW_IMAGE_ROTATION: readonly number[] = [0.9979856, 0.0561465, -0.0295333, -0.0556086, 0.9982769, 0.0187304, 0.0305340, -0.0170504, 0.9993883];
+
+/**
  * 天の川の画像（銀河座標の正距円筒図法、中央が銀河中心、銀経は左へ増える）のテクスチャ座標（v は下が 0、three の flipY の向き）。
- * l・b はラジアン。シェーダーの p1MilkyWayImage と同じ式。
+ * l・b はラジアン（画像の座標。本当の銀河座標からは MW_IMAGE_ROTATION で回す）。シェーダーの p1MwImageUv と同じ式。
  */
 export function milkyWayImageUv(l: number, b: number): [number, number] {
   const u = 0.5 - l / (2 * Math.PI);
@@ -315,6 +323,10 @@ export interface DsoAtlasPatch {
   /** 'keep' は星を残した球状星団（星表の明るい星の所だけ埋めた） */
   stars?: 'remove' | 'keep';
   hide: string[];
+  /** 縁の輪（内接円の半径の 0.5〜0.95）の輝度 L / max の 80 百分位。シェーダーが中心から縁へ滑らかに引く（ADR 0072） */
+  edge?: number;
+  /** 白黒の写真に掛ける色（線形の RGB、輝度で割って使う。ばら星雲の Hα など、ADR 0072） */
+  tint?: [number, number, number];
   /** 明るさを合わせる星表の天体と、その円の中の画像の平均（L / max） */
   object: { name: string; mag: number; maj: number; min: number; meanInObject: number } | null;
 }
@@ -341,11 +353,16 @@ export function dsoPatchGain(p: Pick<DsoAtlasPatch, 'object'>): number {
 /**
  * 空の向き → 深宇宙天体の画像の区画の索引（ADR 0028 追記 4）。区画が 100 近くになり、画素ごとに全部を調べると重いので、
  * 赤経・赤緯の DSO_INDEX_W × DSO_INDEX_H のマスごとに重なる区画（最大 DSO_INDEX_K 個）を前もって並べる。
- * マスの中のどこかが区画（の外接円）に入りうるなら載せる（漏れがない側に倒す）。シェーダーの p1DsoPatches と同じマスの決め方。
+ * マスの中のどこかが区画（の外接円と覆いの円の大きい方）に入りうるなら載せる（漏れがない側に倒す）。シェーダーの p1DsoPatches と同じマスの決め方。
  */
 export const DSO_INDEX_W = 128;
 export const DSO_INDEX_H = 64;
 export const DSO_INDEX_K = 8;
+/**
+ * 区画の覆い（天の川の強調を掛けない所）の半径：区画の半分の幅の倍数（ADR 0072 追記 2）。天の川の画像の同じ天体の写りは
+ * キューブマップ（0.18°/画素）でぼけて区画より広がり、区画の外で強調されて四角い塊に見えた。索引もこの半径で載せる
+ */
+export const DSO_COVER_R = 2.0;
 
 /** 赤道座標の向き d のマス (i, j) */
 export function dsoSkyCell(d: readonly number[]): [number, number] {
@@ -368,7 +385,7 @@ export function dsoSkyIndex(patches: readonly Pick<DsoAtlasPatch, 'ra' | 'dec' |
   const cells = new Int16Array(W * H * K).fill(-1);
   const toVec = (ra: number, dec: number) => raDecToVec(ra, dec);
   const ang = (a: readonly number[], b: readonly number[]) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
-  const pc = patches.map((p) => ({ c: toVec((p.ra * Math.PI) / 180, (p.dec * Math.PI) / 180), r: Math.atan(p.tanHalf * Math.SQRT2), t: p.tanHalf }));
+  const pc = patches.map((p) => ({ c: toVec((p.ra * Math.PI) / 180, (p.dec * Math.PI) / 180), r: Math.atan(p.tanHalf * Math.max(Math.SQRT2, DSO_COVER_R)), t: p.tanHalf }));
   let overflow = 0;
   for (let j = 0; j < H; j++) {
     const dec0 = (j / H - 0.5) * Math.PI;

@@ -1,0 +1,52 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "class": "star",
+      "initialMass": 5,
+      "ageYr": 30000000,
+      "id": 1,
+      "name": "Main-Sequence Star",
+      "position": [
+        -1.6858325277335497,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0.1280509492901791
+      ]
+    },
+    {
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 10806630580.365444,
+      "id": 2,
+      "name": "Subgiant Donor",
+      "position": [
+        8.444586865072326,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        -0.6414263259528215
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": false
+  },
+  "view": {
+    "focus": null,
+    "distance": 30.391258178417623,
+    "yawDeg": 20,
+    "elevationDeg": 40
+  },
+  "time": {
+    "log10Rate": 4.12
+  }
+}

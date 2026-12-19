@@ -1,0 +1,100 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 4600000000,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Earth",
+      "class": "planet",
+      "mass": 0.000003003489,
+      "radius": 0.009157682909299986,
+      "flattening": 0,
+      "rotationHours": 23.9345,
+      "ring": 0,
+      "obliquityDeg": 23.44,
+      "spinPhaseDeg": 341.631,
+      "position": [
+        87.12913383373943,
+        0.00944229334065913,
+        200.45216544362816
+      ],
+      "velocity": [
+        0.06146191895245342,
+        -0.0000035471453541936744,
+        -0.02691982436850822
+      ]
+    },
+    {
+      "id": 3,
+      "class": "comet",
+      "radiusKm": 12,
+      "absMag": 2,
+      "activityN": 4,
+      "dust": 0.6,
+      "name": "Great Comet (fictional)",
+      "position": [
+        91.95891902063805,
+        11.181547137429945,
+        196.8715308827237
+      ],
+      "velocity": [
+        0.028617848389992345,
+        -0.09150101403896987,
+        -0.0008483767361162515
+      ]
+    },
+    {
+      "id": 4,
+      "class": "comet",
+      "radiusKm": 0.25,
+      "absMag": 10.41,
+      "activityN": 4,
+      "dust": 0.6,
+      "name": "Great Comet (fictional) B",
+      "position": [
+        91.5700258663365,
+        12.42224554837688,
+        196.88127718928465
+      ],
+      "velocity": [
+        0.02874503977489353,
+        -0.09146784548073578,
+        -0.0005940881139800095
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 2,
+    "distance": 0.05,
+    "yawDeg": 26.78,
+    "elevationDeg": 30,
+    "fovDeg": 100
+  },
+  "time": {
+    "log10Rate": 1
+  },
+  "display": {
+    "cloudAmount": 0
+  },
+  "standOn": 2
+}

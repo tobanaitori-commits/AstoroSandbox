@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import constellationData from '../../data/constellations.json';
 import dsoLabelData from '../../data/dsoLabels.json';
+import namedStarData from '../../data/namedStars.json';
 import { equatorialFromSandbox } from '../../physics/starCatalog';
 import { translate, type Language } from '../../i18n';
+import { CONSTELLATION_LINES_EQ, subdivideArc } from './constellationLines';
 
 /**
  * 空の重ね描き（ADR 0033）：方位（東西南北）・地平座標の線（高度・方位）・赤道座標の線（赤経・赤緯）・天体と星座の名前。
@@ -17,27 +19,40 @@ export interface OverlayOptions {
   gridEq: boolean;
   bodyNames: boolean;
   constellationNames: boolean;
+  /** 星座線（d3-celestial、BSD 3 条項。ADR 0084、ユーザーの要望 2026-12-15） */
+  constellationLines: boolean;
   /** 星雲・銀河・星団の名前（メシエ天体と有名な天体、OpenNGC。ユーザーの指摘 2026-12-12） */
   dsoNames: boolean;
+  /** 明るい星の名前（広い視野では 1 等星、狭いほど暗い名のある星まで。ユーザーの要望 2026-12-12） */
+  starNames: boolean;
   /** 太陽系の天体などの軌道の線（3D の線、sandboxScene。ユーザーの要望 2026-12-12） */
   orbits: boolean;
   /** 距離の目盛りの円（3D の線）と、円ごとの値（「1 au」）。宇宙から見るときだけ（ユーザーの要望 2026-12-12） */
   distanceGrid: boolean;
+  /** 視線速度（ADR 0090）：天体ごとに青（近づく）〜赤（遠ざかる）の輪と km/s */
+  radialVelocity: boolean;
+  /** 磁力線（ADR 0090）：惑星の双極子・恒星のパーカー螺旋・中性子星の双極子 */
+  magneticField: boolean;
 }
 
-export const DEFAULT_OVERLAY: OverlayOptions = { compass: true, gridAltAz: false, gridEq: false, bodyNames: true, constellationNames: false, dsoNames: true, orbits: false, distanceGrid: true };
+export const DEFAULT_OVERLAY: OverlayOptions = { compass: true, gridAltAz: false, gridEq: false, bodyNames: true, constellationNames: false, constellationLines: false, dsoNames: true, starNames: true, orbits: false, distanceGrid: true, radialVelocity: false, magneticField: false };
 
 export interface OverlayFrame {
   camera: THREE.PerspectiveCamera;
   /** 地表に立つとき：その地点の東・北・上（ワールドの向き）。宇宙から見るときは null */
   local: { east: readonly number[]; north: readonly number[]; up: readonly number[] } | null;
   /** 天体の名前：向き（カメラから）と名前・色 */
-  bodies: readonly { dir: readonly number[]; name: string; color: string; highlight?: boolean }[];
+  bodies: readonly { dir: readonly number[]; name: string; color: string; highlight?: boolean; radiusPx?: number; rv?: { color: string; text: string } }[];
+  /** 磁力線（カメラからの向きの折れ線、隠れた所は切ってある）と色 */
+  fieldLines?: readonly { pts: readonly (readonly number[])[]; color: string }[];
   /** そのまま出す文字（距離の目盛りの値など）：向き（カメラから）と文字 */
   marks?: readonly { dir: readonly number[]; text: string }[];
   /** 地表・光球に立つとき：画面の左上の向きの読み（方位・高度・赤経・赤緯・導入の状態）と、導入の目標の印（ADR 0056） */
-  pointing?: { lines: readonly string[]; target?: { dir: readonly number[]; label: string } };
+  /** place：地上で立っている天体と緯度・経度（向きの読みの上に出す） */
+  pointing?: { lines: readonly string[]; place?: string; target?: { dir: readonly number[]; label: string } };
   options: OverlayOptions;
+  /** 望遠鏡の倒立像（画面の中心のまわりに 180°、後処理で回す）：文字の位置も同じに回す（文字そのものは回さない） */
+  flip?: boolean;
 }
 
 type V3 = [number, number, number];
@@ -71,6 +86,38 @@ export function dsoLabelText(id: string, ja: string, en: string, lang: Language)
   if (!common) return id;
   return id === 'LMC' || id === 'SMC' ? common : `${id} ${common}`;
 }
+
+/**
+ * 名のある明るい星（namedStars.json：Hipparcos、IAU の固有名。導入の目標と同じ 63 個）。明るい順。
+ * 赤経・赤緯は J2000 deg、向きは sandbox（黄道 J2000）の単位ベクトル
+ */
+export const STAR_LABELS = (namedStarData as [number, number, number, number, string][])
+  .map(([, ra, dec, mag, name]) => {
+    const a = ra * (Math.PI / 180);
+    const d = dec * (Math.PI / 180);
+    return { name, mag, dir: sandboxFromEq([Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)]) };
+  })
+  .sort((p, q) => p.mag - q.mag);
+
+/**
+ * 星の名前を出す等級の限界：縦の視野 60° 以上で 1.5 等（1 等星とそれより明るい星、約 20 個）、
+ * 視野が 1/10 になるごとに 2.5 等暗くまで [ILLUSTRATIVE]
+ */
+export function starLabelMagLimit(fovDeg: number): number {
+  return Math.max(1.5, 1.5 + 2.5 * Math.log10(60 / Math.max(fovDeg, 1e-3)));
+}
+
+/** 星座線を sandbox の向きにし、2° ごとに刻んだ折れ線（地平線・画面の後ろで切るため） */
+const CONSTELLATION_PATHS: V3[][] = CONSTELLATION_LINES_EQ.flatMap((c) =>
+  c.lines.map((line) => {
+    const pts: V3[] = [];
+    for (let i = 0; i + 1 < line.length; i++) {
+      const seg = subdivideArc(line[i], line[i + 1], 2);
+      for (let k = i === 0 ? 0 : 1; k < seg.length; k++) pts.push(sandboxFromEq(seg[k]));
+    }
+    return pts;
+  }),
+);
 
 const CONSTELLATIONS = (constellationData as [string, number, number, number][]).map(([abbr, x, y, z]) => ({ abbr, dir: sandboxFromEq([x, y, z]) }));
 
@@ -111,7 +158,7 @@ export class SkyOverlay {
     }
     g.clearRect(0, 0, W, H);
     const o = f.options;
-    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames || o.dsoNames || (f.marks?.length ?? 0) > 0 || !!f.pointing;
+    const any = o.compass || o.gridAltAz || o.gridEq || o.bodyNames || o.constellationNames || o.constellationLines || o.dsoNames || o.starNames || o.radialVelocity || (f.fieldLines?.length ?? 0) > 0 || (f.marks?.length ?? 0) > 0 || !!f.pointing;
     if (!any) return;
     const cam = f.camera;
     const inv = cam.quaternion.clone().invert();
@@ -122,8 +169,12 @@ export class SkyOverlay {
       const v = this.tmp.set(d[0], d[1], d[2]).applyQuaternion(inv);
       if (v.z > -1e-4) return null;
       const w = -v.z;
-      const x = (P[0] * v.x + P[8] * v.z) / w;
-      const y = (P[5] * v.y + P[9] * v.z) / w;
+      let x = (P[0] * v.x + P[8] * v.z) / w;
+      let y = (P[5] * v.y + P[9] * v.z) / w;
+      if (f.flip) {
+        x = -x;
+        y = -y;
+      }
       if (Math.abs(x) > 4 || Math.abs(y) > 4) return null;
       return [((x + 1) / 2) * W, ((1 - y) / 2) * H];
     };
@@ -211,6 +262,26 @@ export class SkyOverlay {
       label(localDir(0, 90), translate(lang, 'sandbox.overlay.zenith'), 'rgba(253,230,138,0.8)', 11, -12);
     }
 
+    // ── 星座線（地平線の下は切る）──
+    if (o.constellationLines) {
+      g.lineWidth = 1 * dpr;
+      g.strokeStyle = 'rgba(140,175,235,0.5)';
+      for (const path of CONSTELLATION_PATHS) {
+        if (!L) {
+          polyline(path);
+          continue;
+        }
+        let run: V3[] = [];
+        for (const p of path) {
+          if (p[0] * L.up[0] + p[1] * L.up[1] + p[2] * L.up[2] < -0.005) {
+            if (run.length > 1) polyline(run);
+            run = [];
+          } else run.push(p);
+        }
+        if (run.length > 1) polyline(run);
+      }
+    }
+
     // ── 星座の名前 ──
     if (o.constellationNames) {
       for (const c of CONSTELLATIONS) {
@@ -240,6 +311,22 @@ export class SkyOverlay {
       }
     }
 
+    // ── 明るい星の名前（明るい順、視野に応じた等級まで。重なれば明るい方。星そのものは空の描画が描くので印は付けない）──
+    if (o.starNames) {
+      const lim = starLabelMagLimit(cam.fov);
+      const placedS: [number, number][] = [];
+      for (const c of STAR_LABELS) {
+        if (c.mag > lim) break;
+        // 星の点は地平線の下では描かれないので、名前も地平線の上だけ
+        if (L && c.dir[0] * L.up[0] + c.dir[1] * L.up[1] + c.dir[2] * L.up[2] < 0) continue;
+        const s = proj(c.dir);
+        if (!s || s[0] < 0 || s[0] > W || s[1] < 0 || s[1] > H) continue;
+        if (placedS.some((q) => Math.abs(q[0] - s[0]) < 50 * dpr && Math.abs(q[1] - s[1]) < 12 * dpr)) continue;
+        placedS.push([s[0], s[1]]);
+        label(c.dir, translate(lang, `stars.${c.name}`), 'rgba(253,244,214,0.9)', c.mag < 0.5 ? 12 : 11, 0, 'left', 7);
+      }
+    }
+
     // ── 導入の目標の印（四隅のかぎ）と、左上の向きの読み（ADR 0056）──
     const pt = f.pointing;
     if (pt?.target) {
@@ -264,13 +351,24 @@ export class SkyOverlay {
         label(pt.target.dir, pt.target.label, 'rgba(134,239,172,0.95)', 12, 0, 'left', 20);
       }
     }
-    if (pt && pt.lines.length > 0) {
+    if (pt && (pt.lines.length > 0 || pt.place)) {
       g.font = `${Math.round(12 * dpr)}px system-ui, sans-serif`;
       g.textAlign = 'left';
       g.textBaseline = 'top';
+      // 立っている天体（ユーザーの要望 2026-12-13：地上ではどの天体にいるかを出す）
+      const off = pt.place ? 1 : 0;
+      if (pt.place) {
+        const x = 14 * dpr;
+        const y = 64 * dpr;
+        g.lineWidth = 3 * dpr;
+        g.strokeStyle = 'rgba(0,0,0,0.75)';
+        g.strokeText(pt.place, x, y);
+        g.fillStyle = 'rgba(253,230,138,0.95)';
+        g.fillText(pt.place, x, y);
+      }
       pt.lines.forEach((line, i) => {
         const x = 14 * dpr;
-        const y = (64 + i * 17) * dpr;
+        const y = (64 + (i + off) * 17) * dpr;
         g.lineWidth = 3 * dpr;
         g.strokeStyle = 'rgba(0,0,0,0.75)';
         g.strokeText(line, x, y);
@@ -281,6 +379,35 @@ export class SkyOverlay {
 
     // ── 距離の目盛りの値（円の手前側、目盛りの線と同じ青）──
     for (const m of f.marks ?? []) label(m.dir, m.text, 'rgba(147,180,220,0.85)', 10, -7);
+
+    // ── 磁力線（ADR 0090）──
+    if (f.fieldLines && f.fieldLines.length > 0) {
+      g.lineWidth = 1.1 * dpr;
+      for (const l of f.fieldLines) {
+        g.strokeStyle = l.color;
+        polyline(l.pts as readonly V3[]);
+      }
+    }
+
+    // ── 視線速度（ADR 0090）：名前とは別に、輪と速さ（名前を切っていても出す）──
+    if (o.radialVelocity) {
+      for (const b of f.bodies) {
+        if (!b.rv) continue;
+        if (L && b.dir[0] * L.up[0] + b.dir[1] * L.up[1] + b.dir[2] * L.up[2] < -0.02) continue;
+        const sp = proj(b.dir);
+        if (!sp) continue;
+        const rp = b.radiusPx ?? 0;
+        // 画面で大きく描いた天体（近くで見る惑星）は輪を描かず、文字だけ下に
+        if (rp < 40) {
+          g.strokeStyle = b.rv.color;
+          g.lineWidth = 2.4 * dpr;
+          g.beginPath();
+          g.arc(sp[0], sp[1], (Math.max(rp, 5) + 6) * dpr, 0, 2 * Math.PI);
+          g.stroke();
+        }
+        label(b.dir, b.rv.text, b.rv.color, 11, Math.min(Math.max(rp, 5) + 16, 60));
+      }
+    }
 
     // ── 天体の名前 ──
     if (o.bodyNames) {
@@ -296,13 +423,19 @@ export class SkyOverlay {
         // カーソルの下の天体（ユーザーの要望 2026-12-12）：黄色の太い円と文字。この円が 3D の強調の輪の上に重なるので、ここでも強調する
         const hl = b.highlight === true;
         const c = hl ? HIGHLIGHT_COLOR : b.color;
-        g.strokeStyle = c;
-        g.lineWidth = (hl ? 2.4 : 1.2) * dpr;
-        g.beginPath();
-        g.arc(s[0], s[1], (hl ? 9 : 7) * dpr, 0, 2 * Math.PI);
-        g.stroke();
-        // 文字は円の右に
-        label(b.dir, b.name, c, hl ? 13 : 12, 0, 'left', hl ? 13 : 11);
+        // 画面で 4 画素以上に描いた天体（見やすくの模様・探査機の絵）には丸を重ねない：絵を隠す（ユーザーの指摘 2026-12-12、ADR 0063）。
+        // カーソルの下の天体は絵の外に丸を描く
+        const rp = b.radiusPx ?? 0;
+        const big = rp >= 4;
+        if (!big || hl) {
+          g.strokeStyle = c;
+          g.lineWidth = (hl ? 2.4 : 1.2) * dpr;
+          g.beginPath();
+          g.arc(s[0], s[1], (big ? rp + 4 : hl ? 9 : 7) * dpr, 0, 2 * Math.PI);
+          g.stroke();
+        }
+        // 文字は円（絵）の右に
+        label(b.dir, b.name, c, hl ? 13 : 12, 0, 'left', big ? rp + 6 : hl ? 13 : 11);
       }
     }
   }

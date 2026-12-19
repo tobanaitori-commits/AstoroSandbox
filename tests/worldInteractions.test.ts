@@ -130,3 +130,94 @@ describe('World：大気突入（ADR 0044 §6、6D-5）', () => {
   });
 });
 
+describe('World：中性子星どうしの合体（ADR 0087）', () => {
+  const nsSpec = (mass: number, name: string) =>
+    ({ class: 'neutron_star', mass, radiusKm: 12, spinHz: 20, magneticTiltDeg: 80, name }) as const;
+
+  it('1.4 + 1.4 M☉ の中性子星どうしが衝突すると BH（~2.716 M☉, χ ≈ 0.687）になり、運動量を保存する', () => {
+    const w = new World({ onePN: false });
+    const d0 = 6 * 12 * KM;
+    const a = w.add(nsSpec(1.4, 'NS A'), { point: [-d0, 0, 0], normal: Y_UP }, 'rest');
+    const b = w.add(nsSpec(1.4, 'NS B'), { point: [d0, 0, 0], normal: Y_UP }, 'rest');
+    if (!a.ok || !b.ok) throw new Error('place failed');
+    w.setMotion(a.id, null, [2, 0, 0]);
+    w.setMotion(b.id, null, [-1, 0, 0]);
+    const p0 = [0, 1, 2].map((k) => 1.4 * w.velocity(a.id)[k] + 1.4 * w.velocity(b.id)[k]);
+    const T = 0.01;
+    const r = w.advance(T);
+    expect(r.contact).toBeNull();
+    expect(w.bodies).toHaveLength(1);
+    expect(w.body(b.id)).toBeUndefined();
+    const remnant = w.body(a.id)!;
+    expect(remnant.spec.class).toBe('black_hole');
+    expect(remnant.spec.name).toBe('');
+    expect(remnant.derived.mass).toBeCloseTo(2.8 * 0.97, 9);
+    if (remnant.spec.class === 'black_hole') {
+      expect(remnant.spec.spin).toBeCloseTo(0.687, 3);
+    }
+    const p1 = w.velocity(a.id).map((v) => (1.4 + 1.4) * v);
+    for (let k = 0; k < 3; k++) expect(p1[k]).toBeCloseTo(p0[k], 9);
+    expect(w.events).toHaveLength(1);
+    const ev = w.events[0];
+    expect(ev.outcome).toBe('merge');
+    expect(ev.ruleId).toBe('ns_ns_merge');
+    expect(ev.nsMerger).toEqual({
+      remnantClass: 'black_hole',
+      regime: 'delayed_bh',
+      massSolar: remnant.derived.mass,
+      spin: remnant.spec.class === 'black_hole' ? remnant.spec.spin : 0,
+      uncertain: true,
+    });
+  });
+
+  it('1.0 + 1.0 M☉ の軽い中性子星どうしは重い中性子星（~1.94 M☉）として残る', () => {
+    const w = new World({ onePN: false });
+    const d0 = 6 * 12 * KM;
+    const a = w.add(nsSpec(1.0, 'NS Light A'), { point: [-d0, 0, 0], normal: Y_UP }, 'rest');
+    const b = w.add(nsSpec(1.0, 'NS Light B'), { point: [d0, 0, 0], normal: Y_UP }, 'rest');
+    if (!a.ok || !b.ok) throw new Error('place failed');
+    w.setMotion(a.id, null, [2, 0, 0]);
+    w.setMotion(b.id, null, [-2, 0, 0]);
+    w.advance(0.01);
+    expect(w.bodies).toHaveLength(1);
+    const remnant = w.body(a.id)!;
+    expect(remnant.spec.class).toBe('neutron_star');
+    expect(remnant.derived.mass).toBeCloseTo(2.0 * 0.97, 9);
+    expect(w.events[0].nsMerger?.remnantClass).toBe('neutron_star');
+    expect(w.events[0].nsMerger?.regime).toBe('heavy_ns');
+  });
+
+  it('時間反転および巻き戻し（スナップショット）で合体前の 2 個の中性子星に戻る', () => {
+    const w = new World({ onePN: false });
+    const d0 = 6 * 12 * KM;
+    const a = w.add(nsSpec(1.4, 'NS A'), { point: [-d0, 0, 0], normal: Y_UP }, 'rest');
+    const b = w.add(nsSpec(1.4, 'NS B'), { point: [d0, 0, 0], normal: Y_UP }, 'rest');
+    if (!a.ok || !b.ok) throw new Error('place failed');
+    w.setMotion(a.id, null, [2, 0, 0]);
+    w.setMotion(b.id, null, [-2, 0, 0]);
+    const snap = w.snapshot();
+    const T = 0.01;
+    w.advance(T);
+    expect(w.bodies).toHaveLength(1);
+    expect(w.body(a.id)!.spec.class).toBe('black_hole');
+
+    const tev = w.events[0].time;
+    w.advance(-(T - tev) - 1e-6 * T);
+    expect(w.bodies).toHaveLength(2);
+    expect(w.events).toHaveLength(0);
+    expect(w.body(a.id)!.spec.class).toBe('neutron_star');
+    expect(w.body(a.id)!.spec.name).toBe('NS A');
+    expect(w.body(b.id)!.spec.class).toBe('neutron_star');
+    expect(w.body(b.id)!.spec.name).toBe('NS B');
+
+    w.advance(T);
+    expect(w.bodies).toHaveLength(1);
+    w.restore(snap);
+    expect(w.bodies).toHaveLength(2);
+    expect(w.events).toHaveLength(0);
+    expect(w.body(a.id)!.spec.class).toBe('neutron_star');
+    expect(w.body(b.id)!.spec.class).toBe('neutron_star');
+  });
+});
+
+

@@ -3,16 +3,51 @@ import { SKY_BODY_MAX } from '../sandbox/skyBodies';
 import { METEOR_MAX } from '../sandbox/meteorView';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import { skyFragment, skyVertex } from '../sun/sunShaders';
-import { atmosphereUniforms, eclipseOnlyUniforms } from '../atmosphere/atmosphereTextures';
-import { MAX_OCCLUDERS } from '../atmosphere/atmosphereGlsl';
-import { AURORA_TOP_KM } from '../../physics/aurora';
-import { REGIME_ATMOSPHERE, regimeHasSurfaceClouds, rockyFragment, rockyRimFragment, rockySurfaceFragment, rockySurfaceVertex, rockyVertex, type SurfacePass } from './rockyShaders';
+import { atmosphereUniforms, cachedAtmosphereUniforms, eclipseOnlyUniforms, ensureUmbraLut } from '../atmosphere/atmosphereTextures';
+import { MAX_OCCLUDERS, createAtmosphereParamUniforms, setAtmosphereParamUniforms } from '../atmosphere/atmosphereGlsl';
+import { EARTH_ATMOSPHERE, resolveAtmosphereParams } from '../../physics/atmosphereScattering';
+import { auroraPoleFromTiltDeg, substormState } from '../../physics/aurora';
+import { AUREOLE_SPOTS_MAX } from '../../physics/eclipse';
+import { ringFragment, ringVertex } from '../compact/compactShaders';
+import { isOptionalLayer, type CompileTag } from '../progressiveLayers';
+import { REGIME_ATMOSPHERE, rockyCloudFragment, rockyFragment, rockyRimFragment, rockySpaceSplit, rockySurfaceFragment, rockySurfaceVertex, rockyVertex, surfacePasses, type SurfacePass } from './rockyShaders';
+
+// 地表の空のプログラムの描く順と合成（ADR 0054）。地面・湖面・空は互いに画素を分け合い不透明。その後に星、最後に雲
+const SURFACE_PASS_ORDER: Record<SurfacePass, number> = { all: -10, ground: -10, water: -10, sky: -10, stars: -9.5, clouds: -9 };
+const SURFACE_PASS_BLEND: Record<SurfacePass, Partial<THREE.ShaderMaterialParameters>> = {
+  all: {},
+  ground: {},
+  water: {},
+  sky: {},
+  // 星：色 = 下の色 + 星の光 × 下のアルファ（空のプログラムが書いた割合）。アルファは星のプログラムの反応マスク
+  stars: {
+    transparent: true,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstAlphaFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.OneFactor,
+    blendDstAlpha: THREE.ZeroFactor,
+  },
+  // 雲：色 = 下の色 × 透過率（雲のアルファ）+ 雲の光。アルファ（TAA の反応マスク）は下のまま
+  clouds: {
+    transparent: true,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.SrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+  },
+};
 import { skyCatalogUniforms } from '../raytracer/skyCatalogGpu';
 import { earthUniforms, loadEarthImages } from './earthTexture';
 import { loadMoonImages, moonUniforms } from './moonTexture';
+import { auroraUniforms, setAuroraState } from './auroraGlsl';
 import { planetMapUniforms, requestPlanetMap } from './planetMapTexture';
 import type { PlanetMap } from '../sandbox/closeRouting';
-import { CLOUD_SITE_LAT_DEG, standSiteBody } from './cloudAmount';
+import type { MoonLook } from '../sandbox/moonLooks';
+import { CLOUD_SITE_LAT_DEG, convectionForBody, standSiteBody } from './cloudAmount';
 
 /**
  * sandbox の岩石惑星の近接描画（ADR 0027 V4）。座標系・単位系は rockyShaders.ts のとおり（惑星の半径 = 1）。
@@ -42,12 +77,22 @@ export interface RockyBody {
   site?: readonly [number, number, number];
   /** 惑星の半径 [km]（地表に立つときの雲・大気光の高さの尺度） */
   radiusKm?: number;
-  /** 地上の風景（ADR 0034）：0 平原・1 海・2 山頂・3 町 */
+  /** 地上の風景（ADR 0034・0068）：0 地平線・1 高原と湖畔・2 森林・3 都市・4 高地天文台・5 水平線（海） */
   landscape?: number;
   /** 地球の実際の地表の画像を貼るか（closeRouting.isEarthLike） */
   earth?: boolean;
-  /** オーロラの Kp（ADR 0047、地球だけ）。null・undefined なら描かない */
+  /** オーロラの Kp（ADR 0047）。null・undefined なら描かない */
   auroraKp?: number | null;
+  /** オーロラの磁軸の傾き [deg]・パレット (0=地球, 1=H₂/He, 2=CO₂, 3=氷惑星, 4=イオ)・発生形態・オフセット・イオ座標 */
+  auroraTiltDeg?: number;
+  auroraPalette?: number;
+  auroraMode?: number;
+  auroraOffset?: readonly [number, number, number];
+  auroraSpot?: readonly [number, number, number, number] | null;
+  /** 一般化された大気パラメータ（成分コード・気圧倍率・もや倍率） */
+  atmo?: { comp: number; pressure: number; haze: number } | null;
+  /** オーロラの動きの時計 [s]（描画の時計、サブストームの位相、ADR 0077） */
+  auroraClock?: number;
   /** 地表から見上げる流星（ADR 0030）：頭と尾（惑星の座標系、半径の単位）、見かけの等級、速さ [km/s] */
   meteors?: readonly { head: readonly [number, number, number]; tail: readonly [number, number, number]; mag: number; speedKmS: number; point?: { flux: number; front: boolean; dist: number; radius: number; sunRad: number } }[];
   /** 小惑星の大気突入（ADR 0039）：火球の向きと放射照度の比（太陽 = 1）、痕の折れ線（半径の単位）と半幅・明るさ */
@@ -58,6 +103,10 @@ export interface RockyBody {
   nucleus?: boolean;
   /** 日食の遮蔽天体（ADR 0029）：中心（惑星の座標系、半径の単位）と半径。最大 MAX_OCCLUDERS 個 */
   occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
+  /** 光暈を出す光の点（ADR 0029 追記 2026-12-16、physics/eclipse の aureoleSpots）：向き（惑星の座標系）と重み。空なら太陽の中心 */
+  aureole?: readonly (readonly [number, number, number, number])[];
+  /** 照らす恒星までの距離（惑星の半径の単位）。日食の視差を点ごとに直す（ADR 0029 追記 2026-12-16）。0 は無限遠 */
+  sunDistR?: number;
   /** 空の近い天体（ADR 0036）：中心・半径（惑星の座標系、半径の単位）、画像の座標への回転、見え方 */
   skyBodies?: readonly {
     pos: readonly [number, number, number];
@@ -68,11 +117,25 @@ export interface RockyBody {
     /** 極半径 / 赤道半径・環があるか（地図のある惑星、ADR 0050） */
     oblate?: number;
     ring?: boolean;
+    ringParams?: readonly [number, number, number, number];
     /** その天体から見た恒星の向き（ADR 0051）。ないときは観測者から見た向き */
     sunDir?: readonly [number, number, number];
   }[];
+  /** 立っている天体自身の環（土星など、雲頂・地表から見上げたときに空に描く） */
+  selfRing?: boolean;
+  selfOblate?: number;
+  selfRingParams?: readonly [number, number, number, number];
   /** 近接描画の地図（ADR 0050）：火星だけ岩石の描画に貼る */
   map?: PlanetMap | null;
+  /** 氷惑星か（ADR 0058、雲頂の色をほかの氷惑星の模様に） */
+  ice?: boolean;
+  /** 見分けた衛星の色・模様（ADR 0058、moonLooks.ts）。null なら区分の既定の模様 */
+  look?: MoonLook | null;
+  /** 日食グラス（ADR 0060）：地表に立つとき、透過率 10⁻⁵ のフィルター越しに見る */
+  /** 太陽のフィルター（ADR 0060・0089）：0 なし・1 日食グラス（白色光）・2 Hα */
+  sunFilter?: number;
+  /** 「見やすく」：点の惑星・衛星を大きく明るく描く */
+  pointBoost?: boolean;
 }
 
 export class RockyScene {
@@ -91,6 +154,8 @@ export class RockyScene {
   readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform; uSkyGain: THREE.IUniform };
   /** 全天背景の球（回転させると表示の向きだけ回る） */
   readonly skyDome: THREE.Mesh;
+  /** 惑星自身の環（赤道面 y = 0、近接宇宙視点のみ表示。地表視点では sf_selfRing が空に描く） */
+  private readonly ring: THREE.Mesh;
   private readonly body = {
     uSunDir: { value: new THREE.Vector3(1, 0, 0) },
     uSpin: { value: 0 },
@@ -103,18 +168,26 @@ export class RockyScene {
     uAtSunRadius: { value: 0.00465 },
     uEyeH: { value: 1e-5 },
     uCloudAmount: { value: 0.5 },
+    uConvect: { value: 0 },
     uStandSite: { value: new THREE.Vector3(...standSiteBody(CLOUD_SITE_LAT_DEG)) },
     uRadiusKm: { value: 6371 },
     uLandscape: { value: 0 },
     uNucleus: { value: 0 },
     uOcc: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uOccN: { value: 0 },
+    uAur: { value: Array.from({ length: AUREOLE_SPOTS_MAX }, () => new THREE.Vector4()) },
+    uAurN: { value: 0 },
+    uOccSunD: { value: 0 },
     uSkyB: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4()) },
     uSkyBM: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Matrix3()) },
     uSkyBAlb: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4()) },
     uSkyBShape: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector2(1, 0)) },
+    uSkyBRingParams: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector4(1.235, 2.27, 1, 1)) },
     uSkyBSun: { value: Array.from({ length: SKY_BODY_MAX }, () => new THREE.Vector3(1, 0, 0)) },
     uSkyBN: { value: 0 },
+    uSelfRing: { value: 0 },
+    uSelfOblate: { value: 1 },
+    uSelfRingParams: { value: new THREE.Vector4(1.235, 2.27, 1, 1) },
     uMetH: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uMetT: { value: Array.from({ length: METEOR_MAX }, () => new THREE.Vector4()) },
     uMetN: { value: 0 },
@@ -127,12 +200,42 @@ export class RockyScene {
     // オーロラ（ADR 0047）：Kp（負なら描かない）と惑星の半径 [km]
     uAuroraKp: { value: -1 },
     uAuroraRkm: { value: 6371 },
+    // 発光の表・サブストーム（ADR 0077）
+    ...auroraUniforms,
+    ...createAtmosphereParamUniforms(EARTH_ATMOSPHERE),
+    uAtTrans: { value: null as unknown as THREE.DataTexture },
+    uAtMs: { value: null as unknown as THREE.DataTexture },
+    uAtIrr: { value: null as unknown as THREE.DataTexture },
     ...moonUniforms,
     uMoon: { value: 0 },
     ...earthUniforms,
     ...planetMapUniforms,
     uPlanetMap: { value: 0 },
+    uGasMap: { value: 0 },
+    uSunFilter: { value: 0 },
+    uPointBoost: { value: 0 },
+    uLookOn: { value: 0 },
+    uLookBright: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
+    uLookDark: { value: new THREE.Vector3(0.2, 0.2, 0.2) },
+    uLookP: { value: new THREE.Vector4() },
+    uLookQ: { value: new THREE.Vector4() },
+    uLookLine: { value: new THREE.Vector3() },
+    uLookCap: { value: new THREE.Vector3(1, 1, 1) },
   };
+  private readonly skyPatchU = {
+    uSkyPatch: { value: null as THREE.Texture | null },
+    uSkyPatchVP: { value: new THREE.Matrix4() },
+    uSkyPatchOn: { value: 0 },
+  };
+
+  /** 地表から見上げる彗星の画面の解像度のテクスチャ（ADR 0059）。null なら使わない（彗星はキューブマップの側） */
+  setSkyPatch(p: { texture: THREE.Texture; viewProj: THREE.Matrix4 } | null): void {
+    this.skyPatchU.uSkyPatchOn.value = p ? 1 : 0;
+    if (!p) return;
+    this.skyPatchU.uSkyPatch.value = p.texture;
+    this.skyPatchU.uSkyPatchVP.value.copy(p.viewProj);
+  }
+
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
   /** 地表に立つときの全天（区分ごと、最初に使うときに作る） */
   private readonly surfaces = new Map<PlanetRegime, THREE.Group>();
@@ -143,23 +246,65 @@ export class RockyScene {
   private regime: PlanetRegime | null = null;
 
   constructor(noise: THREE.Data3DTexture, blackbody: THREE.DataTexture, skyCube: THREE.CubeTexture, skyCubeLdr: boolean, encodeLdr: boolean) {
+    const defLuts = atmosphereUniforms(EARTH_ATMOSPHERE);
+    this.body.uAtTrans.value = defLuts.uAtTrans.value;
+    this.body.uAtMs.value = defLuts.uAtMs.value;
+    this.body.uAtIrr.value = defLuts.uAtIrr.value;
     this.shared.uNoise.value = noise;
     this.shared.uBlackbody.value = blackbody;
     this.shared.uEncodeLdr.value = encodeLdr ? 1 : 0;
     this.encodeLdr = encodeLdr;
     this.sky = { uSkyCube: { value: skyCube }, uSkyCubeLdr: { value: skyCubeLdr ? 1 : 0 }, uSkyGain: { value: 0.6 } };
+    // 彗星を画面の解像度で（ADR 0059）。地表の空の材質だけが読む
+    Object.assign(this.sky, this.skyPatchU);
     // 実在の星表（ADR 0028）。this.sky を広げるマテリアルへ一緒に渡す
     Object.assign(this.sky, skyCatalogUniforms);
     this.skyDome = this.mesh(
       new THREE.SphereGeometry(50, 48, 32),
-      this.material(skyVertex, skyFragment, { ...this.sky, uPixelAngle: this.pixelAngle }, { side: THREE.BackSide, depthTest: false, depthWrite: false }),
+      this.material(skyVertex, skyFragment, { ...this.sky, uPixelAngle: this.pixelAngle }, { side: THREE.BackSide, depthTest: false, depthWrite: false }, { layer: 'background' }),
       this.scene,
       -10,
     );
+    const ringGeometry = new THREE.RingGeometry(0.5, 1.0, 256, 4);
+    ringGeometry.rotateX(-Math.PI / 2);
+    this.ring = this.mesh(
+      ringGeometry,
+      this.material(
+        ringVertex,
+        ringFragment,
+        {
+          uOblate: this.body.uSelfOblate,
+          uSunDir: this.body.uSunDir,
+          uRingParams: this.body.uSelfRingParams,
+        },
+        { transparent: true, depthWrite: false, side: THREE.DoubleSide },
+        { layer: 'ring' },
+      ),
+      this.scene,
+      2,
+    );
+    this.ring.visible = false;
   }
 
-  private material(vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform> = {}, extra: THREE.ShaderMaterialParameters = {}) {
-    const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms: { ...this.shared, ...uniforms }, ...extra });
+  /**
+   * tag：進捗バーと「できたものから描く」（ADR 0093）のための札。任意の層（optionalLayer）の材質には溶け込みの uLayerFade を持たせる
+   */
+  private material(
+    vertexShader: string,
+    fragmentShader: string,
+    uniforms: Record<string, THREE.IUniform> = {},
+    extra: THREE.ShaderMaterialParameters = {},
+    tag?: Omit<CompileTag, 'scene' | 'optional'>,
+  ) {
+    const optional = tag ? isOptionalLayer(tag.layer) : false;
+    const m = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader,
+      fragmentShader,
+      uniforms: { ...this.shared, ...uniforms, uLayerFade: { value: 1 } },
+      ...extra,
+    });
+    if (tag) m.userData.compileTag = { scene: 'rocky', ...tag, optional } satisfies CompileTag;
     this.materials.push(m);
     return m;
   }
@@ -178,20 +323,51 @@ export class RockyScene {
     if (g) return g;
     g = new THREE.Group();
     const atmo = REGIME_ATMOSPHERE[regime];
-    // 大気の前計算の表（V3 第 2 段。大気ごとに 1 回）
-    const luts = atmo ? atmosphereUniforms(atmo) : eclipseOnlyUniforms();
-    this.mesh(new THREE.SphereGeometry(1, 192, 128), this.material(rockyVertex, rockyFragment(regime), { ...this.body, ...luts }), g);
-    if (atmo) {
-      // 大気の上端を少し外まで覆う殻（加算）。裏面を描くので、カメラが大気の中にいても描ける
-      // 地球型はオーロラの発光（高さ 450 km まで）も縁の上に描くので、殻をそこまで広げる
-      const top = Math.max(1 + atmo.topM / atmo.planetRadiusM, regime === 'temperate' ? 1 + AURORA_TOP_KM / (atmo.planetRadiusM / 1000) : 0);
+    // 大気の前計算の表（V3 第 2 段）。大気のある区分は this.body の動的テクスチャ＆パラメータを使う
+    const luts = atmo ? {} : eclipseOnlyUniforms();
+    // 宇宙から見る面を分ける（ADR 0093）：地面・雲・大気の縁（円盤の上のオーロラも）を別のプログラムにし、済んだものから描く
+    const split = rockySpaceSplit(regime, this.encodeLdr);
+    const sphere = new THREE.SphereGeometry(1, 192, 128);
+    this.mesh(sphere, this.material(rockyVertex, rockyFragment(regime, split), { ...this.body, ...luts }, {}, { layer: 'ground', regime, surface: false }), g);
+    if (!split.clouds) {
+      // 同じ球をもう一度（深度は同じなので LessEqual で通る）。色 = 下 × アルファ + 雲の光。アルファ（TAA の反応マスク）は下のまま
       this.mesh(
-        new THREE.SphereGeometry(top * 1.002, 128, 96),
-        this.material(rockyVertex, rockyRimFragment(regime), { ...this.body, ...luts }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }),
+        sphere,
+        this.material(
+          rockyVertex,
+          rockyCloudFragment(regime),
+          { ...this.body, ...luts },
+          {
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.CustomBlending,
+            blendEquation: THREE.AddEquation,
+            blendSrc: THREE.OneFactor,
+            blendDst: THREE.SrcAlphaFactor,
+            blendSrcAlpha: THREE.ZeroFactor,
+            blendDstAlpha: THREE.OneFactor,
+          },
+          { layer: 'clouds', regime, surface: false },
+        ),
         g,
-        1,
+        0.5,
       );
     }
+    // 大気の上端・オーロラ殻を余裕を持って覆う殻（加算）。大気なし衛星（ガニメデ・エウロパ・イオ、hScale 2.5）も切れない大きさにする
+    const top = atmo ? Math.max(1.2, 1 + (atmo.topM / atmo.planetRadiusM) * 1.1) : 1.75;
+    this.mesh(
+      new THREE.SphereGeometry(top, 128, 96),
+      this.material(
+        rockyVertex,
+        rockyRimFragment(regime, !split.aurora),
+        { ...this.body, ...luts },
+        // 円盤の上のオーロラも描くときは、殻の奥の面が惑星に隠れないよう深度を見ない（場面には惑星と環しかない）
+        { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: split.aurora, side: THREE.BackSide },
+        { layer: 'atmo', regime, surface: false },
+      ),
+      g,
+      1,
+    );
     this.groups.set(regime, g);
     this.scene.add(g);
     return g;
@@ -206,37 +382,35 @@ export class RockyScene {
     if (grp) return grp;
     grp = new THREE.Group();
     const atmo = REGIME_ATMOSPHERE[regime];
-    const luts = atmo ? atmosphereUniforms(atmo) : eclipseOnlyUniforms();
+    const luts = atmo ? {} : eclipseOnlyUniforms();
     const geom = new THREE.SphereGeometry(50, 64, 48);
-    const passes: SurfacePass[] = this.encodeLdr ? ['all'] : regimeHasSurfaceClouds(regime) ? ['ground', 'sky', 'clouds'] : ['ground', 'sky'];
-    for (const pass of passes) {
-      const clouds = pass === 'clouds';
+    for (const pass of surfacePasses(regime, this.encodeLdr)) {
       this.mesh(
         geom,
         this.material(rockySurfaceVertex, rockySurfaceFragment(regime, pass), { ...this.body, ...luts, ...this.sky, uPixelAngle: this.pixelAngle }, {
           side: THREE.BackSide,
           depthTest: false,
           depthWrite: false,
-          // 雲：色 = 下の色 × 透過率（雲のアルファ）+ 雲の光。アルファ（TAA の反応マスク）は下のまま
-          ...(clouds
-            ? {
-                transparent: true,
-                blending: THREE.CustomBlending,
-                blendEquation: THREE.AddEquation,
-                blendSrc: THREE.OneFactor,
-                blendDst: THREE.SrcAlphaFactor,
-                blendSrcAlpha: THREE.ZeroFactor,
-                blendDstAlpha: THREE.OneFactor,
-              }
-            : {}),
-        }),
+          ...SURFACE_PASS_BLEND[pass],
+        }, { layer: pass, regime, surface: true }),
         grp,
-        clouds ? -9 : -10,
+        SURFACE_PASS_ORDER[pass],
       );
     }
     this.scene.add(grp);
     this.surfaces.set(regime, grp);
     return grp;
+  }
+
+  /** 気候の区分の宇宙から見た面（surface = false）・地表の空（true）の材質。まだ作っていなければ空（天体ごとの準備の印） */
+  materialsOf(regime: PlanetRegime, surface: boolean): THREE.Material[] {
+    const g = surface ? this.surfaces.get(regime) : this.groups.get(regime);
+    const out: THREE.Material[] = [];
+    g?.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m) out.push(...(Array.isArray(m) ? m : [m]));
+    });
+    return out;
   }
 
   /**
@@ -275,17 +449,63 @@ export class RockyScene {
     this.body.uCloudAmount.value = b.cloudAmount ?? 0.5;
     const site = b.site ?? standSiteBody(CLOUD_SITE_LAT_DEG);
     this.body.uStandSite.value.set(site[0], site[1], site[2]);
+    // 入道雲（ADR 0065 追記）：地球型の空だけ。季節・緯度・地方時から
+    this.body.uConvect.value = b.regime === 'temperate' ? convectionForBody(b.sunDir, b.spin, site) : 0;
     this.body.uRadiusKm.value = b.radiusKm ?? 6371;
     this.body.uLandscape.value = b.landscape ?? 0;
+    const baseAtmo = REGIME_ATMOSPHERE[b.regime];
+    if (baseAtmo) {
+      const eff = resolveAtmosphereParams(baseAtmo, b.atmo?.comp ?? 0, b.atmo?.pressure ?? 1, b.atmo?.haze ?? 1);
+      setAtmosphereParamUniforms(this.body, eff);
+      const luts = cachedAtmosphereUniforms(eff);
+      this.body.uAtTrans.value = luts.uAtTrans.value;
+      this.body.uAtMs.value = luts.uAtMs.value;
+      this.body.uAtIrr.value = luts.uAtIrr.value;
+      // 月食の影の表は太陽の見かけの半径で変わる（ADR 0086）
+      ensureUmbraLut(luts.uAtIrr.value, b.sunAngularRadius);
+    }
     this.body.uEarth.value = b.earth ? 1 : 0;
-    this.body.uAuroraKp.value = b.earth && b.auroraKp != null ? b.auroraKp : -1;
+    const auKp = b.auroraKp ?? -1;
+    const hasAu = auKp >= 0;
+    this.body.uAuroraKp.value = hasAu ? auKp : -1;
+    if (!auroraUniforms.uAuroraTable.value || hasAu) setAuroraState(substormState(b.auroraClock ?? 0, Math.max(0, auKp)));
     this.body.uAuroraRkm.value = b.radiusKm ?? 6371;
+    const pole = auroraPoleFromTiltDeg(b.auroraTiltDeg ?? 9.2);
+    this.body.uAuroraPole.value.set(pole[0], pole[1], pole[2]);
+    this.body.uAuroraPalette.value = b.auroraPalette ?? 0;
+    this.body.uAuroraMode.value = b.auroraMode ?? 0;
+    const off = b.auroraOffset ?? [0, 0, 0];
+    this.body.uAuroraOffset.value.set(off[0], off[1], off[2]);
+    const sp = b.auroraSpot ?? [0, 0, 1, 0];
+    this.body.uAuroraSpot.value.set(sp[0], sp[1], sp[2], sp[3]);
+    this.body.uAuroraHScale.value = b.regime === 'gas' || b.regime === 'ice' ? 4.0 : b.regime === 'airless' ? 2.5 : b.regime === 'thin' ? 1.3 : 1.0;
     this.body.uNucleus.value = b.nucleus ? 1 : 0;
     if (b.earth || (b.skyBodies ?? []).some((c) => c.mode === 'earth')) void loadEarthImages();
     this.body.uMoon.value = b.moon ? 1 : 0;
     if (b.moon || (b.skyBodies ?? []).some((c) => c.mode === 'moon')) void loadMoonImages();
     this.body.uPlanetMap.value = b.map === 'mars' ? 1 : 0;
     if (b.map === 'mars') requestPlanetMap('mars');
+    // ガス惑星・氷惑星の雲頂（ADR 0058）
+    const gasCode = b.map === 'jupiter' ? 1 : b.map === 'saturn' ? 2 : b.map === 'uranus' ? 3 : b.map === 'neptune' ? 4 : b.ice ? 5 : 0;
+    this.body.uGasMap.value = gasCode;
+    this.body.uSelfRing.value = b.selfRing ? 1 : 0;
+    this.body.uSelfOblate.value = b.selfOblate ?? 1;
+    const srp = b.selfRingParams ?? [1.235, 2.27, 1, 1];
+    this.body.uSelfRingParams.value.set(srp[0], srp[1], srp[2], srp[3]);
+    this.ring.visible = Boolean(b.selfRing) && !surface;
+    this.body.uSunFilter.value = b.sunFilter ?? 0;
+    this.body.uPointBoost.value = b.pointBoost ? 1 : 0;
+    if (b.map === 'jupiter' || b.map === 'saturn') requestPlanetMap(b.map);
+    const lk = b.look ?? null;
+    this.body.uLookOn.value = lk ? 1 : 0;
+    if (lk) {
+      this.body.uLookBright.value.set(lk.bright[0], lk.bright[1], lk.bright[2]);
+      this.body.uLookDark.value.set(lk.dark[0], lk.dark[1], lk.dark[2]);
+      this.body.uLookP.value.set(lk.darkFrac, lk.craters, lk.rays, lk.lineae);
+      this.body.uLookQ.value.set(lk.volcanic, lk.twoTone, lk.cap, lk.haze);
+      this.body.uLookLine.value.set(lk.lineaeColor[0], lk.lineaeColor[1], lk.lineaeColor[2]);
+      this.body.uLookCap.value.set(lk.capColor[0], lk.capColor[1], lk.capColor[2]);
+    }
     this.body.uTss.value = b.substellarK;
     this.body.uStarT.value = b.starTeffK;
     this.body.uDilution.value = b.dilution;
@@ -298,9 +518,12 @@ export class RockyScene {
       const c = sb[i];
       this.body.uSkyB.value[i].set(c.pos[0], c.pos[1], c.pos[2], c.radius);
       this.body.uSkyBM.value[i].copy(c.m);
-      const code = { lambert: 0, lunar: 1, earth: 2, moon: 3, mars: 4, jupiter: 5, saturn: 6 }[c.mode];
+      // 天王星・海王星は色だけのランベルト球（skyBodyLook も lambert を返す）
+      const code = { lambert: 0, lunar: 1, earth: 2, moon: 3, mars: 4, jupiter: 5, saturn: 6, uranus: 0, neptune: 0 }[c.mode];
       this.body.uSkyBAlb.value[i].set(c.albedo[0], c.albedo[1], c.albedo[2], code);
       this.body.uSkyBShape.value[i].set(c.oblate ?? 1, c.ring ? 1 : 0);
+      const rp = c.ringParams ?? [1.235, 2.27, 1, 1];
+      this.body.uSkyBRingParams.value[i].set(rp[0], rp[1], rp[2], rp[3]);
       const sd = c.sunDir ?? b.sunDir;
       this.body.uSkyBSun.value[i].set(sd[0], sd[1], sd[2]);
       if (code >= 4) requestPlanetMap(c.mode as PlanetMap);
@@ -332,6 +555,12 @@ export class RockyScene {
     const n = Math.min(occ.length, MAX_OCCLUDERS);
     for (let i = 0; i < n; i++) this.body.uOcc.value[i].set(occ[i].pos[0], occ[i].pos[1], occ[i].pos[2], occ[i].radius);
     this.body.uOccN.value = n;
+    this.body.uOccSunD.value = b.sunDistR ?? 0;
+    const aur = n > 0 ? (b.aureole ?? []) : [];
+    const na = Math.min(aur.length, AUREOLE_SPOTS_MAX);
+    for (let i = 0; i < na; i++) this.body.uAur.value[i].set(aur[i][0], aur[i][1], aur[i][2], aur[i][3]);
+    // 遮蔽があって光の点がない（皆既）ときは −1：光暈なし
+    this.body.uAurN.value = n > 0 ? (na > 0 ? na : -1) : 0;
   }
 
   dispose(): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBodyTree, type TreeInput } from '../src/ui/bodyTree';
+import { buildBodyTree, defaultHiddenIds, type TreeInput } from '../src/ui/bodyTree';
 
 const row = (id: number, cls: TreeInput['cls'], mass: number, parentId: number | null): TreeInput => ({ id, cls, mass, parentId });
 
@@ -39,5 +39,22 @@ describe('天体の一覧の木（ユーザーの要望 2026-12-12）', () => {
   it('親が見つからない（輪になる）ときも落ちずに根に出す', () => {
     const t = buildBodyTree([row(1, 'planet', 1e-6, 2), row(2, 'planet', 1e-6, 1)]);
     expect(t.map((n) => n.id).sort()).toEqual([1, 2]);
+  });
+});
+
+describe('既定で隠す組（ユーザーの要望 2026-12-12、ADR 0055 追記 6）', () => {
+  it('小惑星・彗星・探査機・人工衛星を隠し、惑星・衛星・準惑星は出す', () => {
+    const rows: TreeInput[] = [
+      row(1, 'star', 1, null),
+      row(2, 'planet', 3e-6, 1), // 地球
+      row(3, 'planet', 3.7e-8, 2), // 月
+      row(6, 'planet', 7.35e-9, 1), // 冥王星（準惑星）
+      row(11, 'planet', 5.4e-18, 6), // 冥王星の小さな衛星（衛星なので出す）
+      row(10, 'planet', 1.3e-10, 1), // ベスタ（小惑星）
+      row(7, 'comet', 1e-16, 1),
+      row(8, 'probe', 0, 1),
+      row(9, 'probe', 0, 2), // ISS
+    ];
+    expect([...defaultHiddenIds(rows)].sort((a, b) => a - b)).toEqual([7, 8, 9, 10]);
   });
 });

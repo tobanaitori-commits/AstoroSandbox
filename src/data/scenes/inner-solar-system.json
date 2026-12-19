@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Sun",
       "class": "star",
       "initialMass": 1,
       "ageYr": 4600000000.0,
@@ -21,7 +21,7 @@
     },
     {
       "id": 2,
-      "name": "",
+      "name": "Mercury",
       "class": "planet",
       "mass": 1.6601e-07,
       "radius": 0.003506827656,
@@ -38,7 +38,7 @@
     },
     {
       "id": 3,
-      "name": "",
+      "name": "Venus",
       "class": "planet",
       "mass": 2.4478383e-06,
       "radius": 0.008698864453,
@@ -55,7 +55,7 @@
     },
     {
       "id": 4,
-      "name": "",
+      "name": "Earth",
       "class": "planet",
       "mass": 3.003489e-06,
       "radius": 0.009157682909,
@@ -72,7 +72,7 @@
     },
     {
       "id": 5,
-      "name": "",
+      "name": "Mars",
       "class": "planet",
       "mass": 3.227151e-07,
       "radius": 0.004872071295,
@@ -89,7 +89,7 @@
     },
     {
       "id": 6,
-      "name": "",
+      "name": "Jupiter",
       "class": "planet",
       "mass": 0.0009547919,
       "radius": 0.1004901538,

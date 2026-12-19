@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Pulsar",
       "class": "neutron_star",
       "mass": 1.4,
       "radiusKm": 12,

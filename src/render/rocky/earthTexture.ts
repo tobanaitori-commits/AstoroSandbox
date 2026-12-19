@@ -26,35 +26,70 @@ export const CITY_NIGHT_CAP = 3;
 export const EARTH_IMAGE_FILE = 'earth-bmng-july.jpg';
 export const EARTH_WATER_FILE = 'earth-water.png';
 
-export const earthUniforms = {
-  uEarthTex: { value: null as THREE.Texture | null },
-  /** R：海の割合、G：夜の街の明かり（ADR 0050：テクスチャのユニットの上限 16 に収めるため 1 枚に詰める） */
-  uEarthWL: { value: null as THREE.Texture | null },
-  uEarthOn: { value: 0 },
-};
+/**
+ * 地球と月の地図を詰めた 1 枚（4096×2048、どれも単純円筒図法で左端が経度 −180°、上端が北緯 90°）：
+ * R 海の割合・G 夜の街の明かり（地球、ADR 0050）・B 月の反射率（γ 2.2 で符号化、ADR 0069）。
+ * テクスチャのユニットの上限 16（D3D11）に収めるため。地表の空のシェーダーは 16 枚ちょうどで、天の川の画像を画面の解像度で引く 1 枚を空けるために
+ * 月の反射率をここへ移した（ADR 0069）。地球と月はそれぞれ読み込めたときに自分の通り道だけを書く
+ */
+export const EARTH_MOON_PACK_W = 4096;
+export const EARTH_MOON_PACK_H = 2048;
+let pack: THREE.DataTexture | null = null;
+function earthMoonPack(): THREE.DataTexture {
+  if (pack) return pack;
+  const t = new THREE.DataTexture(new Uint8Array(EARTH_MOON_PACK_W * EARTH_MOON_PACK_H * 4).fill(255), EARTH_MOON_PACK_W, EARTH_MOON_PACK_H);
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  pack = t;
+  earthUniforms.uEarthWL.value = t;
+  return t;
+}
 
-/** 海の割合と街の明かりを 4096×2048 の 1 枚に詰める（R・G。B は 0、A は 255 で乗算済みのアルファの影響を受けない） */
-function packWaterLights(water: HTMLImageElement, lights: HTMLImageElement): THREE.Texture | null {
-  const W = lights.width || 4096;
-  const H = lights.height || 2048;
+/** 画像の赤の値（0..255）を、縦横を 4096×2048 にそろえて読む */
+function redChannel(img: CanvasImageSource): Uint8ClampedArray | null {
+  const W = EARTH_MOON_PACK_W;
+  const H = EARTH_MOON_PACK_H;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const g = c.getContext('2d', { willReadFrequently: true });
   if (!g) return null;
-  g.drawImage(water, 0, 0, W, H);
-  const w = g.getImageData(0, 0, W, H);
-  g.drawImage(lights, 0, 0, W, H);
-  const l = g.getImageData(0, 0, W, H).data;
-  const d = w.data;
-  for (let i = 0; i < d.length; i += 4) {
-    d[i + 1] = l[i];
-    d[i + 2] = 0;
-    d[i + 3] = 255;
-  }
-  g.putImageData(w, 0, 0);
-  return prep(new THREE.CanvasTexture(c));
+  g.drawImage(img, 0, 0, W, H);
+  return g.getImageData(0, 0, W, H).data;
 }
+
+/**
+ * 詰めた 1 枚の通り道 ch（0 R・1 G・2 B）に画像の赤の値を書く。DataTexture は上下を返さないので、ほかの画像（flipY）と同じ向きになるよう
+ * 行を逆に並べる（データの 0 行目 = 画像の最下行）
+ */
+export function writeEarthMoonChannel(ch: 0 | 1 | 2, img: CanvasImageSource): boolean {
+  const src = redChannel(img);
+  if (!src) return false;
+  const t = earthMoonPack();
+  const d = t.image.data as Uint8Array;
+  const W = EARTH_MOON_PACK_W;
+  const H = EARTH_MOON_PACK_H;
+  for (let y = 0; y < H; y++) {
+    const so = y * W * 4;
+    const doff = (H - 1 - y) * W * 4;
+    for (let x = 0; x < W; x++) d[doff + x * 4 + ch] = src[so + x * 4];
+  }
+  t.needsUpdate = true;
+  return true;
+}
+
+export const earthUniforms = {
+  uEarthTex: { value: null as THREE.Texture | null },
+  /** 地球と月の地図を詰めた 1 枚（R 海の割合・G 街の明かり・B 月の反射率、writeEarthMoonChannel） */
+  uEarthWL: { value: null as THREE.Texture | null },
+  uEarthOn: { value: 0 },
+};
 
 let loading: Promise<boolean> | null = null;
 
@@ -82,10 +117,8 @@ export function loadEarthImages(): Promise<boolean> {
     images.loadAsync(`${base}data/${EARTH_LIGHTS_FILE}`),
   ])
     .then(([img, water, lights]) => {
-      const wl = packWaterLights(water, lights);
-      if (!wl) return false;
+      if (!writeEarthMoonChannel(0, water) || !writeEarthMoonChannel(1, lights)) return false;
       earthUniforms.uEarthTex.value = prep(img);
-      earthUniforms.uEarthWL.value = wl;
       earthUniforms.uEarthOn.value = 1;
       return true;
     })

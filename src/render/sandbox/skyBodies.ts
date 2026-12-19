@@ -1,3 +1,4 @@
+import { MOONS, meanLookAlbedo, type MoonId } from './moonLooks';
 import type { PlanetRegime } from '../../physics/planetClimate';
 import type { CloseKind, PlanetMap } from './closeRouting';
 
@@ -57,19 +58,20 @@ export function selectSkyBodies<T extends SkyBodyCandidate>(
 
 export type SkyBodyMode = 'earth' | 'moon' | 'lunar' | 'lambert' | PlanetMap;
 
-/** ガリレオ衛星（ADR 0051）。closeRouting.knownMoonOf が質量と半径で見分ける */
-export type KnownMoon = 'io' | 'europa' | 'ganymede' | 'callisto';
+/** 見分けられる衛星（ADR 0051・0058）。closeRouting.knownMoonOf が質量と半径で見分ける */
+export type KnownMoon = MoonId;
 /**
- * 幾何アルベド p（V）：NSSDCA の Jovian Satellite Fact Sheet の平均の衝の等級 V(1,0)（イオ −1.68・エウロパ −1.41・
- * ガニメデ −2.09・カリスト −1.05）を直径から再現する値 [ESTABLISHED]。色（輝度で割る前の比）はボイジャー・ガリレオの
- * 合成カラーの目安：イオは硫黄の黄色、エウロパは白、ガニメデ・カリストは灰色がかった茶 [APPROXIMATION]
+ * 幾何アルベド p（V）と色（輝度で割る前の比）：衛星の見た目の表（moonLooks.ts）から。
+ * ガリレオ衛星の p は NSSDCA の平均の衝の等級を直径から再現する値（ADR 0051）[ESTABLISHED]、ほかは JPL の衛星の物理定数 [ESTABLISHED]。
+ * 色は地表の平均のアルベドの比 [APPROXIMATION]
  */
-export const KNOWN_MOON_LOOK: Record<KnownMoon, { p: number; color: [number, number, number] }> = {
-  io: { p: 0.63, color: [1.0, 0.9, 0.58] },
-  europa: { p: 0.67, color: [1.0, 0.97, 0.9] },
-  ganymede: { p: 0.43, color: [1.0, 0.95, 0.86] },
-  callisto: { p: 0.2, color: [1.0, 0.93, 0.83] },
-};
+export const KNOWN_MOON_LOOK: Record<KnownMoon, { p: number; color: [number, number, number] }> = Object.fromEntries(
+  MOONS.map((m) => {
+    const a = meanLookAlbedo(m.look);
+    const mx = Math.max(a[0], a[1], a[2]) || 1;
+    return [m.id, { p: m.p, color: [a[0] / mx, a[1] / mx, a[2] / mx] as [number, number, number] }];
+  }),
+) as Record<KnownMoon, { p: number; color: [number, number, number] }>;
 /** 月と同じ反射（Lommel–Seeliger と衝効果、rockyShaders の sf_skyBodies）の円盤の満ちた形の平均の明るさは、アルベドの 2/1.1 倍 */
 const LUNAR_FULL_GAIN = 2 / 1.1;
 
@@ -110,6 +112,9 @@ function skyBodyLookBase(
   if (map === 'mars') return { mode: 'mars', albedo: [0.25, 0.15, 0.1] };
   if (map === 'jupiter') return { mode: 'jupiter', albedo: [0.58, 0.54, 0.47] };
   if (map === 'saturn') return { mode: 'saturn', albedo: [0.58, 0.5, 0.38] };
+  // 天王星・海王星（ADR 0058）：幾何アルベド 0.51・0.44、色は Irwin et al. (2024) の見た目の色の目安 [APPROXIMATION]
+  if (map === 'uranus') return { mode: 'lambert', albedo: [0.42, 0.62, 0.66] };
+  if (map === 'neptune') return { mode: 'lambert', albedo: [0.28, 0.45, 0.66] };
   // 月の地図（ADR 0041）。アルベドは照らす光の計算に使う平均の値
   if (moon) return { mode: 'moon', albedo: [0.124, 0.12, 0.113] };
   if (view === 'gas_giant') return { mode: 'lambert', albedo: [0.55, 0.5, 0.42] };

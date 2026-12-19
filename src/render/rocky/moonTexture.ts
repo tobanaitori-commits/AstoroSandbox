@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { writeEarthMoonChannel } from './earthTexture';
 import { MOON_RADIUS_KM, SHADOW_D0_KM, SHADOW_RATIO, SHADOW_STEPS } from '../../physics/lunarShadow';
 
 /**
@@ -20,7 +21,7 @@ export const MOON_MEAN_ALBEDO = 0.12;
 export const MOON_HEIGHT_W = 2304;
 
 export const moonUniforms = {
-  uMoonTex: { value: null as THREE.Texture | null },
+  // 反射率は地球の地図と同じ 1 枚の B に詰める（earthTexture.ts の writeEarthMoonChannel、ADR 0069）
   uMoonHeight: { value: null as THREE.Texture | null },
   uMoonOn: { value: 0 },
   /** 画像の値（線形）の平均の逆数 × MOON_MEAN_ALBEDO（読み込み後に画像から測る） */
@@ -28,18 +29,6 @@ export const moonUniforms = {
 };
 
 let loading: Promise<boolean> | null = null;
-
-function prep(tex: THREE.Texture): THREE.Texture {
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 /** 画像の線形の値の平均（縮めて測る） */
 function meanLinear(img: CanvasImageSource & { width: number; height: number }): number {
@@ -129,7 +118,7 @@ export function loadMoonImages(): Promise<boolean> {
   const loader = new THREE.TextureLoader();
   loading = Promise.all([loader.loadAsync(`${base}data/${MOON_ALBEDO_FILE}`), loadHeight(`${base}data/${MOON_HEIGHT_FILE}`)])
     .then(([alb, height]) => {
-      moonUniforms.uMoonTex.value = prep(alb);
+      if (!writeEarthMoonChannel(2, alb.image as HTMLImageElement)) return false;
       moonUniforms.uMoonHeight.value = height;
       moonUniforms.uMoonAlbedoK.value = MOON_MEAN_ALBEDO / Math.max(meanLinear(alb.image as HTMLImageElement), 1e-3);
       moonUniforms.uMoonOn.value = 1;
@@ -146,7 +135,6 @@ const f = (x: number) => x.toFixed(6);
  * moonShadow(q, s, lod, sunR)：体固定の太陽の向き s での太陽の見えている割合（地形の影、src/physics/lunarShadow.ts と同じ手順）。
  */
 export const GLSL_MOON = /* glsl */ `
-uniform sampler2D uMoonTex;
 uniform sampler2D uMoonHeight;
 uniform float uMoonOn;
 uniform float uMoonAlbedoK;
@@ -177,10 +165,10 @@ vec4 moonSample(vec3 q, float lod) {
     vec2 dxb = dFdx(ub);
     vec2 dyb = dFdy(ub);
     if (abs(dxb.x) + abs(dyb.x) < abs(dx.x) + abs(dy.x)) { dx.x = dxb.x; dy.x = dyb.x; }
-    a = textureGrad(uMoonTex, uv, dx, dy).r;
+    a = textureGrad(uEarthWL, uv, dx, dy).b;
     lh = moonLodQ(q);
   } else {
-    a = textureLod(uMoonTex, uv, lod).r;
+    a = textureLod(uEarthWL, uv, lod).b;
     lh = lod;
   }
   vec3 e = normalize(vec3(q.z, 0.0, -q.x) + vec3(1e-6, 0.0, 0.0));

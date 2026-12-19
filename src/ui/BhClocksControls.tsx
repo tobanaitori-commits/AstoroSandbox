@@ -21,7 +21,7 @@ import {
 import { buildClockMenu, type ClockSendFn } from './clocksMenu';
 import { sharedContextMenu } from './contextMenu';
 import { formatNumber } from './format';
-import { SubHeading, ToggleButton } from './primitives';
+import { SubHeading, ToggleButton, Note, ActionButton, DangerButton } from './primitives';
 import { formatDuration } from './TimeControls';
 import { watchHandAngles } from './pocketWatch';
 import { clockTimeUncertainty, formatPreciseSeconds, preciseDifference } from './preciseTime';
@@ -166,7 +166,7 @@ export function BhClocksControls({
 
       <SubHeading>{t('bhShowcase.clocks.title')}</SubHeading>
       <ClocksPlacementMap tel={tel} t={t} send={send} edit={edit} />
-      {rows.length === 0 && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('bhShowcase.clocks.empty')}</p>}
+      {rows.length === 0 && <Note>{t('bhShowcase.clocks.empty')}</Note>}
       <div className="mt-2 flex flex-wrap gap-1">
         {rows.map((c, i) => (
           <ToggleButton key={i} active={selected === i} onClick={() => send('clockSelect', i)}>
@@ -183,7 +183,7 @@ export function BhClocksControls({
               </ToggleButton>
             ))}
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`bhShowcase.clocks.kindDesc.${sel.kind}`)}</p>
+          <Note>{t(`bhShowcase.clocks.kindDesc.${sel.kind}`)}</Note>
           <LogSlider
             label={t(`bhShowcase.clocks.radiusLabel.${sel.kind}`)}
             range={CLOCK_RADIUS_RANGE[sel.kind]}
@@ -191,9 +191,9 @@ export function BhClocksControls({
             onChange={(v) => send('clockRadius', v)}
           />
           <div className="mt-2">
-            <ToggleButton active={false} onClick={() => send('clockRemove', selected)}>
+            <DangerButton onClick={() => send('clockRemove', selected)}>
               {t('bhShowcase.clocks.remove')}
-            </ToggleButton>
+            </DangerButton>
           </div>
         </div>
       )}
@@ -205,17 +205,17 @@ export function BhClocksControls({
             })}
           </ToggleButton>
         ))}
-        <ToggleButton active={false} disabled={rows.length === 0} onClick={() => send('clocksRestart')}>
+        <ActionButton onClick={() => send('clocksRestart')} disabled={rows.length === 0}>
           {t('bhShowcase.clocks.restart')}
-        </ToggleButton>
-        <ToggleButton active={false} disabled={!tel.experiment.edit?.canUndo} onClick={() => edit('undo')}>
+        </ActionButton>
+        <ActionButton onClick={() => edit('undo')} disabled={!tel.experiment.edit?.canUndo}>
           {t('bhShowcase.menu.undo')}
-        </ToggleButton>
-        <ToggleButton active={false} disabled={!tel.experiment.edit?.canRedo} onClick={() => edit('redo')}>
+        </ActionButton>
+        <ActionButton onClick={() => edit('redo')} disabled={!tel.experiment.edit?.canRedo}>
           {t('bhShowcase.menu.redo')}
-        </ToggleButton>
+        </ActionButton>
       </div>
-      <p className="mt-1 text-[10px] leading-snug text-slate-500">{t('bhShowcase.clocks.layoutNote')}</p>
+      <Note>{t('bhShowcase.clocks.layoutNote')}</Note>
     </>
   );
 }
@@ -355,14 +355,14 @@ export function ClocksTable({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }
           ))}
         </tbody>
       </table>
-      <p className="mt-1 text-[10px] leading-snug text-slate-500">
+      <p className="mt-1 text-[11px] leading-snug text-slate-400">
         {t('bhShowcase.clocks.table.note', {
           r: formatNumber(num(s.distantRadius)),
           tick: formatDuration(tick, t),
         })}
       </p>
       {precise && (
-        <p className="mt-1 text-[10px] leading-snug text-slate-500">
+        <p className="mt-1 text-[11px] leading-snug text-slate-400">
           {t('bhShowcase.clocks.precise.note', { rel: '1e-14' })}
         </p>
       )}
@@ -508,7 +508,7 @@ export function ClocksSpacetimeDiagram({ tel, t }: { tel: EngineTelemetry; t: Tr
           t*
         </text>
       </svg>
-      <figcaption className="text-[10px] leading-snug text-slate-500">{t('bhShowcase.clocks.diagramCaption')}</figcaption>
+      <figcaption className="text-[11px] leading-snug text-slate-400">{t('bhShowcase.clocks.diagramCaption')}</figcaption>
     </figure>
   );
 }
@@ -692,7 +692,7 @@ export function ClocksPlacementMap({
           {hoverR !== null ? `r = ${formatNumber(hoverR)} R_s` : ''}
         </text>
       </svg>
-      <figcaption className="text-[10px] leading-snug text-slate-500">{t('bhShowcase.map.caption')}</figcaption>
+      <figcaption className="text-[11px] leading-snug text-slate-400">{t('bhShowcase.map.caption')}</figcaption>
     </figure>
   );
 }

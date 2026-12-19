@@ -1,0 +1,55 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "class": "black_hole",
+      "mass": 12.4,
+      "spin": 0,
+      "disk": 0,
+      "diskTiltDeg": 0,
+      "jet": 0,
+      "id": 1,
+      "name": "Accreting BH",
+      "position": [
+        -7.370404014220628,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0.02613650677239623
+      ]
+    },
+    {
+      "class": "star",
+      "initialMass": 1,
+      "ageYr": 12104176670.641151,
+      "id": 2,
+      "name": "Red Giant Donor",
+      "position": [
+        94.68164021325967,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        -0.3357546378571382
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": false
+  },
+  "view": {
+    "focus": null,
+    "distance": 306.1561326824409,
+    "yawDeg": 20,
+    "elevationDeg": 40
+  },
+  "time": {
+    "log10Rate": 5.45
+  }
+}

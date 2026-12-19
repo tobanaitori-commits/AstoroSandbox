@@ -12,7 +12,7 @@ import {
   type NumberRange,
 } from '../experiments/compact-objects/params';
 import type { TranslateFn } from '../i18n';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -98,7 +98,7 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </ToggleButton>
         ))}
       </div>
-      {preset && <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(preset.descKey)}</p>}
+      {preset && <Note>{t(preset.descKey)}</Note>}
 
       <SubHeading>{t('compactObjects.body')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -108,7 +108,7 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </ToggleButton>
         ))}
       </div>
-      <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(`compactObjects.bodyDesc.${view}`)}</p>
+      <Note>{t(`compactObjects.bodyDesc.${view}`)}</Note>
 
       {view === 'neutron_star' && (
         <>
@@ -152,7 +152,7 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           <div className="mt-2">
             <Checkbox checked={grid} onChange={() => send('grid', !grid)} label={t('compactObjects.grid')} />
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('compactObjects.gridNote')}</p>
+          <Note>{t('compactObjects.gridNote')}</Note>
 
           <SubHeading>{t('compactObjects.sound')}</SubHeading>
           <Checkbox checked={audio} onChange={() => send('audio', !audio)} label={t('compactObjects.pulseSound')} />
@@ -165,21 +165,21 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
             format={(value) => value}
             onChange={(v) => send('volume', v)}
           />
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('compactObjects.soundNote')}</p>
+          <Note>{t('compactObjects.soundNote')}</Note>
         </>
       )}
 
       {view === 'white_dwarf' && (
         <div className="mt-2">
           <Checkbox checked={earth} onChange={() => send('earthCompare', !earth)} label={t('compactObjects.earthCompare')} />
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('compactObjects.earthNote')}</p>
+          <Note>{t('compactObjects.earthNote')}</Note>
         </div>
       )}
 
       {view === 'gas_giant' && (
         <div className="mt-2">
           <Checkbox checked={particles} onChange={() => send('ringParticles', !particles)} label={t('compactObjects.ringParticles')} />
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">{t('compactObjects.ringNote')}</p>
+          <Note>{t('compactObjects.ringNote')}</Note>
         </div>
       )}
 

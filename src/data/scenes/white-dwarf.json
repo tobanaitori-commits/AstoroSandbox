@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Sirius B",
       "class": "white_dwarf",
       "mass": 1.02,
       "radiusKm": 5840,

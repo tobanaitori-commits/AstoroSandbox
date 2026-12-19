@@ -10,6 +10,9 @@ import {
   SCINT_TERM_AMPLITUDE,
 } from '../../physics/scintillation';
 import { GLSL_SKY_CATALOG, MW_IMAGE_MAX } from './skyCatalogGpu';
+import { GALACTIC_FROM_EQUATORIAL, MW_IMAGE_ROTATION } from '../../physics/starCatalog';
+import { SKY_TUNE_CONTRAST_MAX, SKY_TUNE_CONTRAST_REF } from './skyTune';
+import { MW_LIFT_A, MW_TINT_HIGH, MW_TINT_LOW } from './nightLook';
 
 /** GLSL の float リテラル（整数値にも小数点を付ける） */
 function f(x: number): string {
@@ -33,6 +36,9 @@ function f(x: number): string {
  * 依存：GLSL_P1_COMMON（uNoise, uBlackbody, p1* 関数）。
  */
 
+/** 止まった星の X 線の明るさ（可視の基準に対する比、星のコロナ程度）[ILLUSTRATIVE]、ADR 0090 */
+export const STAR_XRAY_FRAC = 1e-3;
+
 export const GLSL_SKYFIELD_CORE = /* glsl */ `
 // 帯域の光子温度 hν/k [K]
 uniform float uBandTheta;
@@ -53,6 +59,11 @@ vec3 p1StarEmission(float T, float g, int band) {
     return bb.rgb / max(bb0.a, 1e-6) / (g * g);
   }
   if (band == 1) return vec3(0.15 * p1PlanckRatio(uBandTheta, Tobs, 10000.0) / (g * g));
+  // X 線（1 keV = 1.16 × 10⁷ K）：光球の黒体はほぼ 0。1 万 K の星を基準にすると 1 万 K より熱い星が e³⁰ 倍まで明るくなり、
+  // 宇宙から見た空が白い塊で飽和した（ユーザーの指摘 2026-12-19、ADR 0090）。星ごとに自分の静止系の明るさで割り
+  // （ブラックホールのそばで青方偏移したときだけ桁違いに明るくなる、の意図は保つ）、止まった星はコロナの X 線ほどの小さな定数
+  // （L_X / L_bol ≈ 10⁻⁷〜10⁻³、Güdel 2004, A&ARv 12, 71）[ILLUSTRATIVE]
+  if (band == 3) return vec3(${STAR_XRAY_FRAC.toExponential(1)} * min(p1PlanckRatio(uBandTheta, Tobs, T), 1e6) / (g * g));
   return vec3(p1PlanckRatio(uBandTheta, Tobs, 10000.0) / (g * g));
 }
 
@@ -135,6 +146,28 @@ vec3 p1StarLayer(vec3 dir, float S, float prob, float peakMax, float seed, float
 }
 `;
 
+const GAL = GALACTIC_FROM_EQUATORIAL;
+/**
+ * 天の川の画像の共通の部分（焼き込みと実時間の両方。uMwTex の宣言はそれぞれの側）。
+ * 画像の 1 画素の角度は 2π / 幅。キューブマップの 1 画素（512 px/面、0.003068 rad）に合う詳細度は log2(0.003068 × 幅 / 2π)
+ */
+const GLSL_MW_COMMON = /* glsl */ `
+// 画像の線形の値を表示の単位へ（手続きの天の川のバルジ ~0.3・円盤 ~0.08 に合わせた）[ILLUSTRATIVE]
+const float MW_IMAGE_GAIN = 0.55 * ${MW_IMAGE_MAX.toFixed(4)};
+// 本当の銀河座標 → 画像の銀河座標（starCatalog.ts の MW_IMAGE_ROTATION、ADR 0074。GLSL の mat3 は列ごと）
+const mat3 MW_IMAGE_ROT = mat3(${[0, 3, 6, 1, 4, 7, 2, 5, 8].map((i) => MW_IMAGE_ROTATION[i].toFixed(7)).join(', ')});
+// 銀河座標の単位ベクトル → 画像のテクスチャ座標（starCatalog.ts の milkyWayImageUv と同じ式）
+vec2 p1MwImageUv(vec3 gc) {
+  vec3 q = MW_IMAGE_ROT * gc;
+  float b = asin(clamp(q.z, -1.0, 1.0));
+  float l = atan(q.y, q.x);
+  return vec2(0.5 - l / (2.0 * P1_PI), 0.5 + b / P1_PI);
+}
+float p1MwCubeLod() {
+  return log2(0.00306796 * float(textureSize(uMwTex, 0).x) / 6.2831853);
+}
+`;
+
 /** 事前ベイク用 GLSL（天の川＋ダストレーン＋微光星 4 層をキューブマップへ書き出す） */
 export const GLSL_SKYFIELD_BAKE = /* glsl */ `
 ${GLSL_SKYFIELD_CORE}
@@ -142,13 +175,12 @@ uniform float uStarOn;
 // 天の川の画像（skyCatalogGpu.ts の MW_IMAGE_*、読み込めたら uMwOn = 1）
 uniform sampler2D uMwTex;
 uniform float uMwOn;
-// 画像の線形の値を表示の単位へ（手続きの天の川のバルジ ~0.3・円盤 ~0.08 に合わせた）[ILLUSTRATIVE]
-const float MW_IMAGE_GAIN = 0.55 * ${MW_IMAGE_MAX.toFixed(4)};
+${GLSL_MW_COMMON}
 
-vec3 p1MilkyWayImage(float l, float b) {
-  vec2 uv = vec2(0.5 - l / (2.0 * P1_PI), 0.5 + b / P1_PI);
-  // キューブマップの 1 画素（0.18°）は画像の約 2 画素なので詳細度 1 で引く（経度の継ぎ目で微分が飛ばないように固定）
-  vec3 c = textureLod(uMwTex, uv, 1.0).rgb;
+vec3 p1MilkyWayImage(vec3 gc) {
+  vec2 uv = p1MwImageUv(gc);
+  // キューブマップの 1 画素（0.18°）に合う詳細度で引く（4096 px の画像で 1。経度の継ぎ目で微分が飛ばないように固定）
+  vec3 c = textureLod(uMwTex, uv, p1MwCubeLod()).rgb;
   return pow(c, vec3(2.2)) * MW_IMAGE_GAIN;
 }
 
@@ -203,7 +235,7 @@ vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
     vec3 neb = vec3(1.0, 0.25, 0.48) * hii * 0.05 + vec3(0.25, 0.85, 0.95) * oiii * 0.025;
     mw = (em + neb + faintStars) * extinction;
     // 実写の天の川（星を除いた ESO のパノラマ）。塵の減光・星雲は画像に写っている
-    if (uMwOn > 0.5) mw = p1MilkyWayImage(l, b) + faintStars * extinction;
+    if (uMwOn > 0.5) mw = p1MilkyWayImage(gc) + faintStars * extinction;
   } else {
     float lum = dot(em, vec3(0.2126, 0.7152, 0.0722));
     if (band == 1) mw = vec3((lum * 0.25 + hii * 0.35) * extScalar);
@@ -212,7 +244,7 @@ vec4 p1BakeSkyPixel(vec3 dir, int band, mat3 galactic) {
     else mw = vec3(lum * 0.6 * sqrt(extScalar) + dust * diskProf * 0.06 + dust * 0.01);
     mw += faintStars * extScalar;
   }
-  return vec4(mw, extScalar);
+  return vec4(mw, max(extScalar, 0.05));
 }
 `;
 
@@ -223,6 +255,26 @@ ${GLSL_SKYFIELD_CORE}
 uniform samplerCube uSkyCube;
 uniform float uSkyCubeLdr;
 ${GLSL_SKY_CATALOG}
+// 天の川の画像を画面の解像度で（ADR 0069）：キューブマップ（0.18°/画素）に焼いた天の川は、細い暗黒帯の筋がぼやける。
+// 画素がキューブの画素より細かいとき、画像をその画素の詳細度で引いた値と、キューブの詳細度で引いた値の差（細部）を足す。
+// キューブにはそのまま天の川が焼いてあるので、水面の映り込みや引いて見たときは今までどおり。差はキューブの詳細度に近づくと 0 に
+uniform sampler2D uMwTex;
+uniform float uMwOn;
+${GLSL_MW_COMMON}
+// 赤道座標 → 銀河座標（J2000、starCatalog.ts の GALACTIC_FROM_EQUATORIAL。GLSL の mat3 は列ごと）
+const mat3 P1_GAL_FROM_EQ = mat3(${[GAL[0], GAL[3], GAL[6], GAL[1], GAL[4], GAL[7], GAL[2], GAL[5], GAL[8]].map((x) => x.toFixed(9)).join(', ')});
+vec3 p1MilkyWayDetail(vec3 dir, float fp) {
+  float W = float(textureSize(uMwTex, 0).x);
+  float lodHi = log2(max(fp, 1e-9) * W / 6.2831853);
+  // キューブの画素の詳細度（キューブの双線形の補間のぼけの分 0.5 を足す）
+  float lodLo = p1MwCubeLod() + 0.5;
+  float k = 1.0 - smoothstep(lodLo - 0.8, lodLo, lodHi);
+  if (k <= 0.0) return vec3(0.0);
+  vec2 uv = p1MwImageUv(P1_GAL_FROM_EQ * (uSkyEq * dir));
+  vec3 hi = pow(textureLod(uMwTex, uv, max(lodHi, 0.0)).rgb, vec3(2.2));
+  vec3 lo = pow(textureLod(uMwTex, uv, lodLo).rgb, vec3(2.2));
+  return (hi - lo) * MW_IMAGE_GAIN * k;
+}
 
 vec3 p1Grid(vec3 d, float pixelAngle) {
   float lat = asin(clamp(d.y, -1.0, 1.0));
@@ -248,8 +300,70 @@ vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band, vec4 
     baked.rgb = baked.rgb / max(1.0 - baked.rgb, vec3(1e-3));
   }
   vec3 bg = baked.rgb;
-  // 深宇宙天体の画像（ESO、毎フレーム画面の解像度で。キューブマップの 0.18° では塊になる）
-  if (band == 0) bg += p1DsoPatches(dir, max(footprint, pixelAngle));
+  // ExactView の前景天体マスク（baked.a == 0 の不透明天体上では星空・天の川詳細・DSO の重ね描きを遮蔽する）
+  float skyMask = smoothstep(0.005, 0.04, baked.a);
+  // 深宇宙天体の画像（ESO など、毎フレーム画面の解像度で。キューブマップの 0.18° では塊になる）。先に引いて、その区画の覆い gDsoCover を得る
+  vec3 dso = band == 0 ? p1DsoPatches(dir, max(footprint, pixelAngle)) * skyMask : vec3(0.0);
+  float cover = max(band == 0 ? gDsoCover : 0.0, 1.0 - skyMask);
+  // 天の川と焼いた暗い星の見え方の調整（skyTune.ts の milkyWayTuneFactor と同じ式）と夜空の演出（ADR 0066、nightLook.ts と同じ式）[ILLUSTRATIVE]：
+  //   濃さ exp2(z)・コントラスト (L / ref)^w（上限あり）・細部（周り 1.5° の 4 点の平均との輝度の比を k 乗、0.25〜4 倍）・彩度。
+  // 星雲の画像（p1DsoPatches）には掛けない。
+  // 天の川の画像には、星雲の画像のある天体（カリフォルニア星雲・すばるなど）も写っている。そこに画素ごとのコントラスト・細部を掛けると、
+  // 明るく小さな写りほど何十倍にもなり、ぼけた塊に見えた（ユーザーの指摘 2026-12-13）。星雲の画像の区画の中（縁で滑らかに）では
+  // コントラストを周りの平均の明るさで決め、細部と彩度は掛けない。天体の明るさは「星雲の発光」で決まる
+  bool tune = uSkyTune.z != 0.0 || uSkyTune.w > 0.0;
+  bool detail = band == 0 && uNightSky.z > 0.0;
+  if (tune || detail) {
+    float Lr = dot(bg, vec3(0.2126, 0.7152, 0.0722));
+    float Lm = Lr;
+    if (detail || cover > 0.0) {
+      vec3 t1 = normalize(cross(dir, abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+      vec3 t2 = cross(dir, t1);
+      const float OFF = 0.026;
+      vec3 m4 = texture(uSkyCube, dir + t1 * OFF).rgb + texture(uSkyCube, dir - t1 * OFF).rgb
+        + texture(uSkyCube, dir + t2 * OFF).rgb + texture(uSkyCube, dir - t2 * OFF).rgb;
+      if (uSkyCubeLdr > 0.5) m4 = 4.0 * (0.25 * m4) / max(1.0 - 0.25 * m4, vec3(1e-3));
+      Lm = dot(m4 * 0.25, vec3(0.2126, 0.7152, 0.0722));
+    }
+    float gOut = 1.0;
+    float gIn = 1.0;
+    if (tune) {
+      float w = uSkyTune.w;
+      float kcOut = w > 0.0 ? min(pow(max(Lr, 1e-8) / ${SKY_TUNE_CONTRAST_REF.toFixed(4)}, w), ${SKY_TUNE_CONTRAST_MAX.toFixed(1)}) : 1.0;
+      float kcIn = w > 0.0 ? min(pow(max(min(Lr, Lm), 1e-8) / ${SKY_TUNE_CONTRAST_REF.toFixed(4)}, w), ${SKY_TUNE_CONTRAST_MAX.toFixed(1)}) : 1.0;
+      gOut = exp2(uSkyTune.z) * kcOut;
+      gIn = exp2(uSkyTune.z) * kcIn;
+    }
+    if (detail) gOut *= clamp(pow(max(Lr, 1e-9) / max(Lm, 1e-9), uNightSky.z), 0.25, 4.0);
+    bg *= mix(gOut, gIn, cover);
+  }
+  if (band == 0 && uNightSky.y != 0.0) {
+    float Ls = dot(bg, vec3(0.2126, 0.7152, 0.0722));
+    bg = max(vec3(Ls) + (bg - vec3(Ls)) * (1.0 + uNightSky.y * (1.0 - cover)), vec3(0.0));
+  }
+  // 天の川の仕上げ（ADR 0070、nightLook.ts の mwLiftFactor・mwWarmTint と同じ式）[ILLUSTRATIVE]：淡い光の持ち上げ（1 + s A / (L + A) 倍）と、
+  // 色調（淡い所は茶色・明るい所はクリーム色、輝度は保つ）。星雲の画像の区画の中は掛けない
+  if (band == 0 && (uMwGrade.x > 0.0 || uMwGrade.y > 0.0)) {
+    const float MW_A = ${MW_LIFT_A.toFixed(4)};
+    float L = dot(bg, vec3(0.2126, 0.7152, 0.0722));
+    vec3 gr = bg;
+    if (uMwGrade.x > 0.0) gr *= 1.0 + uMwGrade.x * MW_A / (max(L, 0.0) + MW_A);
+    if (uMwGrade.y > 0.0) {
+      float x = clamp((L - 0.3 * MW_A) / (2.7 * MW_A), 0.0, 1.0);
+      vec3 c = mix(vec3(${MW_TINT_LOW.map((v) => v.toFixed(3)).join(', ')}), vec3(${MW_TINT_HIGH.map((v) => v.toFixed(3)).join(', ')}), x * x * (3.0 - 2.0 * x));
+      c /= dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float wf = smoothstep(0.01 * MW_A, 0.1 * MW_A, L);
+      vec3 m = max(1.0 + (c - 1.0) * uMwGrade.y * wf, vec3(0.0));
+      gr *= m / max(dot(m, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    }
+    bg = mix(gr, bg, cover);
+  }
+  // 天の川の細部を画面の解像度で（ADR 0069）。調整のあとに、濃さ（exp2 z）だけを掛けて足す：コントラスト・細部の強調まで掛けると、
+  // 画像の JPEG のむらや星を除いた跡が粒になって目立った
+  // 星雲の画像の覆いの中は足さない（天の川の画像の同じ天体の写りの輪郭が、写真のまわりに出た。ADR 0072 追記 2）
+  if (band == 0 && uMwOn > 0.5 && cover < 1.0) bg = max(bg + p1MilkyWayDetail(dir, max(footprint, pixelAngle)) * exp2(uSkyTune.z) * (1.0 - cover), vec3(0.0));
+  // 星雲の発光（ADR 0067）：明るい星雲を足し込みで持ち上げる（1 + k 倍）[ILLUSTRATIVE]
+  bg += dso * (1.0 + uNightSky2.x);
   if (band == 0) {
     vec3 shift = p1BlackbodyChroma(5500.0 * g) / max(p1BlackbodyChroma(5500.0), vec3(1e-4)) * (g * g * g);
     bg *= shift;
@@ -260,11 +374,19 @@ vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band, vec4 
   float sigmaRef = pixelAngle * 0.62;
   float sigma = max(sigmaRef, footprint * 0.62);
   // 実在の星表（ADR 0028）：減光は星の等級に入っているので天の川の塵（baked.a）は掛けない
-  if (uStarOn > 0.5) return bg + p1CatalogStars(dir, sigma, sigmaRef, g, band, scint);
+  // 読み込みの間は星空を隠す（uSkyHold、skyCatalogGpu.ts）
+  float show = 1.0 - uSkyHold;
+  if (uStarOn > 0.5) {
+    // 望遠鏡のときの暗い星（Tycho-2 と統計で補う星、ADR 0091）は p1CatalogStars の中で足す（地表の空と同じ）
+    vec3 stars = p1CatalogStars(dir, sigma, sigmaRef, g, band, scint);
+    return (bg + stars * skyMask) * show;
+  }
   vec3 brightStars = vec3(0.0);
-  brightStars += p1StarLayer(dir, 11.0, 0.30, 15.0, 0.0, sigma, sigmaRef, g, band, scint);
-  brightStars += p1StarLayer(dir, 26.0, 0.30, 6.0, 17.0, sigma, sigmaRef, g, band, scint);
-  return bg + brightStars * baked.a;
+  if (uStarPoints > 0.5) {
+    brightStars += p1StarLayer(dir, 11.0, 0.30, 15.0, 0.0, sigma, sigmaRef, g, band, scint);
+    brightStars += p1StarLayer(dir, 26.0, 0.30, 6.0, 17.0, sigma, sigmaRef, g, band, scint);
+  }
+  return (bg + brightStars * baked.a * skyMask) * show;
 }
 `;
 

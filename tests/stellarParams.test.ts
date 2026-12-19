@@ -11,9 +11,11 @@ import {
   STELLAR_PRESETS,
   STELLAR_PRESET_IDS,
   TEST_PLANET_RANGE,
+  activeTrackMarker,
   clampTo,
   hrDiagramPoint,
   hrDiagramTrackPath,
+  hrMainSequenceBandPath,
   nearestTrackAge,
   parseStellarPresets,
   stellarPresetById,
@@ -188,6 +190,46 @@ describe('HR diagram coordinates', () => {
     const p = track.points[tip.index];
     const at = hrDiagramPoint(p.logTeff, p.logL);
     expect(nearestTrackAge(track, at.x, at.y)).toBeCloseTo(tip.ageYr, -6);
+
+    // 連続射影：zams と present のちょうど中点（2.285e9 年付近）を返す
+    const p0 = hrDiagramPoint(track.points[0].logTeff, track.points[0].logL);
+    const p1 = hrDiagramPoint(track.points[1].logTeff, track.points[1].logL);
+    const midAge = nearestTrackAge(track, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
+    expect(midAge).toBeCloseTo((track.points[0].ageYr + track.points[1].ageYr) / 2, -4);
+  });
+
+  it('main-sequence band path is closed and spans hot-bright upper-left to cool-faint lower-right', () => {
+    const band = hrMainSequenceBandPath();
+    expect(band.startsWith('M')).toBe(true);
+    expect(band.endsWith('Z')).toBe(true);
+    expect(band).not.toContain('NaN');
+    const nums = band.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    expect(nums.length).toBeGreaterThanOrEqual(20);
+    // 最初は 25 M☉ ZAMS（左上）、中盤は赤色矮星延長（右下）
+    expect(nums[0]).toBeLessThan(nums[8]);
+    expect(nums[1]).toBeLessThan(nums[9]);
+  });
+
+  it('activeTrackMarker detects nearby evolutionary markers and returns null in between', () => {
+    const track = trackByMass(1)!;
+    expect(activeTrackMarker(track, 4.57e9)).toBe('present');
+    expect(activeTrackMarker(track, 12.28e9)).toBe('rgbTip');
+    expect(activeTrackMarker(track, 12.4188e9)).toBe('whiteDwarf');
+    expect(activeTrackMarker(track, 6.5e9)).toBeNull();
+  });
+
+  it('maxAgeYr caps HR path, nearestTrackAge projection, and activeTrackMarker to reachable stages', () => {
+    const track = trackByMass(1)!;
+    const maxAge = 12.41854e9; // 惑星状星雲 (post_agb)の直後, white_dwarf より前
+    const full = hrDiagramTrackPath(track);
+    const capped = hrDiagramTrackPath(track, maxAge);
+    expect(capped.length).toBeLessThan(full.length);
+
+    const wd = trackMarkers(track).find((m) => m.marker === 'whiteDwarf')!;
+    const wdPt = track.points[wd.index];
+    const wdAt = hrDiagramPoint(wdPt.logTeff, wdPt.logL);
+    expect(nearestTrackAge(track, wdAt.x, wdAt.y, maxAge)).toBeLessThanOrEqual(maxAge);
+    expect(activeTrackMarker(track, maxAge, maxAge)).toBe('planetaryNebula');
   });
 });
 

@@ -1,0 +1,49 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    {
+      "id": 1,
+      "name": "Neutron Star",
+      "class": "neutron_star",
+      "mass": 1.8,
+      "radiusKm": 10.5,
+      "spinHz": 1,
+      "magneticTiltDeg": 60,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "gravity": {
+    "onePN": true
+  },
+  "view": {
+    "focus": 1,
+    "distance": 1,
+    "yawDeg": 0,
+    "elevationDeg": 8,
+    "fovDeg": 90
+  },
+  "time": {
+    "log10Rate": -3
+  },
+  "display": {
+    "grid": true
+  },
+  "observer": {
+    "mode": "hover",
+    "body": 1,
+    "radiusRs": 1.98,
+    "yawDeg": 0,
+    "elevationDeg": 35,
+    "surface": true
+  }
+}

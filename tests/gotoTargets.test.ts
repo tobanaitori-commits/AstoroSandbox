@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ja from '../src/i18n/ja.json';
 import en from '../src/i18n/en.json';
-import { GOTO_STARS, gotoFixedTarget, gotoTargetKey, parseGotoTarget } from '../src/world/gotoTargets';
+import { GOTO_STARS, gotoFixedName, gotoFixedTarget, gotoTargetKey, parseGotoTarget } from '../src/world/gotoTargets';
 
 describe('導入の目標（ADR 0056）', () => {
   it('鍵の行き来', () => {
@@ -21,5 +21,14 @@ describe('導入の目標（ADR 0056）', () => {
       expect(J[s.name], s.name).toBeTruthy();
       expect(E[s.name], s.name).toBeTruthy();
     }
+  });
+  it('任意の赤経・赤緯（radec）を往復し名前表示できる', () => {
+    const key = gotoTargetKey({ kind: 'radec', raDeg: 101.2872, decDeg: -16.7161 });
+    expect(key).toBe('radec:101.2872:-16.7161');
+    const parsed = parseGotoTarget(key);
+    expect(parsed).toEqual({ kind: 'radec', raDeg: 101.2872, decDeg: -16.7161 });
+    expect(gotoFixedTarget(parsed!)).toEqual({ raDeg: 101.2872, decDeg: -16.7161 });
+    expect(gotoFixedName(parsed!, 'ja')).toContain('6h 45m');
+    expect(parseGotoTarget('radec:invalid')).toBeNull();
   });
 });

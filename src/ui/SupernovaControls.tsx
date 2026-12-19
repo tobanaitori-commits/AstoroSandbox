@@ -10,7 +10,7 @@ import {
 import type { TranslateFn } from '../i18n';
 import { KAMIOKANDE_II_EVENTS } from '../physics/supernova';
 import { ValueSlider } from './CometControls';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton } from './primitives';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -31,7 +31,7 @@ function NeutrinoChart({ count, t }: { count: number; t: TranslateFn }) {
           return <rect key={e.timeS} x={x} y={52 - h} width="2.5" height={h} fill={i < count ? '#22d3ee' : '#334155'} />;
         })}
       </svg>
-      <figcaption className="text-[10px] leading-snug text-slate-500">{t('supernovaLab.neutrinoChartCaption')}</figcaption>
+      <figcaption className="text-[11px] leading-snug text-slate-400">{t('supernovaLab.neutrinoChartCaption')}</figcaption>
     </figure>
   );
 }
@@ -46,7 +46,7 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
   const toneMapping = s.toneMapping === 'scientific' ? 'scientific' : 'cinematic';
   const auto = s.autoTimeScale !== false;
   const preset = SUPERNOVA_PRESETS.find((p) => p.id === s.preset);
-  const note = (key: string) => <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key)}</p>;
+  const note = (key: string) => <Note>{t(key)}</Note>;
 
   return (
     <Panel title={t('experiments.supernovaLab.title')}>
@@ -112,9 +112,9 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
 
       {view !== 'type_ia' && (
         <div className="mt-2">
-          <ToggleButton active={false} onClick={() => send('earthView')}>
+          <ActionButton onClick={() => send('earthView')}>
             {t('supernovaLab.earthView')}
-          </ToggleButton>
+          </ActionButton>
           {note('supernovaLab.earthViewNote')}
         </div>
       )}

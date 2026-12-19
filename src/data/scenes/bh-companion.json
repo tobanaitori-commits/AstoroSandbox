@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Cygnus X-1",
       "class": "black_hole",
       "mass": 21.2,
       "spin": 0.95,
@@ -21,7 +21,7 @@
     },
     {
       "id": 2,
-      "name": "",
+      "name": "HDE 226868",
       "class": "star",
       "initialMass": 25,
       "ageYr": 4000000.0,

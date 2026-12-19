@@ -103,3 +103,41 @@ export function psfSigmaPx(psfFwhmArcsec: number, fovDeg: number, heightPx: numb
   const arcsecPerPx = (fovDeg * 3600) / Math.max(heightPx, 1);
   return psfFwhmArcsec / FWHM_PER_SIGMA / arcsecPerPx;
 }
+
+export const SCOPE_EXPOSURE_EV_RANGE = { min: -6, max: 4, default: 0 } as const;
+
+/** 望遠鏡の露光補正 EV を範囲に丸める */
+export function clampScopeExposureEv(ev: number): number {
+  if (!Number.isFinite(ev)) return SCOPE_EXPOSURE_EV_RANGE.default;
+  return Math.min(SCOPE_EXPOSURE_EV_RANGE.max, Math.max(SCOPE_EXPOSURE_EV_RANGE.min, ev));
+}
+
+/** 望遠鏡の露光補正を「-2.5 EV (1/5.7×)」「+2.0 EV (4×)」のように表示する */
+export function formatScopeExposure(ev: number): string {
+  const e = clampScopeExposureEv(ev);
+  if (Math.abs(e) < 1e-6) return '0.0 EV (1×)';
+  const factor = 2 ** e;
+  if (factor >= 1) {
+    const fText = factor >= 10 ? Math.round(factor) : Number(factor.toFixed(1));
+    return `+${e.toFixed(1)} EV (${fText}×)`;
+  }
+  const inv = 1 / factor;
+  const iText = inv >= 10 ? Math.round(inv) : Number(inv.toFixed(1));
+  return `${e.toFixed(1)} EV (1/${iText}×)`;
+}
+
+/**
+ * 望遠鏡の口径・限界等級・PSF ぼかしから、星空シェーダーへ渡す
+ * uScopeStar = (等級持ち上げ, 限界等級, PSF ピーク補正, 0) を求める
+ */
+export function telescopeStarBoost(
+  apertureMm: number,
+  limitingMag: number,
+  psfSigmaPxValue: number,
+): [number, number, number, number] {
+  const gainMag = Math.max(0, 5 * Math.log10(Math.max(apertureMm, EYE_PUPIL_MM) / EYE_PUPIL_MM));
+  const magBoost = gainMag * 0.72;
+  const s = Math.max(0, psfSigmaPxValue) / 0.62;
+  const psfComp = Math.min(14, 1 + 0.65 * s * s);
+  return [magBoost, limitingMag, psfComp, 0];
+}

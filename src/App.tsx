@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CaptureController } from './core/captureController';
 import { CoreEngine, WebGL2UnavailableError } from './core/engine';
+import type { LoadProgress } from './core/loadProgress';
 import { decodePermalink, launchSearch, permalinkToPresetConfig } from './core/permalink';
 import type { ExperimentModule, PresetConfig } from './core/types';
 import { DEFAULT_COMET_PRESET_ID, cometPresetById, cometPresetToConfig } from './experiments/comet-showcase/params';
@@ -13,8 +14,16 @@ import { DEFAULT_SUPERNOVA_PRESET_ID, supernovaPresetById, supernovaPresetToConf
 import { DEFAULT_WORMHOLE_PRESET_ID, wormholePresetById, wormholePresetToConfig } from './experiments/wormhole-lab/params';
 import { I18nProvider, useI18n } from './i18n';
 import { Hud, type ExperimentId } from './ui/Hud';
+import { LoadingOverlay } from './ui/LoadingOverlay';
+import { UiPrefsProvider } from './ui/uiPrefs';
 
 type InitError = { kind: 'webgl2' } | { kind: 'runtime'; message: string };
+
+const INITIAL_LOAD_PROGRESS: LoadProgress = {
+  phase: 'module',
+  progress: 0.06,
+  detailKey: 'app.loadingStages.module',
+};
 
 /** 実験モジュールの登録（Vite の動的 import でコード分割・遅延読み込み, SPEC §6） */
 const EXPERIMENTS: Record<ExperimentId, { factory: () => Promise<ExperimentModule>; preset: PresetConfig }> = {
@@ -85,7 +94,9 @@ function Laboratory() {
   const [engine, setEngine] = useState<CoreEngine | null>(null);
   const [experimentId, setExperimentId] = useState<ExperimentId>(INITIAL.id);
   const [loading, setLoading] = useState(true);
+  const [loadProgress, setLoadProgress] = useState<LoadProgress>(INITIAL_LOAD_PROGRESS);
   const [initError, setInitError] = useState<InitError | null>(null);
+  const loadReqRef = useRef(0);
   // 撮影モード（Milestone 1C）：エンジンと同じ寿命のコントローラ（React の外の状態）
   const [capture, setCapture] = useState<CaptureController | null>(null);
   useEffect(() => {
@@ -109,16 +120,22 @@ function Laboratory() {
       return;
     }
     let cancelled = false;
+    const reqId = ++loadReqRef.current;
     setEngine(eng);
     eng.start();
     const entry = EXPERIMENTS[INITIAL.id];
     eng
-      .loadExperiment(entry.factory, INITIAL.preset)
+      .loadExperiment(entry.factory, INITIAL.preset, (p) => {
+        if (!cancelled && reqId === loadReqRef.current) setLoadProgress(p);
+      })
       .then(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && reqId === loadReqRef.current) setLoading(false);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setInitError({ kind: 'runtime', message: e instanceof Error ? e.message : String(e) });
+        if (!cancelled && reqId === loadReqRef.current) {
+          setLoading(false);
+          setInitError({ kind: 'runtime', message: e instanceof Error ? e.message : String(e) });
+        }
       });
     return () => {
       cancelled = true;
@@ -127,16 +144,29 @@ function Laboratory() {
     };
   }, []);
 
+  // preset：開くときのプリセット（ギャラリーでほかの実験からサンドボックスのプリセットを選んだとき、ADR 0057 §11）
   const selectExperiment = useCallback(
-    (id: ExperimentId) => {
+    (id: ExperimentId, preset?: PresetConfig) => {
       if (!engine || id === experimentId) return;
+      const reqId = ++loadReqRef.current;
       setExperimentId(id);
+      setInitError(null);
+      setLoadProgress(INITIAL_LOAD_PROGRESS);
       setLoading(true);
       const entry = EXPERIMENTS[id];
       engine
-        .loadExperiment(entry.factory, entry.preset)
-        .then(() => setLoading(false))
-        .catch((e: unknown) => setInitError({ kind: 'runtime', message: e instanceof Error ? e.message : String(e) }));
+        .loadExperiment(entry.factory, preset ?? entry.preset, (p) => {
+          if (reqId === loadReqRef.current) setLoadProgress(p);
+        })
+        .then(() => {
+          if (reqId === loadReqRef.current) setLoading(false);
+        })
+        .catch((e: unknown) => {
+          if (reqId === loadReqRef.current) {
+            setLoading(false);
+            setInitError({ kind: 'runtime', message: e instanceof Error ? e.message : String(e) });
+          }
+        });
     },
     [engine, experimentId],
   );
@@ -147,13 +177,15 @@ function Laboratory() {
       <Hud engine={engine} capture={capture} experimentId={experimentId} onSelectExperiment={selectExperiment} />
       {(loading || initError) && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="rounded border border-slate-700 bg-slate-950/90 px-4 py-3 text-sm text-slate-200">
-            {initError === null
-              ? t('app.loading')
-              : initError.kind === 'webgl2'
+          {initError === null ? (
+            <LoadingOverlay progress={loadProgress} t={t} />
+          ) : (
+            <div className="rounded border border-slate-700 bg-slate-950/90 px-4 py-3 text-sm text-slate-200">
+              {initError.kind === 'webgl2'
                 ? t('app.webgl2Unavailable')
                 : t('app.runtimeError', { message: initError.message })}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -163,7 +195,9 @@ function Laboratory() {
 export function App() {
   return (
     <I18nProvider>
-      <Laboratory />
+      <UiPrefsProvider>
+        <Laboratory />
+      </UiPrefsProvider>
     </I18nProvider>
   );
 }

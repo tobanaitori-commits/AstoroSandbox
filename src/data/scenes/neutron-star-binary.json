@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "PSR B1913+16 A",
       "class": "neutron_star",
       "mass": 1.4398,
       "radiusKm": 12,
@@ -21,7 +21,7 @@
     },
     {
       "id": 2,
-      "name": "",
+      "name": "PSR B1913+16 B",
       "class": "neutron_star",
       "mass": 1.3886,
       "radiusKm": 12,

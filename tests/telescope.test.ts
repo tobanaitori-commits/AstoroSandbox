@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { FWHM_PER_SIGMA, TELESCOPE_RANGES, clampTelescope, defaultTelescope, psfSigmaPx, telescopeView } from '../src/physics/telescope';
+import {
+  FWHM_PER_SIGMA,
+  TELESCOPE_RANGES,
+  clampScopeExposureEv,
+  clampTelescope,
+  defaultTelescope,
+  formatScopeExposure,
+  psfSigmaPx,
+  telescopeStarBoost,
+  telescopeView,
+} from '../src/physics/telescope';
 
 describe('望遠鏡の光学（ADR 0046）', () => {
   it('既定（口径 200 mm・F 1200 mm・10 mm・52°）：120 倍、実視野 0.433°、射出瞳 1.67 mm', () => {
@@ -54,5 +64,34 @@ describe('シーンの display.telescope', () => {
     const back = decodeSceneCode(encodeSceneCode(doc));
     expect(back?.display?.telescope).toEqual(doc.display?.telescope);
     expect(parseScene(serializeScene(emptyScene())).display?.telescope).toBeUndefined();
+  });
+});
+
+describe('望遠鏡の集光と PSF 補正 (telescopeStarBoost)', () => {
+  it('口径が大きいほど等級持ち上げ・限界等級が増え、ぼかしが大きいほどピーク補正が増える（上限 14）', () => {
+    const small = telescopeStarBoost(50, 11.2, 0.62);
+    const large = telescopeStarBoost(400, 15.7, 0.62);
+    expect(large[0]).toBeGreaterThan(small[0]);
+    expect(large[1]).toBeGreaterThan(small[1]);
+    expect(small[2]).toBeCloseTo(1.65, 6);
+
+    const blurred = telescopeStarBoost(200, 14.2, 3.1);
+    expect(blurred[2]).toBeGreaterThan(small[2]);
+    expect(blurred[2]).toBeLessThanOrEqual(14);
+  });
+});
+
+describe('望遠鏡の露光調整 (clampScopeExposureEv / formatScopeExposure)', () => {
+  it('EV を [-6, 4] に丸め、NaN は 0 にする', () => {
+    expect(clampScopeExposureEv(-10)).toBe(-6);
+    expect(clampScopeExposureEv(10)).toBe(4);
+    expect(clampScopeExposureEv(-2.5)).toBe(-2.5);
+    expect(clampScopeExposureEv(Number.NaN)).toBe(0);
+  });
+
+  it('EV と露光倍率を読みやすく整形する', () => {
+    expect(formatScopeExposure(0)).toBe('0.0 EV (1×)');
+    expect(formatScopeExposure(-3)).toBe('-3.0 EV (1/8×)');
+    expect(formatScopeExposure(2)).toBe('+2.0 EV (4×)');
   });
 });

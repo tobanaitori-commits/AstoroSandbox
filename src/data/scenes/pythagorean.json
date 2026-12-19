@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "BH 3 M☉",
       "class": "black_hole",
       "mass": 3,
       "spin": 0,
@@ -21,7 +21,7 @@
     },
     {
       "id": 2,
-      "name": "",
+      "name": "BH 4 M☉",
       "class": "black_hole",
       "mass": 4,
       "spin": 0,
@@ -38,7 +38,7 @@
     },
     {
       "id": 3,
-      "name": "",
+      "name": "BH 5 M☉",
       "class": "black_hole",
       "mass": 5,
       "spin": 0,

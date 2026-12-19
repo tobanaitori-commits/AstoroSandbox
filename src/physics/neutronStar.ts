@@ -129,3 +129,59 @@ export function displaySpinHz(spinHz: number): number {
 export function equatorialSurfaceSpeed(spinHz: number, radiusKm: number, u: number): number {
   return (2 * Math.PI * spinHz * radiusKm * 1000) / (C_SI * Math.sqrt(1 - u));
 }
+
+const GM_SUN_SI = 1.32712440018e20;
+const EARTH_G_SI = 9.80665;
+
+/**
+ * 半径 r / R_s の静止観測者から見た「外の宇宙へ脱出できる円錐」の半頂角 α_crit [rad]（天頂から測る）。
+ * 出典：MTW §25.6、Nemiroff, Am. J. Phys. 61, 619 (1993)（sin α_crit = (3√3/2) √(1 − R_s/r) / (r/R_s)）。
+ * r ≥ 1.5 R_s（光子球の外）では水平面より上の全光線が脱出するため π/2。
+ */
+export function surfaceEscapeConeHalfAngleRad(rOverRs: number): number {
+  if (!(rOverRs > 1)) return Number.NaN;
+  if (rOverRs >= 1.5) return Math.PI / 2;
+  const s = (1.5 * Math.sqrt(3) * Math.sqrt(1 - 1 / rOverRs)) / rOverRs;
+  return Math.asin(Math.min(1, Math.max(0, s)));
+}
+
+/**
+ * 中性子星の表面（半径 starRadiusRs [R_s]）またはその上空（observerRadiusRs [R_s]）で
+ * 見かけの地平線が水平面からどれだけ上／下に見えるか θ_h [rad]（MTW §25.6、Nemiroff 1993）。
+ *   - θ_h > 0：地平線が目の高さより上にせり上がり「すり鉢の底」にいるように見える（R < 1.5 R_s）
+ *   - θ_h = 0：見かけの地平線がちょうど水平（R = 1.5 R_s）
+ *   - θ_h < 0：水平より下に丸く沈んで見える（R > 1.5 R_s）
+ */
+export function surfaceApparentHorizonElevationRad(starRadiusRs: number, observerRadiusRs: number): number {
+  if (!(starRadiusRs > 1) || !(observerRadiusRs >= starRadiusRs)) return Number.NaN;
+  if (starRadiusRs < 1.5 && observerRadiusRs < 1.5) {
+    return Math.PI / 2 - surfaceEscapeConeHalfAngleRad(observerRadiusRs);
+  }
+  if (starRadiusRs < 1.5) {
+    const s = (1.5 * Math.sqrt(3) * Math.sqrt(1 - 1 / observerRadiusRs)) / observerRadiusRs;
+    return -(Math.PI / 2 - Math.asin(Math.min(1, Math.max(0, s))));
+  }
+  const bStar = starRadiusRs / Math.sqrt(1 - 1 / starRadiusRs);
+  const bObs = observerRadiusRs / Math.sqrt(1 - 1 / observerRadiusRs);
+  return -(Math.PI / 2 - Math.asin(Math.min(1, Math.max(0, bStar / bObs))));
+}
+
+/**
+ * 観測者の全天 4π steradian のうち「外の宇宙（星空）」が占める割合（0〜1）。
+ * 立体角 Ω = 2π (1 − sin θ_h) → 割合 = (1 − sin θ_h) / 2。
+ */
+export function surfaceSkyFraction(starRadiusRs: number, observerRadiusRs: number): number {
+  const th = surfaceApparentHorizonElevationRad(starRadiusRs, observerRadiusRs);
+  if (!Number.isFinite(th)) return Number.NaN;
+  return 0.5 * (1 - Math.sin(th));
+}
+
+/**
+ * 中性子星表面での固有重力加速度 g_proper = GM / (R² √(1 − R_s/R))（地球重力 g₀ = 9.80665 m/s² 単位）。
+ */
+export function surfaceProperGravityG(massSolar: number, radiusKm: number): number {
+  const u = compactness(massSolar, radiusKm);
+  if (!(massSolar > 0) || !(radiusKm > 0) || !(u < 1)) return Number.NaN;
+  const rM = radiusKm * 1000;
+  return (GM_SUN_SI * massSolar) / (rM * rM * Math.sqrt(1 - u)) / EARTH_G_SI;
+}

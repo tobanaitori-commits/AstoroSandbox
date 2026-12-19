@@ -7,6 +7,8 @@
  * 出典：
  *   - 進化トラック：MIST v1.2（Choi et al. 2016, ApJ 823, 102; Dotter 2016, ApJS 222, 8）を参考に丸めた代表値。
  *     データは src/data/stellarTracks.json。点の間は年齢について線形補間（logL, logT_eff, 質量）[APPROXIMATION]
+ *   - AGB の後（中心星が熱くなり、核燃焼が止まって暗くなる）の時間：Miller Bertolami (2016) A&A 588, A25 の
+ *     Table 3（τ_tr・τ_cross）と本文（低質量は明るさが 2 桁落ちるのに 100 kyr 超）[APPROXIMATION]（ADR 0085）
  *   - 半径：シュテファン＝ボルツマンの法則 L = 4πR²σT⁴ → R/R☉ = √(L/L☉) / (T/T☉)²（SPEC §8.1：R は保持せず導出）
  *   - 初期–最終質量関係：Cummings et al. (2018) ApJ 866, 21（MIST に基づく区分線形）
  *   - 質量放出による軌道の広がり：断熱（ゆっくりした等方的な質量放出）で a·M = 一定（Jeans 1924; Hadjidemetriou 1963）
@@ -169,9 +171,151 @@ export function parseStellarTracks(json: unknown): StellarTrack[] {
 
 export const STELLAR_TRACKS: readonly StellarTrack[] = parseStellarTracks(tracksJson);
 export const TRACK_MASSES: readonly number[] = STELLAR_TRACKS.map((t) => t.initialMassSolar);
+export const STAR_MASS_RANGE = { min: 0.5, max: 40, default: 1 } as const;
 
 export function trackByMass(initialMassSolar: number): StellarTrack | undefined {
   return STELLAR_TRACKS.find((t) => t.initialMassSolar === initialMassSolar);
+}
+
+const TRACK_CACHE = new Map<number, StellarTrack>();
+
+const clampNum = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+function buildLowMassTrack(m: number): StellarTrack {
+  const base = STELLAR_TRACKS[0];
+  const mWD = Math.min(m * 0.95, whiteDwarfMassFromIFMR(m));
+  const ageScale = m >= 1 ? m ** -2.75 : m ** -2.5;
+  // AGB の後の時間：Miller Bertolami (2016) Table 3（Z₀ = 0.02）の τ_tr + τ_cross が 1.0 M☉ 34.0 kyr → 2.0 M☉ 4.26 kyr
+  // （m^-3.0）。1.25 M☉ 付近の急な落ち込みは丸める [APPROXIMATION]（ADR 0085）
+  const pnAgeScale = m ** -3;
+  const u = Math.log10(m) / Math.log10(5);
+  const wdLogLShift = 2 * Math.log10((0.57 / mWD) ** (1 / 3));
+  const agbTipIdx = base.points.findIndex((p) => p.marker === 'agbTip');
+  const agbTipAge = base.points[agbTipIdx].ageYr;
+  const wdIdx = base.points.findIndex((p) => p.marker === 'whiteDwarf');
+  const wdBaseAge = base.points[wdIdx].ageYr;
+  const scaledAgbTip = agbTipAge * ageScale;
+  const scaledWdStart = scaledAgbTip + (wdBaseAge - agbTipAge) * pnAgeScale;
+
+  let prevAge = 0;
+  let prevMass = m;
+  const points: TrackPoint[] = base.points.map((p, idx) => {
+    let ageYr = 0;
+    if (idx === 0) ageYr = 0;
+    else if (idx <= agbTipIdx) ageYr = p.ageYr * ageScale;
+    else if (idx <= wdIdx) ageYr = scaledAgbTip + (p.ageYr - agbTipAge) * pnAgeScale;
+    else ageYr = scaledWdStart + (p.ageYr - wdBaseAge);
+    if (idx > 0 && !(ageYr > prevAge)) ageYr = prevAge * 1.0001 + 1e-6;
+    prevAge = ageYr;
+
+    let dLogL = 0;
+    let dLogTeff = 0;
+    if (p.phase === 'ms' || p.phase === 'subgiant') {
+      dLogL = u * 2.9;
+      dLogTeff = u * 0.48;
+    } else if (p.phase === 'white_dwarf') {
+      dLogL = wdLogLShift;
+    } else {
+      dLogL = u * 1.1;
+      dLogTeff = u * 0.06;
+    }
+    const logL = p.logL + dLogL;
+    const logTeff = p.phase === 'white_dwarf' ? p.logTeff : clampNum(p.logTeff + dLogTeff, 3.42, 5.25);
+    const massFrac = clampNum((p.massSolar - 0.57) / (1 - 0.57), 0, 1);
+    const massSolar = Math.min(prevMass, mWD + (m - mWD) * massFrac);
+    prevMass = massSolar;
+
+    const pt: TrackPoint = { ageYr, logL, logTeff, massSolar, phase: p.phase };
+    if (p.marker && !(p.marker === 'present' && Math.abs(m - 1) > 0.02)) pt.marker = p.marker;
+    return pt;
+  });
+  return { initialMassSolar: m, points };
+}
+
+function buildIntermediateMassTrack(m: number): StellarTrack {
+  const base = STELLAR_TRACKS[1];
+  const mWD = Math.min(m * 0.95, whiteDwarfMassFromIFMR(m));
+  const ageScale = (m / 5) ** -2.55;
+  const u = (Math.log10(m) - Math.log10(5)) / Math.log10(5);
+  const wdLogLShift = 2 * Math.log10((1.0 / mWD) ** (1 / 3));
+  const wdIdx = base.points.findIndex((p) => p.marker === 'whiteDwarf');
+  const wdBaseAge = base.points[wdIdx].ageYr;
+  const scaledWdStart = wdBaseAge * ageScale;
+
+  let prevAge = 0;
+  let prevMass = m;
+  const points: TrackPoint[] = base.points.map((p, idx) => {
+    let ageYr = 0;
+    if (idx === 0) ageYr = 0;
+    else if (idx <= wdIdx) ageYr = p.ageYr * ageScale;
+    else ageYr = scaledWdStart + (p.ageYr - wdBaseAge);
+    if (idx > 0 && !(ageYr > prevAge)) ageYr = prevAge * 1.0001 + 1e-6;
+    prevAge = ageYr;
+
+    let dLogL = 0;
+    let dLogTeff = 0;
+    if (p.phase === 'ms' || p.phase === 'hertzsprung_gap') {
+      dLogL = u * 2.95;
+      dLogTeff = u * 0.48;
+    } else if (p.phase === 'white_dwarf') {
+      dLogL = wdLogLShift;
+    } else {
+      dLogL = u * 2.2;
+      dLogTeff = u * 0.1;
+    }
+    const logL = p.logL + dLogL;
+    const logTeff = p.phase === 'white_dwarf' ? p.logTeff : clampNum(p.logTeff + dLogTeff, 3.42, 5.3);
+    const massFrac = clampNum((p.massSolar - 1.0) / (5 - 1.0), 0, 1);
+    const massSolar = Math.min(prevMass, mWD + (m - mWD) * massFrac);
+    prevMass = massSolar;
+
+    const pt: TrackPoint = { ageYr, logL, logTeff, massSolar, phase: p.phase };
+    if (p.marker) pt.marker = p.marker;
+    return pt;
+  });
+  return { initialMassSolar: m, points };
+}
+
+function buildHighMassTrack(m: number): StellarTrack {
+  const t15 = STELLAR_TRACKS[2];
+  const t25 = STELLAR_TRACKS[3];
+  const u = (Math.log10(m) - Math.log10(15)) / (Math.log10(25) - Math.log10(15));
+  const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
+  let prevAge = 0;
+  let prevFrac = 1;
+  const points: TrackPoint[] = t15.points.map((p15, idx) => {
+    const p25 = t25.points[idx];
+    let ageYr = idx === 0 ? 0 : 10 ** lerp(Math.log10(p15.ageYr), Math.log10(p25.ageYr), u);
+    if (idx > 0 && !(ageYr > prevAge * 1.0001)) ageYr = prevAge * 1.0001;
+    prevAge = ageYr;
+
+    const logL = clampNum(lerp(p15.logL, p25.logL, u), 3.4, 6.0);
+    const logTeff = clampNum(lerp(p15.logTeff, p25.logTeff, u), 3.48, 4.72);
+    const rawFrac = lerp(p15.massSolar / 15, p25.massSolar / 25, clampNum(u, -0.4, 1.5));
+    const frac = Math.min(prevFrac, clampNum(rawFrac, 0.35, 1.0));
+    prevFrac = frac;
+
+    const pt: TrackPoint = { ageYr, logL, logTeff, massSolar: m * frac, phase: p15.phase };
+    if (p15.marker) pt.marker = p15.marker;
+    return pt;
+  });
+  return { initialMassSolar: m, points };
+}
+
+/** 任意の初期質量 M☉（0.5〜40 M☉）に対応する進化トラックを返す（基準質量 1/5/15/25 は元データをそのまま返す） */
+export function trackForMass(initialMassSolar: number): StellarTrack {
+  const m = Number.isFinite(initialMassSolar) ? clampNum(initialMassSolar, STAR_MASS_RANGE.min, STAR_MASS_RANGE.max) : STAR_MASS_RANGE.default;
+  const exact = trackByMass(m);
+  if (exact) return exact;
+  const key = Math.round(m * 1000) / 1000;
+  const exactKey = trackByMass(key);
+  if (exactKey) return exactKey;
+  const cached = TRACK_CACHE.get(key);
+  if (cached) return cached;
+  const track = key < 2.2 ? buildLowMassTrack(key) : key < 8.0 ? buildIntermediateMassTrack(key) : buildHighMassTrack(key);
+  if (TRACK_CACHE.size > 256) TRACK_CACHE.clear();
+  TRACK_CACHE.set(key, track);
+  return track;
 }
 
 export function trackEndAge(track: StellarTrack): number {
@@ -223,6 +367,19 @@ export function stellarStateAt(track: StellarTrack, ageYr: number): StellarState
     phase: f >= 1 && segment + 1 === p.length - 1 ? b.phase : a.phase,
     segment,
   };
+}
+
+/**
+ * 年齢 ageYr までのいちばん大きな光度 [L☉]（ADR 0085：惑星が失った大気は光が弱まっても戻らない）。
+ * 点の間は logL について線形なので、最大は通った点か今の値のどちらか
+ */
+export function peakLuminositySolar(track: StellarTrack, ageYr: number): number {
+  let logL = stellarStateAt(track, ageYr).logL;
+  for (const p of track.points) {
+    if (p.ageYr > ageYr) break;
+    if (p.logL > logL) logL = p.logL;
+  }
+  return 10 ** logL;
 }
 
 // ───────────────────────────── 初期–最終質量関係 [APPROXIMATION] ─────────────────────────────

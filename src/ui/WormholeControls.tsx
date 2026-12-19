@@ -21,7 +21,7 @@ import {
 } from '../physics/wormholeTimeMachine';
 import { ValueSlider } from './CometControls';
 import { formatNumber } from './format';
-import { Checkbox, Panel, SubHeading, ToggleButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
 
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
 
@@ -69,7 +69,7 @@ function ThroatProfile({ geometry, ell, t }: { geometry: WormholeGeometry; ell: 
           {t('wormholeLab.throat')}
         </text>
       </svg>
-      <figcaption className="text-[10px] leading-snug text-slate-500">{t('wormholeLab.profileCaption')}</figcaption>
+      <figcaption className="text-[11px] leading-snug text-slate-400">{t('wormholeLab.profileCaption')}</figcaption>
     </figure>
   );
 }
@@ -167,7 +167,7 @@ function SpacetimeDiagram({ p, now, t }: { p: TimeMachineParams; now: number; t:
           {t('wormholeLab.axisT')}
         </text>
       </svg>
-      <figcaption className="text-[10px] leading-snug text-slate-500">{t('wormholeLab.spacetimeCaption')}</figcaption>
+      <figcaption className="text-[11px] leading-snug text-slate-400">{t('wormholeLab.spacetimeCaption')}</figcaption>
     </figure>
   );
 }
@@ -198,7 +198,7 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
   };
   const now = num(s.tmYears, 0);
   const note = (key: string, vars?: Record<string, string | number>) => (
-    <p className="mt-1 text-[11px] leading-snug text-slate-400">{t(key, vars)}</p>
+    <Note>{t(key, vars)}</Note>
   );
 
   return (

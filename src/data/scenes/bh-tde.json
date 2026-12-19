@@ -10,7 +10,7 @@
       "diskTiltDeg": 0,
       "jet": 0,
       "id": 1,
-      "name": "",
+      "name": "Supermassive BH",
       "position": [
         0,
         0,
@@ -27,7 +27,7 @@
       "initialMass": 1,
       "ageYr": 4600000000,
       "id": 2,
-      "name": "",
+      "name": "Sun-like Star",
       "position": [
         -407.39310063669933,
         0,

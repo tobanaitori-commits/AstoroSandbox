@@ -44,7 +44,7 @@ license: Creative Commons Attribution 4.0 International (CC BY 4.0), https://cre
 - noao-m81wideblock: Bode’s Galaxy and Cigar Galaxy (M81, M82) — credit: KPNO/NOIRLab/NSF/AURA/Adam Block
 - noao1209a: Cygnus Loop (Veil Nebula) — credit: T.A. Rector (University of Alaska Anchorage) and WIYN/NOIRLab/NSF/AURA
 - noao-ic2118calvert: Witch Head Nebula (IC 2118) — credit: KPNO/NOIRLab/NSF/AURA/Fred Calvert/Adam Block
-- noao-vdb142block: Elephant’s Trunk and IC 1396 — credit: KPNO/NOIRLab/NSF/AURA/Adam Block
+- noao-vdb142block: Elephant’s Trunk and IC 1396 — credit: KPNO/NOIRLab/NSF/AURA/Adam Block (modified 2026-12-13: the edges of the photo within its atlas tile were feathered)
 - noao-04494: Crescent Nebula (NGC 6888) — credit: T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA)
 - noao-04493: Cone Nebula and Christmas Tree Cluster (NGC 2264) — credit: T.A. Rector (NRAO/AUI/NSF and NOIRLab/NSF/AURA) and B.A. Wolpa (NOIRLab/NSF/AURA)
 - noao0702a: Bubble Nebula (NGC 7635) — credit: T.A. Rector/University of Alaska Anchorage, H. Schweiker/WIYN and NOIRLab/NSF/AURA
@@ -110,9 +110,21 @@ license: Creative Commons Attribution 4.0 International (CC BY 4.0), https://cre
 - ls-m102: Spindle Galaxy (M102, NGC 5866) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
 - ls-m105: M105 (NGC 3379) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
 - ls-m107: M107 (NGC 6171) — credit: Legacy Surveys / D. Lang (Perimeter Institute)
+- eso1248e: Rho Ophiuchi cloud complex — credit: ESO/Digitized Sky Survey 2. Acknowledgement: Davide De Martin (https://www.eso.org/public/images/eso1248e/, added 2026-12-13)
 
 Changes made for AstroSandbox (scripts/buildDsoAtlas.py):
 - reprojected with the embedded AVM coordinates (Legacy Surveys cutouts: the requested centre and pixel scale) to gnomonic tiles (north up, east left)
 - stars removed with StarNet2 (PixInsight), except for globular clusters, where only the stars of the HYG catalogue were painted over
 - ls-m107 and ls-m62 converted to greyscale (ls-m62 also blurred by 1.2 px) because of colour artefacts
 - converted to linear light, background subtracted, edges feathered, downscaled to 128-512 px and packed into one atlas
+
+allsky-radio.png / allsky-xray.png / allsky-gamma.png / allsky.json  (ADR 0090, scripts/buildAllSkyMaps.py)
+
+All-sky survey images retrieved from NASA SkyView (https://skyview.gsfc.nasa.gov/), Galactic plate carrée 1024x512,
+Sampler=Clip. Please acknowledge SkyView and the original surveys:
+- allsky-radio.png: 408 MHz all-sky continuum survey — Haslam, C. G. T., et al. 1982, A&AS 47, 1 (SkyView survey "408MHz")
+- allsky-xray.png: ROSAT All-Sky Survey, broad band intensity (0.1–2.4 keV) — Max-Planck-Institut für extraterrestrische Physik
+  (SkyView survey "RASS-Int Broad"). Scan stripes of the survey remain in the image.
+- allsky-gamma.png: Fermi Large Area Telescope, 300 MeV–1 GeV counts — NASA/DOE/Fermi LAT Collaboration (SkyView survey "Fermi 3")
+Changes made for AstroSandbox: log10 of the values mapped to 8 bits between the lo and hi in allsky.json;
+ROSAT pixels with no exposure (<= 0) filled with the 5x5 median.

@@ -62,3 +62,23 @@ export function buildBodyTree(rows: readonly TreeInput[]): TreeNode[] {
   };
   return rows.filter((r) => parentOf(r) === null).map(build);
 }
+
+/** 既定で隠す組（ユーザーの要望 2026-12-12、ADR 0055 追記 6）：数が多く画面を埋める小さな天体。木のチェックで出せる */
+export const DEFAULT_HIDDEN_GROUPS: readonly TreeGroupKey[] = ['small', 'comets', 'probes', 'artificial'];
+
+/** 既定で隠す天体の ID（組 DEFAULT_HIDDEN_GROUPS に入る天体とその子孫） */
+export function defaultHiddenIds(rows: readonly TreeInput[]): Set<number> {
+  const out = new Set<number>();
+  const all = (n: TreeNode): void => {
+    out.add(n.id);
+    for (const g of n.groups) g.nodes.forEach(all);
+  };
+  const walk = (n: TreeNode): void => {
+    for (const g of n.groups) {
+      if (DEFAULT_HIDDEN_GROUPS.includes(g.key)) g.nodes.forEach(all);
+      else g.nodes.forEach(walk);
+    }
+  };
+  buildBodyTree(rows).forEach(walk);
+  return out;
+}

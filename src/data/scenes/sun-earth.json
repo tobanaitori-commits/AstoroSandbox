@@ -4,7 +4,7 @@
   "bodies": [
     {
       "id": 1,
-      "name": "",
+      "name": "Sun",
       "class": "star",
       "initialMass": 1,
       "ageYr": 4600000000.0,
@@ -21,7 +21,7 @@
     },
     {
       "id": 2,
-      "name": "",
+      "name": "Earth",
       "class": "planet",
       "mass": 3.003489e-06,
       "radius": 0.00915768291,
@@ -38,7 +38,7 @@
     },
     {
       "id": 3,
-      "name": "",
+      "name": "Solar Clock",
       "class": "probe",
       "position": [
         -0.000635059167,

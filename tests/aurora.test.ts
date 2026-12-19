@@ -109,3 +109,43 @@ describe('見え方の目安（真夜中）', () => {
     expect(auroraSightAtMidnight(magLatDeg(bodyVector(69.65, 18.96)), 5)).toBe('equatorward');
   });
 });
+
+describe('磁力線に沿った写像（ADR 0077）', () => {
+  it('基準の高さでは同じ緯度、上の点ほど足元は極側（磁力線は上ほど赤道側へ傾く）', async () => {
+    const { footprintMagLatDeg, dipDeg } = await import('../src/physics/aurora');
+    expect(footprintMagLatDeg(67, 110)).toBeCloseTo(67, 9);
+    expect(footprintMagLatDeg(67, 250)).toBeGreaterThan(67);
+    expect(footprintMagLatDeg(-67, 250)).toBeLessThan(-67);
+    // 足元 67° の磁力線を 250 km で 66.5°くらい（数十 km 赤道側）
+    const lat250 = (Math.acos(Math.cos((67 * Math.PI) / 180) * Math.sqrt(6621 / 6481)) * 180) / Math.PI;
+    expect(footprintMagLatDeg(lat250, 250)).toBeCloseTo(67, 9);
+    // トロムソ（地磁気緯度約 67°）の伏角は約 78°（実際は 78°）
+    expect(dipDeg(67)).toBeGreaterThan(77);
+    expect(dipDeg(67)).toBeLessThan(79);
+  });
+});
+
+describe('サブストーム（ADR 0077）', () => {
+  it('成長 → 拡大 → 回復の順で 1 周し、境で明るさ・広がり・脈動が続く', async () => {
+    const { substormState, SUBSTORM_GROWTH_S, SUBSTORM_EXPANSION_S, SUBSTORM_CYCLE_S } = await import('../src/physics/aurora');
+    expect(substormState(10, 4).phase).toBe('growth');
+    expect(substormState(SUBSTORM_GROWTH_S + 10, 4).phase).toBe('expansion');
+    expect(substormState(SUBSTORM_GROWTH_S + SUBSTORM_EXPANSION_S + 10, 4).phase).toBe('recovery');
+    const e = 1e-6;
+    for (const tb of [SUBSTORM_GROWTH_S + SUBSTORM_EXPANSION_S, SUBSTORM_CYCLE_S]) {
+      const a = substormState(tb - e, 4);
+      const b = substormState(tb + e, 4);
+      expect(b.boost).toBeCloseTo(a.boost, 3);
+      expect(b.polewardDeg).toBeCloseTo(a.polewardDeg, 3);
+      expect(b.pulsation).toBeCloseTo(a.pulsation, 3);
+      expect(b.eqShiftDeg).toBeCloseTo(a.eqShiftDeg, 3);
+    }
+  });
+  it('オンセットの 20 秒後には成長相の 2 倍より明るく、嵐ほど大きい。脈動は回復相の後半', async () => {
+    const { substormState, SUBSTORM_GROWTH_S, SUBSTORM_EXPANSION_S, SUBSTORM_RECOVERY_S } = await import('../src/physics/aurora');
+    expect(substormState(SUBSTORM_GROWTH_S + 20, 4).boost).toBeGreaterThan(2.5);
+    expect(substormState(SUBSTORM_GROWTH_S + 20, 8).boost).toBeGreaterThan(substormState(SUBSTORM_GROWTH_S + 20, 2).boost);
+    expect(substormState(SUBSTORM_GROWTH_S + SUBSTORM_EXPANSION_S + 0.8 * SUBSTORM_RECOVERY_S, 4).pulsation).toBe(1);
+    expect(substormState(SUBSTORM_GROWTH_S + 30, 4).pulsation).toBe(0);
+  });
+});

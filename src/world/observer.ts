@@ -89,7 +89,7 @@ export function parseObserver(raw: unknown, ids: ReadonlySet<number>): SceneObse
   };
   if (mode === 'fall' && raw.split === true) obs.split = true;
   if (mode === 'orbit' && finite(raw.phaseDeg) && raw.phaseDeg !== 0) obs.phaseDeg = raw.phaseDeg;
-  if (mode === 'orbit' && raw.surface === true) obs.surface = true;
+  if ((mode === 'orbit' || mode === 'hover') && raw.surface === true) obs.surface = true;
   return obs;
 }
 
@@ -106,6 +106,9 @@ export function observerRadiusRange(mode: SceneObserver['mode'], kind: ObserverB
 }
 
 export function clampObserverRadius(obs: SceneObserver, kind: ObserverBodyKind, chi: number, starRadiusRs: number): number {
+  if (obs.mode === 'hover' && obs.surface && kind === 'neutron_star' && starRadiusRs > 0) {
+    return starRadiusRs * SURFACE_MARGIN;
+  }
   const r = observerRadiusRange(obs.mode, kind, chi, starRadiusRs);
   return Math.max(r.min, Math.min(r.max, obs.radiusRs));
 }
@@ -355,6 +358,27 @@ export function observerLookBasis(dir: Float64Vec3, yaw: number, pitch: number):
     cp * (Math.cos(yaw) * f0[2] + Math.sin(yaw) * r0[2]) + Math.sin(pitch) * u0[2],
   ]);
   const right = normalize(cross(fwd, u0));
+  return { fwd, right, up: cross(right, fwd) };
+}
+
+/**
+ * 中性子星の表面に立つ一人称視線の基底：dir = 局所の天頂（+up）。
+ * yaw = 0・pitch = 0 で北向き水平線（+y を接平面へ射影した向き、極付近は +x）を向き、
+ * yaw が増えると東へ、pitch > 0 で天頂、pitch < 0 で足元の地殻を見下ろす。
+ */
+export function nsSurfaceLookBasis(dir: Float64Vec3, yaw: number, pitch: number): { fwd: Float64Vec3; right: Float64Vec3; up: Float64Vec3 } {
+  const up = normalize(dir);
+  const ref: Float64Vec3 = Math.abs(up[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0];
+  const d = ref[0] * up[0] + ref[1] * up[1] + ref[2] * up[2];
+  const north = normalize([ref[0] - d * up[0], ref[1] - d * up[1], ref[2] - d * up[2]]);
+  const east = normalize(cross(north, up));
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const horiz: Float64Vec3 = [cy * north[0] + sy * east[0], cy * north[1] + sy * east[1], cy * north[2] + sy * east[2]];
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const fwd = normalize([cp * horiz[0] + sp * up[0], cp * horiz[1] + sp * up[1], cp * horiz[2] + sp * up[2]]);
+  const right = normalize(cross(horiz, up));
   return { fwd, right, up: cross(right, fwd) };
 }
 
