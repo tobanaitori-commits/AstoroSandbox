@@ -5,9 +5,12 @@ import {
   CYCLONE_LAT_JITTER_RAD,
   CYCLONE_LAT_RAD,
   GLSL_CLOUD_WEATHER,
+  CYCLONE_SPIRAL_B,
   ZONAL_SHEAR,
   cycloneCenter,
   cycloneTwist,
+  spiralArm,
+  stormField,
   fromLonLat,
   lonLat,
   tangentGradient,
@@ -73,6 +76,28 @@ describe('温帯低気圧', () => {
   });
 });
 
+describe('渦巻きの腕と嵐の場（ADR 0105）', () => {
+  it('らせんの腕：中へ向かうほど北半球は反時計回り、南半球は時計回りに巻く', () => {
+    for (const hemi of [1, -1]) {
+      const crest = (x: number) => -hemi * CYCLONE_SPIRAL_B * Math.log(x);
+      for (const x of [0.3, 0.8, 1.5]) expect(spiralArm(crest(x), x, hemi, 1, CYCLONE_SPIRAL_B)).toBeCloseTo(1, 9);
+      expect(Math.sign(crest(0.3) - crest(0.8))).toBe(hemi);
+    }
+  });
+
+  it('台風は入れない：熱帯（緯度 18°）は雲の量も読む位置も変わらない', () => {
+    for (let lon = 0; lon < 6.28; lon += 0.2) {
+      for (const lat of [18, -18, 1]) {
+        const p = fromLonLat(lon, lat * deg);
+        const f = stormField(p, 0.37);
+        // 温帯低気圧の裾がわずかに届くだけ
+        expect(Math.abs(f.boost)).toBeLessThan(0.02);
+        for (let i = 0; i < 3; i++) expect(f.p[i]).toBeCloseTo(p[i], 2);
+      }
+    }
+  });
+});
+
 describe('雲頂の擬似法線の勾配', () => {
   it('画面の微分から接平面の勾配を戻す（斜めの基底でも）。退化なら 0', () => {
     const n: V3 = [0, 0, 1];
@@ -95,5 +120,6 @@ describe('GLSL', () => {
     expect(GLSL_CLOUD_WEATHER).toContain(ZONAL_SHEAR.toFixed(8));
     expect(GLSL_CLOUD_WEATHER).toContain(CYCLONE_LAT_RAD.toFixed(8));
     expect(GLSL_CLOUD_WEATHER).toContain('cwTangentGradient');
+    expect(GLSL_CLOUD_WEATHER).toContain('cwStorms');
   });
 });

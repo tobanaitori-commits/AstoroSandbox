@@ -20,6 +20,7 @@
  *   - 地形・海陸・雲の模様：fBm の演出 [ILLUSTRATIVE]。惑星ごとに uSeed でずらす
  */
 import { SKY_BODY_MAX } from '../sandbox/skyBodies';
+import { CITY_ROOF_M } from '../../world/standSite';
 import { GLSL_EARTH } from './earthTexture';
 import { GLSL_MOON } from './moonTexture';
 import { GLSL_PLANET_MAPS } from './planetMapTexture';
@@ -27,6 +28,7 @@ import { RING_TAU } from '../compact/compactShaders';
 import { GLSL_ICE_GIANT } from '../compact/iceGiantGlsl';
 import { CLOUD_EDGE, GLSL_CLOUD_AMOUNT } from './cloudAmount';
 import { GLSL_CLOUD_WEATHER } from './cloudWeather';
+import { GLSL_STRATOCUMULUS } from './stratocumulus';
 import { AURORA_SPACE_GAIN, AURORA_STEPS_SPACE, GLSL_AURORA } from './auroraGlsl';
 import { AURORA_BOTTOM_KM } from '../../physics/aurora';
 import { EARTH_ATMOSPHERE, GAS_GIANT_ATMOSPHERE, ICE_GIANT_ATMOSPHERE, MARS_ATMOSPHERE, VENUS_CLOUD_TOP_ATMOSPHERE, type AtmosphereParams } from '../../physics/atmosphereScattering';
@@ -154,9 +156,15 @@ vec3 bumpNormal(vec3 n, vec3 grad, float s) {
 
 /** 大気のある区分：地表の照度（直射 + 天空照度の表）と、視線の大気遠近法（ADR 0027 V3 第 2 段） */
 const ATMO_HELPERS = /* glsl */ `
+// 高さのある点 p（中心から、半径の単位）の面の照度。太陽の透過率はその点の高さで求めるので、高い峰ほど地平線の下の太陽まで見える
+// （観測者の所で日が沈んでも峰だけ夕日に染まる：アルペングロー）。sunSh は地形の影（直達光だけに掛ける）
+vec3 groundIllumAt(vec3 p, vec3 nb, vec3 sunDir, float sunSh) {
+  vec3 n = normalize(p);
+  vec3 sunAt = at_sunTransmittance(p, sunDir);
+  return sunAt * max(dot(nb, sunDir), 0.0) * sunSh + at_skyIrradiance(dot(n, sunDir)) * at_skyVis(p, sunDir);
+}
 vec3 groundIllum(vec3 n, vec3 nb, vec3 sunDir) {
-  vec3 sunAt = at_sunTransmittance(n * 1.00002, sunDir);
-  return sunAt * max(dot(nb, sunDir), 0.0) + at_skyIrradiance(dot(n, sunDir)) * at_skyVis(n * 1.00002, sunDir);
+  return groundIllumAt(n * 1.00002, nb, sunDir, 1.0);
 }
 // 地表の放射輝度は albedo·E·SUN_E（1/π を SUN_E に含めた単位）なので、空の放射輝度 L は π·SUN_E を掛ける。
 // 地表に立つときのシェーダー（AERIAL_DEFERRED）は、main が空の散乱と同じ 1 回の at_scatter でまとめて掛ける（ADR 0053：
@@ -401,13 +409,14 @@ function cloudGlsl(regime: PlanetRegime): string {
   return /* glsl */ `
 ${GLSL_CLOUD_AMOUNT}
 ${GLSL_CLOUD_WEATHER}
+${regime === 'temperate' ? GLSL_STRATOCUMULUS : ''}
 const float CLOUD_H = 0.0016;
-// 雲の模様（cloudWeather.ts）：温帯低気圧のねじれ → 帯状の風のずれ（経度を緯度で回す）→ 2 段のドメインワーピング → fBm。
+// 雲の模様（cloudWeather.ts）：温帯低気圧と台風のねじれ・目・らせんの帯（ADR 0105）→ 帯状の風のずれ（経度を緯度で回す）→ 2 段のドメインワーピング → fBm。
 // 緯度ごとの多さ（熱帯収束帯・亜熱帯の晴れ・嵐の通り道）を足す。veil は巻雲のための歪んだ位置 wq を返す
 float cloudPattern(vec3 n, out vec3 wq) {
   vec3 cq = rotY(n, -(uSpin * 1.04 + 0.002 * uTime));
-  float core;
-  cq = cwCycloneTwist(cq, uSeed.x, core);
+  float core, storm;
+  cq = cwStorms(cq, uSeed.x, core, storm);
   cq = rotY(cq, cwZonalShear(asin(clamp(cq.y, -1.0, 1.0))));
   vec3 p = cq * 0.8 + uSeed.yzx;
   vec2 w1 = vec2(p1FbmRot(p, 3), p1FbmRot(p + 5.2, 3)) - 0.5;
@@ -416,11 +425,12 @@ float cloudPattern(vec3 n, out vec3 wq) {
   wq = cq + vec3(w1.x, 0.5 * (w1.x + w1.y), w1.y) * 0.35 + vec3(w2.y, 0.5 * (w2.x - w2.y), w2.x) * 0.45;
   float c = p1FbmRot(vec3(wq.x, wq.y * 1.8, wq.z) * 0.6 + uSeed, 6);
   c += 0.12 * (p1FbmRot(wq * 3.4 + uSeed.zxy, 4) - 0.5);
-  return c + cloudLatitudeBias(asin(clamp(n.y, -1.0, 1.0))) + 0.05 * core;
+  return c + cloudLatitudeBias(asin(clamp(n.y, -1.0, 1.0))) + storm;
 }
 // 厚い雲（積雲・層積雲・前線の雲）の量：観測地のまわりだけ雲の量のスライダー（uCloudAmount、既定 0.5 = そのまま）で動かす
 float cloudCoverW(vec3 n, out vec3 wq) {
   float pat = cloudPattern(n, wq);
+  float deck = 0.0;
   ${
     regime === 'temperate'
       ? `// 地球の画像があれば、明るい乾燥地（砂漠：サハラの雲量は 10〜20%）で雲を減らす [APPROXIMATION]
@@ -428,10 +438,20 @@ float cloudCoverW(vec3 n, out vec3 wq) {
     vec4 es = earthSampleLod(rotY(n, -uSpin), 3.0);
     float desert = (1.0 - es.a) * smoothstep(0.12, 0.3, dot(es.rgb, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(0.85, 1.2, es.r / max(es.b, 1e-3) * 0.5);
     pat -= 0.16 * desert;
+    // 大陸の西岸沖の層積雲（ADR 0107、stratocumulus.ts）：海の上だけ。閉じた細胞の明暗のむらを付ける
+    deck = scDeck(rotY(n, -uSpin)) * smoothstep(0.4, 0.9, es.a);
   }`
       : ''
   }
   float c = smoothstep(${regime === 'icy' ? '0.56, 0.74' : '0.5, 0.63'}, pat);
+  // 散らばる小さな積雲（ADR 0106）：貿易風の積雲・晴天積雲・層積雲のちぎれ。亜熱帯の海を含めどの緯度にも細かく散らばり、
+  // 厚い雲の少ない所でも海が真っ青にならない。大きな模様の少し多い所に寄せる [ILLUSTRATIVE]
+  float sc = p1FbmRot(wq * 16.0 + uSeed.yxz * 3.0, 3) + 0.6 * (pat - 0.5);
+  c = max(c, 0.35 * smoothstep(0.6, 0.74, sc));
+  if (deck > 0.01) {
+    float cells = smoothstep(0.3, 0.7, p1FbmRot(rotY(n, -uSpin) * 90.0 + uSeed.zxy, 3));
+    c = max(c, smoothstep(0.15, 0.6, deck) * (0.55 + 0.35 * cells));
+  }
   return cloudAmountLocal(c, rotY(n, -uSpin));
 }
 float cloudCover(vec3 n) {
@@ -496,7 +516,7 @@ ${surface(regime)}
   if (uSelfRing > 0.5 && abs(uSunDir.y) > 1e-3) {
     float sSelf = -n.y / uSunDir.y;
     if (sSelf > 0.0) {
-      float shSelf = exp(-ringTauScaled(length(n.xz + sSelf * uSunDir.xz), 0.0, uSelfRingParams) / abs(uSunDir.y));
+      float shSelf = exp(-ringTauScaled(length(n.xz + sSelf * uSunDir.xz), -0.02, uSelfRingParams) / abs(uSunDir.y));
       col *= mix(0.22, 1.0, shSelf);
     }
   }
@@ -798,7 +818,7 @@ void main() {
   // 立っている惑星自身の環の影（shadeGround と同じ）：地面の色には地面のプログラムで掛かっている
   if (uSelfRing > 0.5 && abs(uSunDir.y) > 1e-3) {
     float sSelf = -n.y / uSunDir.y;
-    if (sSelf > 0.0) cl *= mix(0.22, 1.0, exp(-ringTauScaled(length(n.xz + sSelf * uSunDir.xz), 0.0, uSelfRingParams) / abs(uSunDir.y)));
+    if (sSelf > 0.0) cl *= mix(0.22, 1.0, exp(-ringTauScaled(length(n.xz + sSelf * uSunDir.xz), -0.02, uSelfRingParams) / abs(uSunDir.y)));
   }
   ${
     atmo
@@ -925,7 +945,8 @@ void main() {
  *   観測者と雲の間は大気遠近法（雲の重みつき平均の距離までの散乱と透過率）。
  */
 const SURFACE_CLOUDS_GLSL = /* glsl */ `
-const float CL_BASE = 1.5;
+// 雲底 [km]：層状の雲（天気の選択、ADR 0094）の覆い方とともに 1.5 km から 0.7 km へ下がる（weather.overcastBaseKm）
+#define CL_BASE (1.5 - 0.8 * uOvercast)
 const float CL_TOP = 4.5;
 const float CL_SIGMA = 40.0;
 const float CL_MAXDIST = 70.0;
@@ -974,7 +995,7 @@ vec4 clTower(vec2 xy) {
   if (conv <= 1e-3) return vec4(1e9, 0.0, CL_TOP, 0.0);
   vec2 cell = floor(xy / CB_CELL);
   vec2 sd = cell + uSeed.xy * 7.0;
-  if (clHash(sd) > CB_TOWER_PROB * conv) return vec4(1e9, 0.0, CL_TOP, 0.0);
+  if (clHash(sd) > CB_TOWER_PROB * conv * (1.0 + 2.0 * uStorm)) return vec4(1e9, 0.0, CL_TOP, 0.0);
   vec2 ctr = (cell + 0.5 + (vec2(clHash(sd + 1.3), clHash(sd + 2.7)) - 0.5) * 0.27) * CB_CELL;
   float su = clHash(sd + 4.1);
   float strength = conv * (0.3 + 0.7 * su * su);
@@ -1007,6 +1028,15 @@ float clDensity(vec3 lp, float cover, bool detail) {
     float hShape = smoothstep(0.0, 0.08, h01) * smoothstep(1.0, 0.45, h01);
     d = clamp((shape * hShape - (1.0 - c)) / CL_EDGE, 0.0, 1.0);
   }
+  // 層状の雲（乱層雲・層積雲、天気の選択 ADR 0094）：雲底は形のノイズで少し波打ち、雲頂の手前で薄れる。
+  // 覆い方 uOvercast が 1 で切れ目なし、0.6 ほどで形の値の低い所に切れ間 [ILLUSTRATIVE の形]
+  float ns = 0.0;
+  if (uOvercast > 0.0 && h01 < 1.0) {
+    float sb = smoothstep(0.0, 0.18, h01 - 0.12 * (1.0 - shape));
+    float st = smoothstep(1.0, 0.75, h01);
+    ns = clamp((sb * st * (0.35 + 0.65 * shape) - 0.9 * (1.0 - uOvercast)) / 0.25, 0.0, 1.0);
+    d = max(d, ns);
+  }
   // 入道雲の塔：半径は中ほどで膨らみ、頂は丸く、強い塔は頂の下 1.5 km でかなとこに広がる。雲の量のスライダーが小さくても立つ
   float tv = 0.0;
   float anv = 0.0;
@@ -1032,6 +1062,8 @@ float clDensity(vec3 lp, float cover, bool detail) {
     float ero = mix(1.0 - hf, hf, max(smoothstep(0.1, 0.5, clamp(h01, 0.0, 1.0)), tv));
     // かなとこは削りを弱く（なめらかな繊維状の広がり）
     float k = mix(0.42, 0.3, anv);
+    // 層状の雲は削りを弱く（穴だらけにしない）
+    k = mix(k, 0.12, step(d, ns));
     d = clamp((d - k * ero) / (1.0 - k * ero), 0.0, 1.0);
   }
   return d;
@@ -1149,6 +1181,8 @@ vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float 
     // 空からの光：上ほど明るく、下も空の半分は見えている（下限 0.5）。下からは地面の照り返し
     vec3 amb = at_skyIrradiance(dot(normalize(P), uSunDir)) * at_skyVis(normalize(P), uSunDir) * SUN_E * starColor() * mix(0.5, 1.0, h01)
       + groundUp * (1.0 - h01);
+    // 層状の雲が空を覆うと、雲の下の方を照らすのは青空ではなく雲を抜けた光（地面の照り返しも同じく減る）[APPROXIMATION]
+    amb *= mix(1.0, mix(0.25, 1.0, h01), uOvercast);
     // 厚い雲の層を拡散して抜けてくる光（two-stream、保存散乱で T ≈ 1 / (1 + 0.75 (1 − g) τ)、g = 0.85）。
     // 上の雲の光学的厚さ τ は今の密度 × 雲頂までの高さ。オクターブ近似（S）は数 km の先で光が尽きて、曇り空の雲底が暗い青になった
     // ので、その分を等方な拡散光として足す（薄い所では重ならないよう 1 − e^(−0.1 τ) で入れる）[APPROXIMATION]
@@ -1162,12 +1196,84 @@ vec3 surfaceClouds(vec3 ro, vec3 rd, vec3 east, vec3 north, vec3 col, out float 
     wSum += T * (1.0 - tr);
     T *= tr;
   }
+  // 透過 2% で打ち切ったときは不透明に（残りの 2% から後ろの太陽の円盤が漏れ、厚い雨雲の向こうに太陽が透けた、ADR 0094）
+  if (T < 0.02) T = 0.0;
   cloudA = 1.0 - T;
   if (wSum <= 0.0) return col;
   // 大気遠近法：雲の重みつき平均の距離まで
   vec3 tva;
   vec3 insa = at_scatter(ro, rd, 0.0, tSum / wSum, uSunDir, max(uAtmoSteps / 2, 4), 2, tva);
   return col * T + (L * tva + insa * SUN_E * AT_PI * starColor() * cloudA) * gEyeGain;
+}
+
+// ── 雨の日の重ね描き（天気の選択、ADR 0094。式は weather.ts）──────────────
+// 雲底より下にいるとき、地面と空に重ねる：層状の雲の下の暗さ（地面）・雨と湿った空気のかすみ・目の前の雨の筋。
+// 重ね方：色 = 下の色 × a + rgb（雲のプログラムの合成と同じ形）
+// 雲を抜けて雲の下を満たす拡散光の放射輝度：two-stream の透過 1 / (1 + 0.1125 τ) × (太陽の直達 μ₀ / π + 空の光)。雲を抜けた光は白っぽい [APPROXIMATION]
+vec3 wxLight(vec3 ro) {
+  vec3 up = normalize(ro);
+  float mu0 = dot(up, uSunDir);
+  vec3 sunCol = SUN_E * AT_PI * starColor();
+  vec3 E = at_sunTransmittance(ro, uSunDir) * sunCol * max(mu0, 0.0) / AT_PI + at_skyIrradiance(mu0) * SUN_E * starColor();
+  float Tc = mix(1.0, 1.0 / (1.0 + 0.1125 * uOvercastTau), uOvercast);
+  vec3 L = E * Tc;
+  return mix(L, vec3(dot(L, vec3(0.2126, 0.7152, 0.0722))), 0.75 * uOvercast);
+}
+// 目の前の雨の筋（0〜1）：落ちる雨粒の像。距離 1.5・3.9・10 m の 3 層、落下 8 m/s の角速度 8/d [rad/s] を 0.03 s だけ引き伸ばす。
+// 鉛直の筋は透視で天頂・天底に集まるので、方位の列に沿って並べる（天頂・天底の近くは消す）[ILLUSTRATIVE の形]
+float wxStreaks(vec3 rd, vec3 up, vec3 east, vec3 north, float skyFp) {
+  float el = asin(clamp(dot(rd, up), -1.0, 1.0));
+  float az = atan(dot(rd, east), dot(rd, north));
+  float ce = max(cos(el), 0.05);
+  float s = 0.0;
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    float dist = 1.5 * pow(2.6, fk);
+    float om = 8.0 / dist;
+    float len = om * 0.03;
+    float cellH = len * 2.4;
+    float colW = 0.05 / pow(2.0, fk);
+    float y = (el + om * uRainClock) / cellH;
+    // 風で少し斜めに
+    float x = (az + 0.12 * (el + om * uRainClock)) / colW;
+    vec2 id = floor(vec2(x, y)) + vec2(17.0 * fk, 31.0 * fk);
+    vec2 f = fract(vec2(x, y));
+    float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+    if (h > 0.25 + 0.4 * uRainStreak) continue;
+    float xo = 0.2 + 0.6 * fract(h * 13.7);
+    float y0 = 0.6 * fract(h * 71.3);
+    float lu = len / cellH;
+    float u = (f.y - y0) / lu;
+    float my = smoothstep(0.0, 0.3, u) * smoothstep(1.0, 0.55, u);
+    float px = skyFp / (colW * ce);
+    float hw = px * (k == 0 ? 1.1 : 0.7);
+    float mx = 1.0 - smoothstep(0.5 * hw, 1.5 * hw, abs(f.x - xo));
+    s += my * mx * (0.5 - 0.12 * fk);
+  }
+  return clamp(s, 0.0, 0.6) * uRainStreak * (1.0 - smoothstep(1.05, 1.4, abs(el)));
+}
+// groundKm：地面の画素はそこまでの距離 [km]、空の画素は負
+vec4 weatherOverlay(vec3 ro, vec3 rd, vec3 up, vec3 east, vec3 north, float groundKm, float skyFp) {
+  if (uRainBeta <= 0.0 && uOvercast <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+  float hKm = (length(ro) - 1.0) * uRadiusKm;
+  if (hKm > CL_BASE) return vec4(0.0, 0.0, 0.0, 1.0);
+  vec3 Lw = wxLight(ro) * gEyeGain;
+  // 地面：層状の雲の下では直達光がなく、拡散光だけ（下の色をまとめて暗くする）
+  float keep = groundKm >= 0.0 ? 1.0 - uOvercast * (1.0 - 1.0 / (1.0 + 0.1125 * uOvercastTau)) : 1.0;
+  // かすみ：雲底までの道のり（地面はその距離）、上限 60 km。光学的に厚い一様な散乱の層の放射輝度はまわりの拡散光と同じ
+  float sEl = dot(rd, up);
+  float base = max(CL_BASE - hKm, 0.05);
+  float path = groundKm >= 0.0 ? min(groundKm, 60.0) : (sEl <= base / 60.0 ? 60.0 : base / sEl);
+  float f = 1.0 - exp(-uRainBeta * path);
+  vec3 add = Lw * f;
+  keep *= 1.0 - f;
+  // 雨の筋：雨粒はまわりの光を集めて少し明るく見える
+  if (uRainStreak > 0.0) {
+    float st = wxStreaks(rd, up, east, north, skyFp);
+    add = add * (1.0 - st) + Lw * 1.6 * st;
+    keep *= 1.0 - st;
+  }
+  return vec4(add, keep);
 }
 
 // ── 薄明光線・反薄明光線（ADR 0045、crepuscular.ts と同じ式）──────────────
@@ -1187,21 +1293,20 @@ vec2 crepCloudSegment(vec3 Q, float rB, float rT) {
   }
   return vec2(a, b);
 }
-// 点 Q から太陽への雲の透過率（描いている雲だけ：観測者から CL_MAXDIST の外は surfaceClouds と同じく薄れる）
-float crepCloudVis(vec3 Q, vec3 ro, vec3 east, vec3 north) {
+// 点 Q から太陽への雲の透過率（描いている雲だけ：観測者から CL_MAXDIST の外は surfaceClouds と同じく薄れる）。
+// cover：雲の量の大きな模様（画素ごとに 1 回、crepuscularLoss で）。jv：区間の中の標本の位置（0..1、画素とフレームでずらす）
+float crepCloudVis(vec3 Q, vec3 ro, vec3 east, vec3 north, float cover, float jv) {
   float Rkm = uRadiusKm;
   vec2 seg = crepCloudSegment(Q, 1.0 + CL_BASE / Rkm, 1.0 + clLayerTop() / Rkm);
   if (seg.y <= seg.x) return 1.0;
   float b = min(seg.y, seg.x + 40.0 / Rkm);
-  float cover = cloudCover(normalize(Q + uSunDir * 0.5 * (seg.x + b)));
-  float sum = 0.0;
-  for (int k = 0; k < 3; k++) {
-    vec3 P = Q + uSunDir * mix(seg.x, b, (float(k) + 0.5) / 3.0);
-    vec3 off = (P - ro) * Rkm;
-    vec3 lp = vec3(dot(off, east), dot(off, north), (length(P) - 1.0) * Rkm);
-    sum += clDensity(lp, cover, false) * (1.0 - smoothstep(0.6, 1.0, length(lp.xy) / CL_MAXDIST));
-  }
-  return exp(-CL_SIGMA * sum * (b - seg.x) * Rkm / 3.0);
+  // 区間の中の 1 点（画素とフレームでずらし、TAA が平均する）。前は 3 点のループで、外の歩のループと入れ子になり
+  // FXC のコンパイルが約 11 秒重かった（ADR 0098）。exp の平均は平均の exp より大きいので、影は少し薄い [APPROXIMATION]
+  vec3 P = Q + uSunDir * mix(seg.x, b, jv);
+  vec3 off = (P - ro) * Rkm;
+  vec3 lp = vec3(dot(off, east), dot(off, north), (length(P) - 1.0) * Rkm);
+  float dens = clDensity(lp, cover, false) * (1.0 - smoothstep(0.6, 1.0, length(lp.xy) / CL_MAXDIST));
+  return exp(-CL_SIGMA * dens * (b - seg.x) * Rkm);
 }
 // 雲の影で空から欠ける光（太陽の放射照度 1、at_scatter の単散乱の項と同じ）。tMax は大気の上端まで
 vec3 crepuscularLoss(vec3 ro, vec3 rd, vec3 east, vec3 north, float tMax) {
@@ -1213,6 +1318,13 @@ vec3 crepuscularLoss(vec3 ro, vec3 rd, vec3 east, vec3 north, float tMax) {
   float pM = at_miePhase(mu);
   int N = clamp(uAtmoSteps * 2, 16, 32);
   float jit = fract(interleavedGradientNoise(gl_FragCoord.xy + 17.0) + 0.61803399 * mod(uFrame, 64.0));
+  // 雲の量の大きな模様は画素ごとに 1 回（道のりの中ほどの点から太陽の向きに雲の層の中ほど）。模様は数百 km より大きく、
+  // 影を落とす範囲（150 km）の中ではほとんど変わらない [APPROXIMATION]。前は歩ごとに求め、FXC のコンパイルが約 17 秒重かった（ADR 0098）
+  vec3 Qc = ro + rd * (0.3 * L);
+  vec2 segC = crepCloudSegment(Qc, 1.0 + CL_BASE / Rkm, 1.0 + clLayerTop() / Rkm);
+  float cover = cloudCover(normalize(segC.y > segC.x ? Qc + uSunDir * 0.5 * (segC.x + min(segC.y, segC.x + 40.0 / Rkm)) : Qc));
+  // 日食の見え方は観測者の所で 1 回（影の柱の範囲 150 km では月の影の中の位置はほとんど変わらない）[APPROXIMATION]
+  float eclV = at_eclipseVis(ro, uSunDir);
   vec3 od = vec3(0.0);
   vec3 loss = vec3(0.0);
   for (int i = 0; i < 32; i++) {
@@ -1230,10 +1342,10 @@ vec3 crepuscularLoss(vec3 ro, vec3 rd, vec3 east, vec3 north, float tMax) {
     // 太陽が十分高い所では、雲頂より上の空気に影は落ちない
     bool can = alt < clLayerTop() || dot(p, uSunDir) / r < 0.1;
     if (can) {
-      float vis = crepCloudVis(p, ro, east, north);
+      float vis = crepCloudVis(p, ro, east, north, cover, fract(jit * 7.31 + float(i) * 0.61803399));
       if (vis < 0.999) {
         vec3 tView = exp(-(od + 0.5 * ext));
-        loss += tView * at_sunTransmittance(p, uSunDir) * (AT_BR * d.x * pR + vec3(AT_BM_S * d.y * pM)) * (1.0 - vis) * dt;
+        loss += tView * at_sunTransmittanceE(p, uSunDir, eclV) * (AT_BR * d.x * pR + vec3(AT_BM_S * d.y * pM)) * (1.0 - vis) * dt;
       }
     }
     od += ext;
@@ -1262,9 +1374,17 @@ const SURFACE_CLOUDS = /* glsl */ `
  *   'stars'  ：空の画素の星空・流星だけ。空のプログラムの後に足す：色 = 下の色 + 星の光 × 下のアルファ
  *              （空のプログラムはアルファに「空の明るさへの順応 × 日食の月に隠れない割合 × 空の天体に隠れない割合」を書く）
  *   'water'  ：地面のうち湖面の画素だけ（水面に映る空・星・月）。地面のプログラムは湖面の画素を捨てる
+ * ADR 0054 追記 2（2026-12-19）：
+ *   'aurora' ：オーロラだけ。空のプログラムの後・星の前に足す：色 = 下の色 + オーロラ × 下のアルファ（空の画素は星と同じ割合、
+ *              地面の画素は反応マスク 1 − gReact ≈ 1）。アルファは下のまま
  */
-export type SurfacePass = 'all' | 'ground' | 'sky' | 'clouds' | 'stars' | 'water';
-const SURFACE_PASS_CODE: Record<SurfacePass, number> = { all: 0, ground: 1, sky: 2, clouds: 3, stars: 4, water: 5 };
+export type SurfacePass = 'all' | 'ground' | 'sky' | 'clouds' | 'stars' | 'water' | 'aurora' | 'features';
+const SURFACE_PASS_CODE: Record<SurfacePass, number> = { all: 0, ground: 1, sky: 2, clouds: 3, stars: 4, water: 5, aurora: 6, features: 7 };
+
+/** その風景に形（ビル・木・山並み）のプログラムがあるか（ADR 0101）：高原・湖畔・森林・都市 */
+export function surfaceHasFeatures(land: number): boolean {
+  return land === 1 || land === 2 || land === 3;
+}
 
 /** その区分に雲の層があるか（雲のプログラムを作るか） */
 export function regimeHasSurfaceClouds(regime: PlanetRegime): boolean {
@@ -1276,26 +1396,48 @@ export function regimeHasSurfaceWater(regime: PlanetRegime): boolean {
   return REGIME_ATMOSPHERE[regime] != null && regime !== 'gas' && regime !== 'ice';
 }
 
-/** 地表の空のプログラムの並び（ADR 0054）。出力を LDR に符号化するときは後から足し合わせられないので 1 本 */
-export function surfacePasses(regime: PlanetRegime, encodeLdr: boolean): SurfacePass[] {
+/**
+ * その風景に湖面・海面があるか（ADR 0054 追記 2）。land は風景の番号（standSite の LANDSCAPE_SHADER_INDEX：0 地平線・1 高原と湖畔・
+ * 2 森林・3 都市・5 水平線。4 は削った高地天文台、ADR 0097）。湖は高原・湖畔、海面は地球型の水平線だけ（main の lakeW と同じ条件）
+ */
+export function surfaceHasWater(regime: PlanetRegime, land: number): boolean {
+  return regimeHasSurfaceWater(regime) && (land === 1 || (regime === 'temperate' && land === 5));
+}
+
+/**
+ * 地表の空のプログラムの並び（ADR 0054）。出力を LDR に符号化するときは後から足し合わせられないので 1 本。
+ * 風景ごとに別のプログラム（ADR 0054 追記 2）：湖面のプログラムは湖・海のある風景だけ
+ */
+export function surfacePasses(regime: PlanetRegime, encodeLdr: boolean, land = 0): SurfacePass[] {
   if (encodeLdr) return ['all'];
   return [
     'ground',
-    ...(regimeHasSurfaceWater(regime) ? (['water'] as const) : []),
+    ...(surfaceHasWater(regime, land) ? (['water'] as const) : []),
+    ...(surfaceHasFeatures(land) ? (['features'] as const) : []),
     'sky',
+    'aurora',
     'stars',
     ...(regimeHasSurfaceClouds(regime) ? (['clouds'] as const) : []),
   ];
 }
 
-export function rockySurfaceFragment(regime: PlanetRegime, pass: SurfacePass = 'all'): string {
+/**
+ * land：風景の番号（surfaceHasWater を参照）。コンパイル時の定数 SF_LAND にして、使わない風景の形の判定（町・森・山並み）を
+ * プログラムから外す（ADR 0054 追記 2：1 本に全部の風景が入っていて、FXC のコンパイルが 1〜2 分かかった）
+ */
+export function rockySurfaceFragment(regime: PlanetRegime, pass: SurfacePass = 'all', landIn = 0): string {
+  // 星・空・オーロラ・地面のプログラムは風景によらない 1 本（ADR 0097・0098・0101）：建物・木・山の画素は、後から描く風景の形のプログラムが
+  // 上書きする。地面の足もとの違い（湖岸・草地・都市の道）は uLandscape で切り替える
+  const land = pass === 'stars' || pass === 'sky' || pass === 'aurora' || pass === 'ground' ? 0 : landIn;
   const atmo = REGIME_ATMOSPHERE[regime];
-  const water = regimeHasSurfaceWater(regime);
+  // 地面のプログラムは、湖・海のある区分なら（どの風景でも）湖面の画素を捨てる（湖面のプログラムが描く）
+  const water = pass === 'ground' ? regimeHasSurfaceWater(regime) : surfaceHasWater(regime, land);
   return /* glsl */ `
 #define AERIAL_DEFERRED
 #define SF_PASS ${SURFACE_PASS_CODE[pass]}
+#define SF_LAND ${Math.round(land)}
 // 地面の画素か：分けたプログラムでは定数にして、もう一方の枝をコンパイルしない
-#if SF_PASS == 1 || SF_PASS == 5
+#if SF_PASS == 1 || SF_PASS == 5 || SF_PASS == 7
 #define SF_GROUND(g) true
 #elif SF_PASS == 2 || SF_PASS == 4
 #define SF_GROUND(g) false
@@ -1305,10 +1447,22 @@ export function rockySurfaceFragment(regime: PlanetRegime, pass: SurfacePass = '
 // 湖面の画素か：水面のプログラムでは true、湖面を分ける区分の地面のプログラムでは false
 #if SF_PASS == 5
 #define SF_WATER(w) true
+#elif SF_PASS == 7
+// 風景の形のプログラム（ADR 0101）は湖面を描かない
+#define SF_WATER(w) false
 #elif SF_PASS == 1 && ${water ? 1 : 0}
+#define SF_WATER(w) false
+#elif ${water ? 0 : 1}
+// 湖・海のない風景（ADR 0054 追記 2）
 #define SF_WATER(w) false
 #else
 #define SF_WATER(w) (w)
+#endif
+// 球の地面の画素か（風景の形のプログラムでは定数 false にして、足もとの地面の枝をコンパイルしない、ADR 0101）
+#if SF_PASS == 7
+#define SF_FLAT(f) false
+#else
+#define SF_FLAT(f) (f == 0)
 #endif
 ${fragmentPrelude(regime)}
 ${GLSL_SKYFIELD}
@@ -1336,8 +1490,10 @@ uniform float uLayerFade;
 // 惑星の半径 [km]（雲の層・大気光の高さの尺度。ADR 0033 で高度を選べるようになるまでは 0.05 / uEyeH だった）
 uniform float uRadiusKm;
 uniform float uFrame;
-// 地上の風景（ADR 0034）：0 平原・1 海・2 山頂・3 町
+// 地上の風景の番号は SF_LAND（コンパイル時の定数、ADR 0054 追記 2）。uLandscape は使わない
 uniform float uLandscape;
+// オーロラのプログラムの描く側（0：空の画素、1：地面の画素、ADR 0098）
+uniform float uAuroraSide;
 ${regimeHasSurfaceClouds(regime) ? SURFACE_CLOUDS_GLSL : ''}
 in vec3 vDir;
 in vec3 vBody;
@@ -1564,21 +1720,15 @@ void sf_skyRing(int i, vec3 o, vec3 d, vec3 S, float ob, float pr, float dim, ou
   float r = length(q.xz);
   float dr = pr / max(abs(d.y), 0.05);
   vec4 rp = uSkyBRingParams[i];
-  float tau = ringTauScaled(r, 1.0 - smoothstep(0.004, 0.02, dr), rp);
+  float tau = ringTauScaled(r, dr, rp);
   if (tau <= 0.0) return;
   aR = clamp(1.0 - exp(-tau / max(abs(d.y), 0.08)), 0.0, 0.97);
   float mu = max(abs(d.y), 0.02);
   float mu0 = max(abs(S.y), 0.02);
   bool litSide = -d.y * S.y > 0.0;
   float cosTh = dot(d, S);
-  float fd = tau < 0.2 ? 0.35 : 0.03;
-  float g1 = 1.0 + 0.09 + 0.6 * cosTh;
-  float g2 = 1.0 + 0.49 - 1.4 * cosTh;
-  float wP = (1.0 - fd) * 0.55 * (1.0 - 0.09) / pow(max(g1, 1e-4), 1.5) + fd * 0.6 * (1.0 - 0.49) / pow(max(g2, 1e-4), 1.5);
-  float IF;
-  if (litSide) IF = wP * mu0 / (4.0 * (mu + mu0)) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
-  else if (abs(mu - mu0) < 1e-4) IF = wP * mu0 * tau / (4.0 * mu * mu) * exp(-tau / mu);
-  else IF = wP * mu0 / (4.0 * (mu - mu0)) * (exp(-tau / mu) - exp(-tau / mu0));
+  // 粒の反射率と塵の割合は環の種類ごと（ADR 0095）
+  float IF = ringIF(tau, mu, mu0, litSide, ringAlbedoPhase(tau, cosTh, rp));
   vec3 tint = ringTint(r, rp);
   // 近接描画の表示の係数 11 を、面の明るさの係数 1.15 で割って空の天体の尺度に [ILLUSTRATIVE]
   Lr = tint * (9.6 * IF * sf_ellShadow(q, S, ob)) * SUN_E * starColor();
@@ -1586,21 +1736,12 @@ void sf_skyRing(int i, vec3 o, vec3 d, vec3 S, float ob, float pr, float dim, ou
 }
 // 地図のある惑星（ADR 0050）：その天体の座標（uSkyBM、+y が自転軸）で扁平楕円体と環の面を光線で解く。
 // 面はランベルト反射、環は近接描画（compactShaders の ringFragment）と同じ単散乱の I/F と表示の係数、環と惑星の互いの影
-void sf_mapped(int i, vec3 ro, vec3 rd, float pa, inout vec3 L, inout float cover) {
+// 模様のある惑星（火星・木星・土星）の円盤：楕円体との交点（ADR 0051）。kP：覆う割合、Li：環の影を掛ける前の光、
+// tP：交点までの距離（赤道半径の単位、交わらなければ 1e9）、pRing：体の座標の交点（環の影は呼ぶ側で 1 回、ADR 0098）
+void sf_mappedDisc(int i, vec3 ro, float pa, float beta, float dim, float pr, vec3 o, vec3 d, vec3 S, float ob, out float kP, out vec3 Li, out float tP, out vec3 pRing) {
   float R = uSkyB[i].w;
   vec3 C = uSkyB[i].xyz;
   mat3 M = uSkyBM[i];
-  float lm = length(C - ro);
-  float beta = asin(min(1.0, R / lm));
-  float w = max(beta, pa);
-  float dim = min(1.0, (beta / w) * (beta / w));
-  // 1 画素の大きさ（赤道半径の単位）
-  float pr = pa / max(beta, 1e-9);
-  vec3 o = M * (ro - C) / R;
-  vec3 d = M * rd;
-  vec3 S = M * uSkyBSun[i];
-  float ob = uSkyBShape[i].x;
-  bool ringed = uSkyBShape[i].y > 0.5;
   float mode = uSkyBAlb[i].w;
   vec3 os = vec3(o.x, o.y / ob, o.z);
   vec3 ds = vec3(d.x, d.y / ob, d.z);
@@ -1611,10 +1752,11 @@ void sf_mapped(int i, vec3 ro, vec3 rd, float pa, inout vec3 L, inout float cove
   float h2 = dot(pc, pc);
   float disc = A * (1.0 - h2);
   float h = sqrt(h2);
-  float kP = clamp(0.5 + (1.0 - h) / pr, 0.0, 1.0) * dim;
+  kP = clamp(0.5 + (1.0 - h) / pr, 0.0, 1.0) * dim;
   float sq = sqrt(max(disc, 0.0)) / A;
-  float tP = -B / A - sq;
-  vec3 Li = vec3(0.0);
+  tP = -B / A - sq;
+  Li = vec3(0.0);
+  pRing = vec3(0.0, 1.0, 0.0);
   if (kP > 0.0 && tP > 0.0) {
     vec3 ps = pc - ds * sq;
     if (disc <= 0.0) ps = normalize(ps);
@@ -1630,129 +1772,118 @@ void sf_mapped(int i, vec3 ro, vec3 rd, float pa, inout vec3 L, inout float cove
       // 縞（平均の輝度は SATURN_MEAN_ALBEDO）
       a = pmSaturn(N.y) * (0.97 + 0.06 * p1Noise(vec3(N.y * 180.0, 0.3, 0.7)));
     }
-    float ringLight = 1.0;
-    if (ringed && abs(S.y) > 1e-3) {
-      float s = -p.y / S.y;
-      if (s > 0.0) ringLight = exp(-ringTauScaled(length(p.xz + s * S.xz), 0.0, uSkyBRingParams[i]) / abs(S.y));
-    }
     // 地図の平均は幾何アルベド p。ランベルト球の満ちた形の円盤の平均は (2/3)·a なので a = 1.5 p（ADR 0051。以前は 2/3 倍に暗かった）
-    Li = 1.5 * a * max(dot(N, S), 0.0) * ringLight * SUN_E * starColor();
+    Li = 1.5 * a * max(dot(N, S), 0.0) * SUN_E * starColor();
     // 衛星の影（体の座標 → 立っている天体の座標：M は直交行列）
     if (uMetN > 0) Li *= sf_pointShadows(ro, C + R * (transpose(M) * p), uSkyBSun[i]);
+    pRing = p;
   } else {
     kP = 0.0;
   }
-  // 環（y = 0 の面）
-  float aR = 0.0;
-  vec3 Lr = vec3(0.0);
-  float tR = -1.0;
-  if (ringed) sf_skyRing(i, o, d, S, ob, pr, dim, aR, Lr, tR);
-  bool ringBehind = kP > 0.0 && disc > 0.0 && tR > tP;
-  if (ringBehind) {
-    L = mix(L, Lr, aR);
-    L = mix(L, Li, kP);
-  } else {
-    L = mix(L, Li, kP);
-    L = mix(L, Lr, aR);
-  }
-  cover = max(cover, max(kP, aR));
+  if (disc <= 0.0) tP = 1e9;
 }
 float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
   L = vec3(0.0);
   float cover = 0.0;
-  // この中のノイズ（p1Noise・p1FbmRot）は暗黙の微分の texture なので、D3D では上限が定数のループでないとコンパイルできない
+  // この中のノイズ（p1Noise・p1FbmRot）は暗黙の微分の texture なので、D3D では上限が定数のループでないとコンパイルできない。
+  // 環・環の影・重ね方は模様のある惑星と同じ 1 か所で（FXC は呼ぶ場所ごとに複製する、ADR 0098）
   for (int i = 0; i < ${SKY_BODY_MAX}; i++) {
     if (i >= uSkyBN) break;
-    if (uSkyBAlb[i].w > 3.5) {
-      sf_mapped(i, ro, rd, pa, L, cover);
-      continue;
-    }
-    vec3 dm = uSkyB[i].xyz - ro;
+    vec3 C = uSkyB[i].xyz;
+    float R = max(uSkyB[i].w, 1e-9);
+    mat3 M = uSkyBM[i];
+    vec3 dm = C - ro;
     float lm = length(dm);
     vec3 c = dm / lm;
     // 小さい角は級数で（D3D11 の asin は小角で約 6e-5 rad ずれ、小さい円盤では大きさが何割も変わる。ADR 0029 追記 2026-12-16）
     float sbk = min(1.0, uSkyB[i].w / lm);
     float beta = sbk < 0.1 ? sbk * (1.0 + sbk * sbk * (0.16666667 + sbk * sbk * 0.075)) : asin(sbk);
-    float ang = atan(length(cross(rd, c)), dot(rd, c));
     // 画素より小さい円盤は面積の比で薄める（光の量を保つ）
     float w = max(beta, pa);
-    float k = clamp(0.5 + (w - ang) / pa, 0.0, 1.0) * min(1.0, (beta / w) * (beta / w));
+    float dim = min(1.0, (beta / w) * (beta / w));
+    // 1 画素の大きさ（赤道半径の単位）
+    float pr = pa / max(beta, 1e-9);
+    vec3 o = M * (ro - C) / R;
+    vec3 d = M * rd;
+    vec3 S = M * uSkyBSun[i];
+    float ob = uSkyBShape[i].x;
     bool ringed = uSkyBShape[i].y > 0.5;
     float aR = 0.0;
     vec3 Lr = vec3(0.0);
     float tR = -1.0;
-    if (ringed) {
-      float R = max(uSkyB[i].w, 1e-9);
-      mat3 M = uSkyBM[i];
-      float pr = pa / max(beta, 1e-9);
-      float dim = min(1.0, (beta / w) * (beta / w));
-      sf_skyRing(i, M * (ro - uSkyB[i].xyz) / R, M * rd, M * uSkyBSun[i], uSkyBShape[i].x, pr, dim, aR, Lr, tR);
+    if (ringed) sf_skyRing(i, o, d, S, ob, pr, dim, aR, Lr, tR);
+    float k = 0.0;
+    vec3 Li = vec3(0.0);
+    float tP = 1e9;
+    vec3 pRing = vec3(0.0, 1.0, 0.0);
+    if (uSkyBAlb[i].w > 3.5) {
+      sf_mappedDisc(i, ro, pa, beta, dim, pr, o, d, S, ob, k, Li, tP, pRing);
+    } else {
+      float ang = atan(length(cross(rd, c)), dot(rd, c));
+      k = clamp(0.5 + (w - ang) / pa, 0.0, 1.0) * dim;
+      if (k > 0.0) {
+        float q = clamp(ang / w, 0.0, 1.0);
+        vec3 perp = rd - c * dot(rd, c);
+        perp = length(perp) > 1e-9 ? normalize(perp) : vec3(0.0);
+        vec3 nm = normalize(-c * sqrt(1.0 - q * q) + perp * q);
+        vec3 Sd = uSkyBSun[i];
+        float mu0 = dot(nm, Sd);
+        float mu = max(dot(nm, -rd), 1e-3);
+        vec3 a = uSkyBAlb[i].rgb;
+        float mode = uSkyBAlb[i].w;
+        if (mode > 2.5) {
+          // 月（ADR 0041）：USGS の反射率と LOLA の地形（その天体の傾き・自転で回した座標）。Lommel–Seeliger と衝効果
+          vec3 tq = normalize(uSkyBM[i] * nm);
+          float m0 = max(mu0, 0.0);
+          if (uMoonOn > 0.5) {
+            float lod = clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0);
+            vec4 ms = moonSample(tq, lod);
+            a = vec3(ms.x) * vec3(1.03, 1.0, 0.95);
+            // 体固定の法線 → 立っている天体の座標系（uSkyBM は直交行列なので転置が逆）
+            vec3 nb = normalize(transpose(uSkyBM[i]) * ms.yzw);
+            // 地形の影（ADR 0043）：太陽の向きを体固定に
+            m0 = max(dot(nb, Sd), 0.0) * moonShadow(tq, normalize(uSkyBM[i] * Sd), lod, 0.00465);
+            mu = max(dot(nb, -rd), 1e-3);
+          }
+          float ph = acos(clamp(dot(Sd, -c), -1.0, 1.0));
+          float Bo = 1.0 / (1.0 + tan(0.5 * ph) / 0.06);
+          Li = a * SUN_E * starColor() * 2.0 * m0 / (m0 + mu) * (1.0 + Bo) / 1.1;
+        } else if (mode > 1.5) {
+          // 地球：Blue Marble（その天体の傾き・自転で回した座標）、雲の模様と大気の縁の青は演出 [ILLUSTRATIVE]
+          vec3 tq = normalize(uSkyBM[i] * nm);
+          if (uEarthOn > 0.5) {
+            float lod = clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0);
+            vec4 es = earthSampleLod(tq, lod);
+            a = mix(es.rgb * 0.85, vec3(0.008, 0.02, 0.042), es.a);
+          }
+          vec3 wq = tq + 0.35 * (vec3(p1FbmRot(tq * 1.1 + 7.3, 3), p1FbmRot(tq * 1.1 + 2.9, 3), p1FbmRot(tq * 1.1 + 5.1, 3)) - 0.5);
+          float cl = smoothstep(0.54, 0.72, p1FbmRot(vec3(wq.x, wq.y * 1.8, wq.z) * 1.2 + vec3(3.1, 1.7, 0.4), 5));
+          a = mix(a, vec3(0.7), cl);
+          Li = a * max(mu0, 0.0) * SUN_E * starColor();
+          // 夜の街の明かり（ADR 0041）
+          if (uEarthOn > 0.5) Li += cityNightDisplay(earthLights(tq, clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0)) * SUN_E * (1.0 - 0.85 * cl), mu0);
+          float limb = pow(1.0 - mu, 3.0);
+          Li += vec3(0.1, 0.22, 0.55) * 0.12 * smoothstep(-0.15, 0.3, mu0) * (0.3 + 2.0 * limb) * SUN_E * starColor();
+        } else if (mode > 0.5) {
+          float m0 = max(mu0, 0.0);
+          Li = a * SUN_E * starColor() * 2.0 * m0 / (m0 + mu);
+        } else {
+          Li = a * max(mu0, 0.0) * SUN_E * starColor();
+        }
+        // 立っている惑星の影（月食）。暗くなった円盤は目の順応で明るさを圧縮して見せる（輝度の 0.25 乗）[ILLUSTRATIVE]
+        vec3 sh = sf_planetShadow(uSkyB[i].xyz + nm * uSkyB[i].w);
+        float shl = dot(sh, vec3(0.2126, 0.7152, 0.0722));
+        if (shl < 0.9999) Li *= sh * pow(max(shl, 1e-6), -0.75);
+        pRing = M * nm;
+        tP = lm / R - sqrt(max(0.0, 1.0 - q * q));
+      }
     }
     if (k <= 0.0 && aR <= 0.0) continue;
-    float q = clamp(ang / w, 0.0, 1.0);
-    vec3 Li = vec3(0.0);
-    if (k > 0.0) {
-      vec3 perp = rd - c * dot(rd, c);
-      perp = length(perp) > 1e-9 ? normalize(perp) : vec3(0.0);
-      vec3 nm = normalize(-c * sqrt(1.0 - q * q) + perp * q);
-      vec3 Sd = uSkyBSun[i];
-      float mu0 = dot(nm, Sd);
-      float mu = max(dot(nm, -rd), 1e-3);
-      vec3 a = uSkyBAlb[i].rgb;
-      float mode = uSkyBAlb[i].w;
-      if (mode > 2.5) {
-        // 月（ADR 0041）：USGS の反射率と LOLA の地形（その天体の傾き・自転で回した座標）。Lommel–Seeliger と衝効果
-        vec3 tq = normalize(uSkyBM[i] * nm);
-        float m0 = max(mu0, 0.0);
-        if (uMoonOn > 0.5) {
-          float lod = clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0);
-          vec4 ms = moonSample(tq, lod);
-          a = vec3(ms.x) * vec3(1.03, 1.0, 0.95);
-          // 体固定の法線 → 立っている天体の座標系（uSkyBM は直交行列なので転置が逆）
-          vec3 nb = normalize(transpose(uSkyBM[i]) * ms.yzw);
-          // 地形の影（ADR 0043）：太陽の向きを体固定に
-          m0 = max(dot(nb, Sd), 0.0) * moonShadow(tq, normalize(uSkyBM[i] * Sd), lod, 0.00465);
-          mu = max(dot(nb, -rd), 1e-3);
-        }
-        float ph = acos(clamp(dot(Sd, -c), -1.0, 1.0));
-        float Bo = 1.0 / (1.0 + tan(0.5 * ph) / 0.06);
-        Li = a * SUN_E * starColor() * 2.0 * m0 / (m0 + mu) * (1.0 + Bo) / 1.1;
-      } else if (mode > 1.5) {
-        // 地球：Blue Marble（その天体の傾き・自転で回した座標）、雲の模様と大気の縁の青は演出 [ILLUSTRATIVE]
-        vec3 tq = normalize(uSkyBM[i] * nm);
-        if (uEarthOn > 0.5) {
-          float lod = clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0);
-          vec4 es = earthSampleLod(tq, lod);
-          a = mix(es.rgb * 0.85, vec3(0.008, 0.02, 0.042), es.a);
-        }
-        vec3 wq = tq + 0.35 * (vec3(p1FbmRot(tq * 1.1 + 7.3, 3), p1FbmRot(tq * 1.1 + 2.9, 3), p1FbmRot(tq * 1.1 + 5.1, 3)) - 0.5);
-        float cl = smoothstep(0.54, 0.72, p1FbmRot(vec3(wq.x, wq.y * 1.8, wq.z) * 1.2 + vec3(3.1, 1.7, 0.4), 5));
-        a = mix(a, vec3(0.7), cl);
-        Li = a * max(mu0, 0.0) * SUN_E * starColor();
-        // 夜の街の明かり（ADR 0041）
-        if (uEarthOn > 0.5) Li += cityNightDisplay(earthLights(tq, clamp(log2(1300.0 / max(2.0 * beta / pa, 1.0)), 0.0, 8.0)) * SUN_E * (1.0 - 0.85 * cl), mu0);
-        float limb = pow(1.0 - mu, 3.0);
-        Li += vec3(0.1, 0.22, 0.55) * 0.12 * smoothstep(-0.15, 0.3, mu0) * (0.3 + 2.0 * limb) * SUN_E * starColor();
-      } else if (mode > 0.5) {
-        float m0 = max(mu0, 0.0);
-        Li = a * SUN_E * starColor() * 2.0 * m0 / (m0 + mu);
-      } else {
-        Li = a * max(mu0, 0.0) * SUN_E * starColor();
-      }
-      if (ringed) {
-        vec3 pLoc = uSkyBM[i] * nm;
-        vec3 sLoc = uSkyBM[i] * Sd;
-        if (abs(sLoc.y) > 1e-3) {
-          float sHit = -pLoc.y / sLoc.y;
-          if (sHit > 0.0) Li *= exp(-ringTauScaled(length(pLoc.xz + sHit * sLoc.xz), 0.0, uSkyBRingParams[i]) / abs(sLoc.y));
-        }
-      }
-      // 立っている惑星の影（月食）。暗くなった円盤は目の順応で明るさを圧縮して見せる（輝度の 0.25 乗）[ILLUSTRATIVE]
-      vec3 sh = sf_planetShadow(uSkyB[i].xyz + nm * uSkyB[i].w);
-      float shl = dot(sh, vec3(0.2126, 0.7152, 0.0722));
-      if (shl < 0.9999) Li *= sh * pow(max(shl, 1e-6), -0.75);
+    // 環の影（円盤の上）
+    if (ringed && k > 0.0 && abs(S.y) > 1e-3) {
+      float sHit = -pRing.y / S.y;
+      if (sHit > 0.0) Li *= exp(-ringTauScaled(length(pRing.xz + sHit * S.xz), -0.02, uSkyBRingParams[i]) / abs(S.y));
     }
-    float tP = lm / max(uSkyB[i].w, 1e-9) - sqrt(max(0.0, 1.0 - q * q));
     if (k > 0.0 && aR > 0.0 && tR > tP) {
       L = mix(L, Lr, aR);
       L = mix(L, Li, k);
@@ -1761,6 +1892,50 @@ float sf_skyBodies(vec3 ro, vec3 rd, float pa, out vec3 L) {
       if (aR > 0.0) L = mix(L, Lr, aR);
     }
     cover = max(cover, max(k, aR));
+  }
+  return cover;
+}
+// 湖面・海面に映る空の天体（ADR 0068）。波の傾きで崩れて流れる映り込みなので、模様（月の反射率と地形・地球の画像と雲・木星の地図）と
+// 環は描かず、平均の反射率の球（月と岩石は Lommel–Seeliger、ほかはランベルト）と立っている惑星の影（月食）だけ。
+// sf_skyBodies をそのまま呼ぶと湖面のプログラムのコンパイルが約 3 割重かった（湖面のプログラムの切り分け 2026-12-19、ADR 0054 追記 3）[APPROXIMATION]
+float sf_skyBodiesRefl(vec3 ro, vec3 rd, float pa, out vec3 L) {
+  L = vec3(0.0);
+  float cover = 0.0;
+  // 上限は uniform（テクスチャを読まないので定数でなくてよい。D3D のコンパイラが展開しないように、ADR 0051）
+  for (int i = 0; i < min(uSkyBN, ${SKY_BODY_MAX}); i++) {
+    vec3 dm = uSkyB[i].xyz - ro;
+    float lm = length(dm);
+    vec3 c = dm / lm;
+    float sbk = min(1.0, uSkyB[i].w / lm);
+    float beta = sbk < 0.1 ? sbk * (1.0 + sbk * sbk * (0.16666667 + sbk * sbk * 0.075)) : asin(sbk);
+    float ang = atan(length(cross(rd, c)), dot(rd, c));
+    float w = max(beta, pa);
+    float k = clamp(0.5 + (w - ang) / pa, 0.0, 1.0) * min(1.0, (beta / w) * (beta / w));
+    if (k <= 0.0) continue;
+    float q = clamp(ang / w, 0.0, 1.0);
+    vec3 perp = rd - c * dot(rd, c);
+    perp = length(perp) > 1e-9 ? normalize(perp) : vec3(0.0);
+    vec3 nm = normalize(-c * sqrt(1.0 - q * q) + perp * q);
+    vec3 Sd = uSkyBSun[i];
+    float m0 = max(dot(nm, Sd), 0.0);
+    float mu = max(dot(nm, -rd), 1e-3);
+    float mode = uSkyBAlb[i].w;
+    vec3 Li;
+    if (mode > 2.5 && mode < 3.5) {
+      float ph = acos(clamp(dot(Sd, -c), -1.0, 1.0));
+      float Bo = 1.0 / (1.0 + tan(0.5 * ph) / 0.06);
+      Li = uSkyBAlb[i].rgb * 2.0 * m0 / (m0 + mu) * (1.0 + Bo) / 1.1;
+    } else if (mode > 0.5 && mode < 1.5) {
+      Li = uSkyBAlb[i].rgb * 2.0 * m0 / (m0 + mu);
+    } else {
+      Li = uSkyBAlb[i].rgb * m0;
+    }
+    Li *= SUN_E * starColor();
+    vec3 sh = sf_planetShadow(uSkyB[i].xyz + nm * uSkyB[i].w);
+    float shl = dot(sh, vec3(0.2126, 0.7152, 0.0722));
+    if (shl < 0.9999) Li *= sh * pow(max(shl, 1e-6), -0.75);
+    L = mix(L, Li, k);
+    cover = max(cover, k);
   }
   return cover;
 }
@@ -1935,7 +2110,13 @@ float cityHash2(vec2 p) {
 }
 
 const float CITY_CELL = 0.088;   // 88 m 街区
-const float CITY_INNER = 0.22;   // 220 m 中央公園・展望広場半径
+// 中央の 4 区画（観測者が立つビルの区画）にはほかのビルを立てない（ADR 0099：前は半径 220 m の広場で、手前が広く暗い面だった）
+const float CITY_INNER = 0.10;
+// 観測者が立つビル（ADR 0099）：屋上の高さ [km]（standSite.ts の CITY_ROOF_M）、屋上の半幅、手すり壁の高さ・厚さ [km]
+const float CITY_ROOF = ${(CITY_ROOF_M / 1000).toFixed(4)};
+const float ROOF_HALF = 0.014;
+const float PARAPET_H = 0.0011;
+const float PARAPET_T = 0.00035;
 const float CITY_OUTER = 3.95;   // 3D DDA 追跡上限 [km]
 const float CITY_MAX_H = 0.36;   // 最大タワー + 尖塔高さ [km]
 const float TOWER_D = 1.95;
@@ -2030,7 +2211,7 @@ bool cityTrace(vec2 rh, float rv, float hKm, out CityHit hit) {
         float edgeRamp = smoothstep(CITY_INNER, 0.55, d);
         float outerRamp = 1.0 - smoothstep(3.15, CITY_OUTER, d);
         float tall = pow(max(h1, 1e-4), mix(3.0, 1.35, distW));
-        float H = (0.018 + (0.036 + 0.24 * distW) * tall) * mix(0.42, 1.0, edgeRamp) * mix(0.32, 1.0, outerRamp);
+        float H = (0.018 + (0.036 + 0.24 * distW) * tall) * mix(0.75, 1.0, edgeRamp) * mix(0.32, 1.0, outerRamp);
         if (distW > 0.72 && h1 > 0.87 && edgeRamp > 0.7) {
           H = max(H, 0.25 + 0.07 * cityHash2(cell + vec2(91.1, 3.7)));
         }
@@ -2124,6 +2305,48 @@ bool cityTrace(vec2 rh, float rv, float hKm, out CityHit hit) {
     }
   }
   return false;
+}
+
+// 観測者が立つビルの屋上と手すり壁（ADR 0099）[ILLUSTRATIVE]：屋上は観測者を中心に一辺 28 m、縁に高さ 1.1 m の壁。
+// kind 5：屋上の床、6：手すり壁。目が屋上より下（降りる途中など）のときは描かない
+bool cityRoof(vec2 rh, float rv, float hKm, out CityHit hit) {
+  hit.t = -1.0;
+  if (hKm <= CITY_ROOF) return false;
+  vec3 lro = vec3(0.0, 0.0, hKm);
+  vec3 lrd = vec3(rh, rv);
+  float bestT = 1e9;
+  vec3 bestN = vec3(0.0, 0.0, 1.0);
+  float kind = 5.0;
+  float th;
+  vec3 nh;
+  if (cityBoxHit(lro, lrd, vec3(-ROOF_HALF, -ROOF_HALF, -0.01), vec3(ROOF_HALF, ROOF_HALF, CITY_ROOF), th, nh) && th > 0.0) {
+    bestT = th;
+    bestN = nh;
+    kind = nh.z > 0.5 ? 5.0 : 6.0;
+  }
+  // 手すり壁：4 辺の細い箱（上限は uniform から：FXC が展開しないように、ADR 0051 §8）
+  for (int k = 0; k < 4 + min(uBand, 0); k++) {
+    float sx = k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0;
+    float sy = k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0;
+    vec2 lo = sx != 0.0 ? vec2(sx > 0.0 ? ROOF_HALF - PARAPET_T : -ROOF_HALF, -ROOF_HALF) : vec2(-ROOF_HALF, sy > 0.0 ? ROOF_HALF - PARAPET_T : -ROOF_HALF);
+    vec2 hi = sx != 0.0 ? vec2(sx > 0.0 ? ROOF_HALF : -ROOF_HALF + PARAPET_T, ROOF_HALF) : vec2(ROOF_HALF, sy > 0.0 ? ROOF_HALF : -ROOF_HALF + PARAPET_T);
+    if (cityBoxHit(lro, lrd, vec3(lo, CITY_ROOF - 0.0001), vec3(hi, CITY_ROOF + PARAPET_H), th, nh) && th > 0.0 && th < bestT) {
+      bestT = th;
+      bestN = nh;
+      kind = 6.0;
+    }
+  }
+  if (bestT > 1e8) return false;
+  vec3 hp = lro + lrd * bestT;
+  hit.t = bestT;
+  hit.id = 7777.0;
+  hit.h = CITY_ROOF;
+  hit.z = hp.z;
+  hit.wallU = abs(bestN.x) > 0.5 ? hp.y : hp.x;
+  hit.roofRim = ROOF_HALF - max(abs(hp.x), abs(hp.y));
+  hit.norm = bestN;
+  hit.kind = kind;
+  return true;
 }
 
 // 3D 円錐型ランドマーク電波塔（2 本の展望デッキ + 頂上アンテナ）
@@ -2227,7 +2450,8 @@ float lsRidgeFbm(vec2 p, float ridgeMix) {
   float amp = 0.5;
   float norm = 0.0;
   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
+  // 上限は uniform から：定数だと FXC が 4 オクターブを展開し、山並みの関数の複製ごとに 4 倍になった（2026-12-19、ADR 0051 §8）
+  for (int i = 0; i < 4 + min(uBand, 0); i++) {
     float v = lsValNoise2(p);
     float rv = 1.0 - abs(2.0 * v - 1.0);
     rv = rv * rv * (1.25 - 0.25 * rv);
@@ -2247,40 +2471,57 @@ float farRidgeDist(int k, int land) {
 }
 float farRidge(vec2 hz, int k, float hKm, float sc, int land, out float peakKm) {
   float D = farRidgeDist(k, land);
-  float effH = hKm < 6.5 ? min(hKm, land == 4 ? 0.10 : 0.18) : (hKm - 6.32);
+  float effH = hKm < 6.5 ? min(hKm, 0.18) : (hKm - 6.32);
   if (land == 1) {
-    float fk = k == 0 ? 2.6 : k == 1 ? 4.2 : 5.6;
-    float rMix = k == 0 ? 0.42 : k == 1 ? 0.78 : 0.90;
+    // 稜線の傾き（ADR 0096 追記）：奥の層の斜面は 50% が 6°・90% が 21°・99% が 36° 以下（前は 15・43・62°で、尖った峰が並んだ）。
+    // 横の周期を広げ・尾根の鋭さ（rMix）と峰を細らせる冪を下げ・岩のむらを弱め・頂を柔らかく頭打ちに [ILLUSTRATIVE]
+    float fk = k == 0 ? 2.6 : k == 1 ? 3.6 : 4.0;
+    float rMix = k == 0 ? 0.42 : k == 1 ? 0.55 : 0.60;
     vec2 sp = hz * fk + vec2(17.3 * float(k), 31.7) + uSeed.xy * 11.3;
     float nEnv = lsRidgeFbm(hz * (1.35 + 0.45 * float(k)) + vec2(41.9 * float(k), 19.3) + uSeed.xy * 7.1, 0.35);
     float env = smoothstep(0.24, 0.78, nEnv);
     float n = lsRidgeFbm(sp, rMix);
-    float rRaw = clamp((n - 0.22) / 0.64, 0.0, 1.0);
-    float crest = pow(rRaw, k == 0 ? 1.25 : 1.55);
+    // 頂は柔らかく頭打ち（r (1 − r/4)、r ≤ 1.6）：1 で切ると、尖りを弱めた分だけ頂が平らな台地になった
+    float rLin = clamp((n - 0.22) / 0.64, 0.0, 1.6);
+    float rRaw = rLin * (1.0 - 0.25 * rLin);
+    float crest = pow(rRaw, k == 0 ? 1.1 : 1.05);
     if (k >= 1) {
       float crag = lsRidgeFbm(hz * (fk * 2.9) + vec2(53.1 * float(k), 71.3) + uSeed.xy * 13.7, 0.92);
-      crest = clamp(crest + 0.14 * (crag - 0.38) * (0.35 + 0.65 * crest), 0.0, 1.08);
+      crest = clamp(crest + 0.07 * (crag - 0.38) * (0.35 + 0.65 * crest), 0.0, 1.08);
     }
     float northBoost = 0.72 + 0.50 * smoothstep(-0.35, 0.55, hz.y);
-    float H = k == 0 ? 0.44 : k == 1 ? 1.75 : 5.65;
+    float H = k == 0 ? 0.48 : k == 1 ? 1.95 : 5.5;
     float prof = k == 0
       ? (0.08 + 0.92 * (0.28 * env + 0.72 * crest * (0.42 + 0.58 * env)))
       : (0.08 + 0.92 * (0.18 * env + 0.82 * crest * (0.34 + 0.66 * env)));
     peakKm = sc * H * northBoost * prof;
     return (peakKm - effH) / D - D / (2.0 * max(uRadiusKm, 100.0));
   }
-  float fk = land == 4 ? (k == 0 ? 0.95 : k == 1 ? 1.50 : 2.20)
-           : (k == 0 ? 0.75 : k == 1 ? 1.15 : 1.60);
-  float rMix = land == 4 ? (k == 0 ? 0.42 : k == 1 ? 0.55 : 0.64)
-             : (k == 0 ? 0.14 : k == 1 ? 0.22 : 0.28);
+  float fk = k == 0 ? 0.75 : k == 1 ? 1.15 : 1.60;
+  float rMix = k == 0 ? 0.14 : k == 1 ? 0.22 : 0.28;
   vec2 sp = hz * fk + vec2(17.3 * float(k), 31.7) + uSeed.xy * 11.3;
   float n = lsRidgeFbm(sp, rMix);
   float rn = smoothstep(0.18, 0.86, n);
-  if (land == 4 && k == 0) rn = min(rn, 0.72);
-  float H = land == 4 ? (k == 0 ? 0.48 : k == 1 ? 1.45 : 2.85)
-          : (k == 0 ? 0.26 : k == 1 ? 0.68 : 1.25);
+  float H = k == 0 ? 0.26 : k == 1 ? 0.68 : 1.25;
   peakKm = sc * H * (0.14 + 0.86 * rn);
   return (peakKm - effH) / D - D / (2.0 * max(uRadiusKm, 100.0));
+}
+// 稜線の仰角 e（向き hz）と、e が el より上のときだけすぐ横（hzOff）の仰角 e2（斜面の向き用）を返す (e, e2)。
+// farRidge を呼ぶ場所を 1 つにまとめる（FXC は呼ぶ場所ごとに複製する。地表の空のコンパイルが重くなった分の切り分け 2026-12-19）。
+// ループの上限は uniform から（定数だと FXC が展開する、ADR 0051 §8）。e2 を求めないときは e2 = e
+vec2 farRidgePair(vec2 hz, vec2 hzOff, float el, int k, float hKm, float sc, int land, out float peakKm) {
+  vec2 e = vec2(0.0);
+  peakKm = 0.0;
+  for (int j = 0; j < 2 + min(uBand, 0); j++) {
+    float pkJ;
+    float v = farRidge(j == 0 ? hz : hzOff, k, hKm, sc, land, pkJ);
+    if (j == 0) {
+      e = vec2(v);
+      peakKm = pkJ;
+      if (!(el < v)) break;
+    } else e.y = v;
+  }
+  return e;
 }
 
 // 3D 森林（ADR 0068 刷新）[ILLUSTRATIVE]：観測者のまわり（半径 68 m）は開けた草地、その外（〜850 m）に
@@ -2417,165 +2658,11 @@ bool forestFarCanopy(vec2 rh, float rv, float hLocal, out ForestHit hit) {
   return true;
 }
 
-// 3D 高地天文台（新規プリセット）[ILLUSTRATIVE]：観測台地に並ぶ 6 基の大型天体ドーム（開閉スリット・赤色暗順応灯・航空障害灯）と
-// 4 基のパラボラ電波望遠鏡群
-struct ObsHit {
-  float t;
-  float kind;   // 0: ドーム外殻, 1: スリット内部, 2: ドーム基部円筒, 3: 電波望遠鏡皿, 4: 望遠鏡架台
-  float id;
-  vec3 norm;
-  float detail; // x 成分・パネル線・暗順応赤色光マスク
-};
-
-void obsDomeHit(vec3 ro, vec3 rd, vec2 pos, float R, float hBase, float slitAz, float id, inout ObsHit best) {
-  vec2 rel2 = ro.xy - pos;
-  float a2 = dot(rd.xy, rd.xy);
-  float Rdrum = R * 1.03;
-  if (a2 > 1e-9) {
-    float b2 = dot(rel2, rd.xy);
-    float c2 = dot(rel2, rel2) - Rdrum * Rdrum;
-    float disc2 = b2 * b2 - a2 * c2;
-    if (disc2 < 0.0) return;
-    float sq2 = sqrt(disc2);
-    float t0 = (-b2 - sq2) / a2;
-    float t1 = (-b2 + sq2) / a2;
-    if (t1 < 0.005) return;
-    float td = t0 > 0.005 ? t0 : t1;
-    if (td < best.t) {
-      float zd = ro.z + rd.z * td;
-      if (zd >= -0.004 && zd <= hBase) {
-        vec2 hp2 = rel2 + rd.xy * td;
-        vec2 n2 = normalize(hp2);
-        // ドア脇の小さな赤色暗順応灯と回転ドーム基部リング
-        vec2 doorDir = normalize(-pos);
-        float doorGlow = step(0.9965, dot(n2, doorDir)) * step(0.0021, zd) * step(zd, 0.0029);
-        float collar = smoothstep(hBase - 0.0014, hBase - 0.0002, zd);
-        best.t = td;
-        best.kind = 2.0;
-        best.id = id;
-        best.norm = vec3(n2.x, n2.y, 0.04);
-        best.detail = doorGlow > 0.5 ? 1.0 : -0.15 * collar;
-      }
-    }
-  }
-  vec3 sc = vec3(pos, hBase);
-  vec3 relS = ro - sc;
-  float bS = dot(relS, rd);
-  float cS = dot(relS, relS) - R * R;
-  float discS = bS * bS - cS;
-  if (discS >= 0.0) {
-    float sqS = sqrt(discS);
-    float tNear = -bS - sqS;
-    float tFar = -bS + sqS;
-    if (tNear > 0.005 && tNear < best.t) {
-      vec3 hp = ro + rd * tNear;
-      if (hp.z >= hBase - 0.0005) {
-        vec3 nD = normalize(hp - sc);
-        vec2 slitDir = vec2(sin(slitAz), cos(slitAz));
-        vec2 slitSide = vec2(slitDir.y, -slitDir.x);
-        float sideD = abs(dot(nD.xy, slitSide));
-        float fwdD = dot(nD.xy, slitDir);
-        bool inSlit = sideD < 0.23 && fwdD > -0.18 && nD.z > 0.02;
-        if (!inSlit) {
-          float seam = smoothstep(0.95, 0.99, abs(sin(atan(nD.x, nD.y) * 10.0))) * 0.5
-                     + smoothstep(0.94, 0.99, abs(sin(nD.z * 28.0))) * 0.5;
-          float redTop = (id < 1.5 && nD.z > 0.985) ? 1.0 : 0.0;
-          best.t = tNear;
-          best.kind = 0.0;
-          best.id = id;
-          best.norm = nD;
-          best.detail = redTop > 0.5 ? 2.0 : seam;
-        } else if (tFar > 0.005 && tFar < best.t) {
-          vec3 hpIn = ro + rd * tFar;
-          vec3 nIn = -normalize(hpIn - sc);
-          best.t = tFar;
-          best.kind = 1.0;
-          best.id = id;
-          best.norm = nIn;
-          best.detail = exp(-max(nIn.z + 0.3, 0.0) * 3.0);
-        }
-      }
-    }
-  }
-}
-
-void obsDishHit(vec3 ro, vec3 rd, vec2 pos, float dishR, float pedH, vec3 aimDir, float id, inout ObsHit best) {
-  float a2 = dot(rd.xy, rd.xy);
-  if (a2 > 1e-9) {
-    vec2 rel2 = ro.xy - pos;
-    float rPed = dishR * 0.28;
-    float b2 = dot(rel2, rd.xy);
-    float c2 = dot(rel2, rel2) - rPed * rPed;
-    float disc2 = b2 * b2 - a2 * c2;
-    if (disc2 >= 0.0) {
-      float t0 = (-b2 - sqrt(disc2)) / a2;
-      if (t0 > 0.005 && t0 < best.t) {
-        float zd = ro.z + rd.z * t0;
-        if (zd >= -0.004 && zd <= pedH + 0.001) {
-          vec2 n2 = normalize(rel2 + rd.xy * t0);
-          best.t = t0;
-          best.kind = 4.0;
-          best.id = id;
-          best.norm = vec3(n2.x, n2.y, 0.05);
-          best.detail = 0.0;
-        }
-      }
-    }
-  }
-  vec3 center = vec3(pos, pedH + dishR * 0.36);
-  float denom = dot(rd, aimDir);
-  if (abs(denom) > 1e-4) {
-    float td = dot(center - ro, aimDir) / denom;
-    if (td > 0.005 && td < best.t) {
-      vec3 off = ro + rd * td - center;
-      float r2 = dot(off, off);
-      if (r2 <= dishR * dishR) {
-        vec3 nDish = normalize((denom < 0.0 ? aimDir : -aimDir) - 0.42 * off / dishR);
-        float panel = smoothstep(0.95, 0.99, abs(sin(sqrt(r2) / dishR * 12.0))) * 0.4;
-        float horn = step(r2, dishR * dishR * 0.014);
-        best.t = td;
-        best.kind = 3.0;
-        best.id = id;
-        best.norm = nDish;
-        best.detail = horn > 0.5 ? 1.5 : panel;
-      }
-    }
-  }
-}
-
-bool obsTrace(vec2 rh, float rv, float hKm, out ObsHit hit) {
-  hit.t = 1e9;
-  hit.kind = -1.0;
-  hit.id = 0.0;
-  hit.norm = vec3(0.0, 0.0, 1.0);
-  hit.detail = 0.0;
-  if (hKm > 9.0) return false;
-  float rhLen = length(rh);
-  if (rhLen < 1e-4) return false;
-  vec3 lro = vec3(0.0, 0.0, 0.0042);
-  vec3 lrd = vec3(rh.x, rh.y, rv);
-
-  obsDomeHit(lro, lrd, vec2(0.088, 0.188), 0.0155, 0.0135, -2.35, 1.0, hit);
-  obsDomeHit(lro, lrd, vec2(0.014, 0.242), 0.0118, 0.0105,  2.65, 2.0, hit);
-  obsDomeHit(lro, lrd, vec2(-0.155, 0.205), 0.0132, 0.0120,  2.20, 3.0, hit);
-  obsDomeHit(lro, lrd, vec2(0.245, 0.095), 0.0115, 0.0100, -1.85, 4.0, hit);
-  obsDomeHit(lro, lrd, vec2(0.210, -0.175), 0.0105, 0.0090,  0.60, 5.0, hit);
-  obsDomeHit(lro, lrd, vec2(-0.235, -0.190), 0.0120, 0.0110, -0.55, 6.0, hit);
-
-  vec3 aim1 = normalize(vec3(0.45, 0.42, 0.78));
-  vec3 aim2 = normalize(vec3(-0.38, 0.52, 0.76));
-  obsDishHit(lro, lrd, vec2(0.026, 0.142), 0.0068, 0.0072, aim1, 11.0, hit);
-  obsDishHit(lro, lrd, vec2(0.048, 0.165), 0.0062, 0.0068, aim1, 12.0, hit);
-  obsDishHit(lro, lrd, vec2(-0.195, 0.045), 0.0068, 0.0072, aim2, 13.0, hit);
-  obsDishHit(lro, lrd, vec2(0.188, -0.045), 0.0065, 0.0070, aim2, 14.0, hit);
-
-  return hit.kind >= 0.0;
-}
-
 // 建物の壁（アルベド 0.22、壁の向き nb で太陽を受ける）
-vec3 ls_facade(vec3 n, vec3 nb, vec3 wp, vec3 V) {
-  ${atmo ? `return aerial(0.22 * groundIllum(n, nb, uSunDir) * SUN_E * starColor(), wp, V);`
-         : `return 0.22 * max(dot(nb, uSunDir), 0.0) * clamp(dot(n, uSunDir) * 50.0 + 0.5, 0.0, 1.0) * SUN_E * starColor();`}
+// litPos：照らされる点（中心から、半径の単位。山並みは峰の高さ、ほかは地面のすぐ上）、sunSh：地形の影（直達光だけ）
+vec3 ls_facade(vec3 n, vec3 nb, vec3 wp, vec3 V, vec3 litPos, float sunSh) {
+  ${atmo ? `return aerial(0.22 * groundIllumAt(litPos, nb, uSunDir, sunSh) * SUN_E * starColor(), wp, V);`
+         : `return 0.22 * max(dot(nb, uSunDir), 0.0) * sunSh * clamp(dot(normalize(litPos), uSunDir) * 50.0 + 0.5, 0.0, 1.0) * SUN_E * starColor();`}
 }
 ${atmo ? `
 // 海面：フレネル反射（水 n = 1.33、Schlick）で空を映し、太陽のきらめきは Cox & Munk (1954) の波の傾きの分布（風速 5 m/s）、
@@ -2584,6 +2671,9 @@ ${atmo ? `
 const float SEA_SIGMA2 = 0.003 + 0.00512 * 5.0;
 // 湖（ADR 0068）：calm = 1 で波を小さく（振幅 0.3 倍・波長も短く）、細かい波の傾きの分散も小さく（σ² = 0.0025、さざ波）。
 // 月・夕日・明るい星・天の川の映り込みは細く縦に伸びた光の柱になる
+// 湖面のプログラム（SF_PASS 5）で seaShade が一緒に求める視線の大気（main がそのまま使う）
+vec3 gSeaViewIns = vec3(0.0);
+vec3 gSeaViewTv = vec3(1.0);
 vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north, float calm, float shoreDist, float hKm) {
   float s2 = mix(SEA_SIGMA2, 0.0022, calm);
   float Rm = uRadiusKm * 1000.0;
@@ -2593,8 +2683,8 @@ vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north, float ca
   vec2 grad = vec2(0.0);
   float shoreCalm = mix(0.32, 1.0, smoothstep(0.0, 28.0, shoreDist));
   float nlS = nightLookF(n);
-  // 風上の向きのまわり ±70° に散らした 7 つの波（波長 2〜35 m、位相も散らす）
-  for (int i = 0; i < 7; i++) {
+  // 風上の向きのまわり ±70° に散らした 7 つの波（波長 2〜35 m、位相も散らす）。上限は uniform から（break のないループは FXC が展開する、ADR 0051 §8）
+  for (int i = 0; i < 7 + min(uBand, 0); i++) {
     float fi = float(i);
     float lambda = mix(42.0, 6.0, calm) * pow(0.62, fi);
     float k = 6.2831853 / lambda;
@@ -2620,7 +2710,30 @@ vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north, float ca
   vec3 wpl = n * 1.000002;
   vec2 top = at_sphere(wpl, R, AT_TOP);
   vec3 tvR;
-  vec3 sky = at_scatter(wpl, R, 0.0, max(top.y, 0.0), uSunDir, uAtmoSteps, 1, tvR) * SUN_E * AT_PI * starColor();
+  vec3 sky;
+#if SF_PASS == 5
+  // 湖面のプログラム：水面に映る空（水面から反射の向きに大気の上端まで）と、視線の大気（目から水面まで、main の空気遠近）を
+  // 1 か所の at_scatter で。FXC は呼ぶ場所ごとに積分を複製し、2 か所あると湖面のプログラムのコンパイルが約 3 割重かった（ADR 0054 追記 3）
+  {
+    vec3 roV = wp - rd * t;
+    vec2 topV = at_sphere(roV, rd, AT_TOP);
+    for (int j = 0; j < 2 + min(uBand, 0); j++) {
+      bool refl = j == 0;
+      vec3 tj;
+      vec3 sj = at_scatter(refl ? wpl : roV, refl ? R : rd, refl ? 0.0 : max(topV.x, 0.0), refl ? max(top.y, 0.0) : t, uSunDir, uAtmoSteps, 1, tj);
+      if (refl) {
+        sky = sj;
+        tvR = tj;
+      } else {
+        gSeaViewIns = sj;
+        gSeaViewTv = tj;
+      }
+    }
+  }
+#else
+  sky = at_scatter(wpl, R, 0.0, max(top.y, 0.0), uSunDir, uAtmoSteps, 1, tvR);
+#endif
+  sky *= SUN_E * AT_PI * starColor();
   sky += AIRGLOW_ZENITH * uSkyGain * mix(1.15, 1.5, calm) * AIRGLOW_COLOR;
   // 星空・天の川・彗星（キューブマップに焼いたもの。星表の明るい星の点は入らない）を反射の向きで
   vec4 cb0 = texture(uSkyCube, vec3(dot(vM0, R), dot(vM1, R), dot(vM2, R)));
@@ -2629,7 +2742,7 @@ vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north, float ca
   // 湖面・海面に映る月・惑星の円盤（ADR 0068）
   {
     vec3 bL;
-    float kb = sf_skyBodies(wpl, R, uPixelAngle * 1.5, bL);
+    float kb = sf_skyBodiesRefl(wpl, R, uPixelAngle * 1.5, bL);
     sky = sky * (1.0 - kb) + bL * tvR;
   }
   // 夜の海（ADR 0067）：明るい星と地平線の光も映す。波の傾きは画素・フレームごとに乱れるので、TAA で縦に伸びた光の道になる。
@@ -2645,14 +2758,13 @@ vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north, float ca
     vec2 hzR = vec2(dot(R, east), dot(R, north));
     hzR /= max(length(hzR), 1e-6);
     float elR = asin(clamp(dot(R, n), -1.0, 1.0));
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 3 + min(uBand, 0); k++) {
       float pkR;
-      float eR = farRidge(hzR, k, hKm, uNightGround.x, 1, pkR);
+      vec2 eRR = farRidgePair(hzR, normalize(hzR + vec2(-hzR.y, hzR.x) * 0.0045), elR, k, hKm, uNightGround.x, 1, pkR);
+      float eR = eRR.x;
       if (elR < eR) {
         float dMtR = farRidgeDist(k, 1);
-        float pkR2;
-        vec2 hzOff = normalize(hzR + vec2(-hzR.y, hzR.x) * 0.0045);
-        float eR2 = farRidge(hzOff, k, hKm, uNightGround.x, 1, pkR2);
+        float eR2 = eRR.y;
         vec3 sideR = normalize(east * (-hzR.y) + north * hzR.x);
         float slopeR = clamp((eR2 - eR) / 0.0045, -2.2, 2.2);
         vec3 mtNR = normalize(n * 0.48 - east * hzR.x - north * hzR.y - sideR * slopeR);
@@ -2666,7 +2778,9 @@ vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north, float ca
         ${regime === 'temperate' ? `float slR = 0.5 + 4.5 * (1.0 - uStandSite.y * uStandSite.y);
         float flatTopR = smoothstep(0.16, 0.52, dot(mtNR, n));
         mtBase = mix(mtBase, vec3(0.72, 0.76, 0.84), flatTopR * smoothstep(slR - 0.15, slR + 0.25, mtZR));` : ''}
-        vec3 mtCol = mtBase * (groundIllum(n, mtNR, uSunDir) * SUN_E * starColor()
+        // 映る山にも、峰の高さの太陽と麓の尾根の影（ADR 0096、谷筋のむらは省く）
+        float shR = smoothstep(0.285 - 0.30 * mtFracR, 0.315 - 0.30 * mtFracR, asin(clamp(dot(uSunDir, n), -1.0, 1.0)));
+        vec3 mtCol = mtBase * (groundIllumAt(n * (1.0 + max(mtZR, 0.0) / max(uRadiusKm, 1.0)), mtNR, uSunDir, shR) * SUN_E * starColor()
           + NIGHT_GROUND_ALBEDO * AIRGLOW_ZENITH * uSkyGain * (1.6 + 0.8 * max(dot(mtNR, normalize(east * 0.35 + north * 0.5 + n * 0.8)), 0.0)) * AIRGLOW_COLOR * nightGainAt(n));
         if (uNightGround.w > 0.0 && uBand == 0) {
           float foR = uNightGround.w * nlS * (1.0 - exp(-dMtR / 30.0)) * 0.85;
@@ -2696,9 +2810,10 @@ vec3 seaShade(vec3 n, vec3 rd, vec3 wp, float t, vec3 east, vec3 north, float ca
       hzSun /= hzLen;
       float sunEl = asin(clamp(dot(uSunDir, n), -1.0, 1.0));
       float ridgeEl = -1.0;
-      for (int k = 0; k < 3; k++) {
+      // 上限は uniform から：break のないループは FXC が展開し、山並みの関数が 3 つ複製された（2026-12-19、ADR 0051 §8）
+      for (int k = 0; k < 3 + min(uBand, 0); k++) {
         float pkS;
-        ridgeEl = max(ridgeEl, farRidge(hzSun, k, 0.0, uNightGround.x, 1, pkS));
+        ridgeEl = max(ridgeEl, farRidgePair(hzSun, hzSun, 1e9, k, 0.0, uNightGround.x, 1, pkS).x);
       }
       float rSun = max(uSunRadius, 0.004);
       sunVis *= smoothstep(ridgeEl - rSun, ridgeEl + rSun, sunEl);
@@ -2754,24 +2869,18 @@ float sf_selfRing(vec3 ro, vec3 rd, float pa, out vec3 Lr) {
   vec3 q = ro + rd * tR;
   float r = length(q.xz);
   float dr = pa * tR / max(abs(rd.y), 0.05);
-  float tau = ringTauScaled(r, 1.0 - smoothstep(0.004, 0.02, dr), uSelfRingParams);
+  float tau = ringTauScaled(r, dr, uSelfRingParams);
   if (tau <= 0.0) return 0.0;
   float aR = clamp(1.0 - exp(-tau / max(abs(rd.y), 0.08)), 0.0, 0.96);
   float mu = max(abs(rd.y), 0.02);
   float mu0 = max(abs(uSunDir.y), 0.02);
   bool litSide = -rd.y * uSunDir.y > 0.0;
   float cosTh = dot(rd, uSunDir);
-  float fd = tau < 0.2 ? 0.35 : 0.03;
-  float g1 = 1.0 + 0.09 + 0.6 * cosTh;
-  float g2 = 1.0 + 0.49 - 1.4 * cosTh;
-  float wP = (1.0 - fd) * 0.55 * (1.0 - 0.09) / pow(max(g1, 1e-4), 1.5) + fd * 0.6 * (1.0 - 0.49) / pow(max(g2, 1e-4), 1.5);
-  float IF;
-  if (litSide) IF = wP * mu0 / (4.0 * (mu + mu0)) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
-  else if (abs(mu - mu0) < 1e-4) IF = wP * mu0 * tau / (4.0 * mu * mu) * exp(-tau / mu);
-  else IF = wP * mu0 / (4.0 * (mu - mu0)) * (exp(-tau / mu) - exp(-tau / mu0));
+  // 粒の反射率と塵の割合は環の種類ごと（ADR 0095）
+  float IF = ringIF(tau, mu, mu0, litSide, ringAlbedoPhase(tau, cosTh, uSelfRingParams));
   vec3 tint = ringTint(r, uSelfRingParams);
   float sh = sf_ellShadow(q, uSunDir, uSelfOblate);
-  Lr = tint * (9.6 * IF * sh + 0.008) * SUN_E * starColor();
+  Lr = tint * (9.6 * IF * sh + 0.008 * ringAmbientScale(uSelfRingParams)) * SUN_E * starColor();
   return aR;
 }
 
@@ -2795,9 +2904,12 @@ void main() {
   hz /= max(length(hz), 1e-6);
   vec2 g = sf_unitSphere(ro, rd);
   bool onSphere = g.x < g.y && g.y > 0.0;
-  // 地上の風景（ADR 0034・0068 刷新）：land 0 地平線・1 高原と湖畔・2 3D 森林・3 3D 都市・4 3D 高地天文台・5 水平線（外洋の海）
-  // feat：0 球の地面（湖面・海面も）・2 3D 建物・3 山並み・6 3D 森林の木・7 3D 高地天文台
-  int land = int(uLandscape + 0.5);
+  // 地上の風景（ADR 0034・0068 刷新）：land 0 地平線・1 高原と湖畔・2 3D 森林・3 3D 都市・5 水平線（外洋の海）。4 の高地天文台は削った（ADR 0097）
+  // feat：0 球の地面（湖面・海面も）・2 3D 建物・3 山並み・6 3D 森林の木
+  // 風景ごとに別のプログラム（ADR 0054 追記 2）：定数なので、ほかの風景の枝はコンパイルされない
+  const int land = SF_LAND;
+  // 足もとの地面の風景（ADR 0101）：地面のプログラムは風景によらない 1 本なので uniform から。ほかは定数
+  ${pass === 'ground' ? 'int landG = int(uLandscape + 0.5);' : 'const int landG = SF_LAND;'}
   float hKm = uEyeH * uRadiusKm;
   float nightF = 1.0 - smoothstep(-0.105, 0.05, dot(up, uSunDir));
   int feat = 0;
@@ -2813,7 +2925,7 @@ void main() {
   ch.norm = vec3(0.0, 0.0, 1.0);
   ch.kind = 0.0;
   vec3 bldN = up;
-#if SF_PASS != 5
+#if SF_PASS != 5 && SF_LAND == 3
   if (land == 3) {
     vec2 rh = vec2(dot(rd, east), dot(rd, north));
     float rv = dot(rd, up);
@@ -2824,6 +2936,11 @@ void main() {
       hitC = true;
     }
     if (!hitC) hitC = cityFarSkyline(rh, rv, hKm, ch);
+    // 立っているビルの屋上と手すり壁（いちばん手前）
+    if (cityRoof(rh, rv, hKm, th) && (!hitC || th.t < ch.t)) {
+      ch = th;
+      hitC = true;
+    }
     if (hitC && ch.t > 0.0) {
       feat = 2;
       tF = ch.t / uRadiusKm;
@@ -2839,7 +2956,7 @@ void main() {
   fh.norm = vec3(0.0, 0.0, 1.0);
   fh.kind = 0.0;
   vec3 treeN = up;
-#if SF_PASS != 5
+#if SF_PASS != 5 && SF_LAND == 2
   if (land == 2) {
     vec2 rh = vec2(dot(rd, east), dot(rd, north));
     float rv = dot(rd, up);
@@ -2853,43 +2970,27 @@ void main() {
     }
   }
 #endif
-  ObsHit oh;
-  oh.t = -1.0;
-  oh.kind = -1.0;
-  oh.id = 0.0;
-  oh.norm = vec3(0.0, 0.0, 1.0);
-  oh.detail = 0.0;
-  vec3 obsN = up;
-#if SF_PASS != 5
-  if (land == 4) {
-    vec2 rh = vec2(dot(rd, east), dot(rd, north));
-    float rv = dot(rd, up);
-    if (obsTrace(rh, rv, hKm, oh) && oh.t > 0.0) {
-      feat = 7;
-      tF = oh.t / uRadiusKm;
-      obsN = normalize(east * oh.norm.x + north * oh.norm.y + up * oh.norm.z);
-    }
-  }
-#endif
   float mtZ = 0.0;
   float mtFrac = 1.0;
   int mtLayer = 0;
   vec3 mtN = up;
-  ${regime === 'gas' || regime === 'ice' ? '' : `// 遠くの山並み（ADR 0066〜0068 刷新）：高原・湖畔・森林・高地天文台の地平線の奥に 3 層（12・35・90 km、高原・湖畔は 9.5・22・46 km）と 3D 斜面陰影 [ILLUSTRATIVE]
-  if (uNightGround.x > 0.0 && (land == 1 || land == 2 || land == 4) && feat == 0 && !onSphere) {
-    float effH = hKm < 6.5 ? min(hKm, land == 4 ? 0.10 : 0.18) : (hKm - 6.32);
-    for (int k = 0; k < 3; k++) {
+  // 山並みの地形の影（直達光だけに掛ける、ADR 0096）
+  float mtSh = 1.0;
+  ${regime === 'gas' || regime === 'ice' ? '' : `// 遠くの山並み（ADR 0066〜0068 刷新）：高原・湖畔・森林の地平線の奥に 3 層（12・35・90 km、高原・湖畔は 9.5・22・46 km）と 3D 斜面陰影 [ILLUSTRATIVE]
+#if SF_LAND == 1 || SF_LAND == 2
+  if (uNightGround.x > 0.0 && (land == 1 || land == 2) && feat == 0 && !onSphere) {
+    float effH = hKm < 6.5 ? min(hKm, 0.18) : (hKm - 6.32);
+    for (int k = 0; k < 3 + min(uBand, 0); k++) {
       float pk;
-      float e = farRidge(hz, k, hKm, uNightGround.x, land, pk);
+      float dStep = land == 1 ? 0.0045 : 0.008;
+      vec2 ee = farRidgePair(hz, normalize(hz + vec2(-hz.y, hz.x) * dStep), el, k, hKm, uNightGround.x, land, pk);
+      float e = ee.x;
       if (el < e) {
         feat = 3;
         mtLayer = k;
         float dMt = farRidgeDist(k, land);
         tF = dMt / uRadiusKm;
-        float dStep = land == 1 ? 0.0045 : 0.008;
-        float pk2;
-        vec2 hzOff = normalize(hz + vec2(-hz.y, hz.x) * dStep);
-        float e2 = farRidge(hzOff, k, hKm, uNightGround.x, land, pk2);
+        float e2 = ee.y;
         vec3 side = normalize(east * (-hz.y) + north * hz.x);
         float slope = land == 1 ? clamp((e2 - e) / dStep, -2.2, 2.2) : clamp((e2 - e) / dStep, -1.8, 1.8);
         mtN = normalize(up * 0.48 - east * hz.x - north * hz.y - side * slope);
@@ -2897,10 +2998,26 @@ void main() {
         shadeF = land == 1 ? (0.62 + 0.58 * ridgeTex) : (0.65 + 0.55 * ridgeTex);
         mtZ = effH + el * dMt + dMt * dMt / (2.0 * max(uRadiusKm, 100.0));
         mtFrac = clamp(mtZ / max(pk, 0.05), 0.0, 1.0);
+        // 谷筋と尾根（ADR 0096）[ILLUSTRATIVE]：斜面を下る向きに伸びた尾根のむら（横 約 0.9 km × 縦 約 2.5 km）。
+        // 方位の向きの傾きで法線を横に振り（上下でも陰影が変わる。前は方位の傾きだけで、明るさが縦の縞になった）、谷の奥を暗く。
+        // 画素より細かくなる遠い層では弱める
+        float az = atan(hz.x, hz.y) * dMt;
+        float gw = clamp(0.9 / max(dMt * uPixelAngle * 3.0, 1e-4), 0.0, 1.0);
+        vec2 gq = vec2(az / 0.9, mtZ / 2.5 + 0.35 * lsValNoise2(vec2(az * 0.37, float(k) * 5.1)));
+        float g0 = lsRidgeFbm(gq + vec2(float(k) * 19.7, 3.1), 0.85);
+        float g1 = lsRidgeFbm(gq + vec2(float(k) * 19.7 + 0.12, 3.1), 0.85);
+        mtN = normalize(mtN - side * clamp((g1 - g0) / 0.12, -3.0, 3.0) * 0.55 * gw);
+        shadeF *= mix(1.0, 0.72 + 0.42 * g0, gw);
+        // 低い太陽の地形の影（ADR 0096）[ILLUSTRATIVE]：峰より低い所ほど、まわりの尾根が太陽を隠す仰角が高い
+        // （麓で約 17°、峰で 0°、谷筋で揺らぐ）。夕方は麓から影に入り、峰だけが残る
+        float hAng = 0.30 * (1.0 - mtFrac) + 0.05 * (0.5 - g0) * gw;
+        float sunElMt = asin(clamp(dot(uSunDir, normalize(ro + rd * tF)), -1.0, 1.0));
+        mtSh = smoothstep(hAng - 0.015, hAng + 0.015, sunElMt);
         break;
       }
     }
-  }`}
+  }
+#endif`}
   if (onSphere && feat >= 2 && max(g.x, 0.0) < tF) feat = 0;
   vec3 col;
   float T = 0.0;
@@ -2912,16 +3029,24 @@ void main() {
   bool ground = onSphere || feat != 0;
 #if SF_PASS == 3
   // 雲のプログラム：地上から見上げる空と、雲底より上から見下ろす地面（ADR 0052）。重ね方は surfaceCloudBlend
-${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BASE) || uBand == 4) discard;
-  float ca;
-  vec3 cl = surfaceClouds(ro, rd, east, north, vec3(0.0), ca);
-  if (ca <= 0.0) discard;
+${regimeHasSurfaceClouds(regime) ? `  if (uBand == 4) discard;
+  float ca = 0.0;
+  vec3 cl = vec3(0.0);
+  if (!(ground && uEyeH * uRadiusKm <= CL_BASE)) cl = surfaceClouds(ro, rd, east, north, vec3(0.0), ca);
+  // 雨の日の重ね描き（ADR 0094）：地面の画素も覆う
+  float gKm = ground ? (feat == 1 ? sqrt(max(r * r - 1.0, 0.0)) : feat >= 2 ? tF : max(g.x, 0.0)) * uRadiusKm : -1.0;
+  vec4 wo = uBand == 0 ? weatherOverlay(ro, rd, up, east, north, gKm, skyFp) : vec4(0.0, 0.0, 0.0, 1.0);
+  if (ca <= 0.0 && wo.a >= 1.0) discard;
   if (uBand == 0) cl += ca * cloudNightGlow(up);
   // 日食グラス：雲の光は消え、透過（後ろの太陽の円盤を弱める分）だけ残す
-  if (uSunFilter > 0.5) cl *= FILTER_T;
+  if (uSunFilter > 0.5) {
+    cl *= FILTER_T;
+    wo.rgb *= FILTER_T;
+  }
   // できたものから描く（ADR 0093）：コンパイルが済んだ直後は uLayerFade（0 → 1）で溶け込ませる
   if (uBand == 0) {
-    fragColor = vec4(cl * uLayerFade, 1.0 - ca * uLayerFade);
+    // 下 × (1 − ca) + 雲 の上に雨の重ね描き：下 × (1 − ca) a + 雲 × a + rgb
+    fragColor = vec4((cl * wo.a + wo.rgb) * uLayerFade, mix(1.0, (1.0 - ca) * wo.a, uLayerFade));
   } else {
     // 可視以外の帯域：mix(下, bandMix(下 × T + 雲), ca)。下の色は無彩色（bandMix の後）なので
     // 下 × (1 − ca + ca g T) + ca bandMix(雲) と同じ
@@ -2931,8 +3056,9 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
   }
 ` : '  discard;'}
 #elif SF_PASS == 4
-  // 星のプログラム（ADR 0054 追記）：空の画素の星空・流星。合成は 色 = 下 + 星の光 × 下のアルファ（空のプログラムが書いた
-  // 順応 × 日食の月に隠れない割合 × 空の天体に隠れない割合）。アルファは TAA の反応マスクに書き戻す
+  // 星のプログラム（ADR 0054 追記、ADR 0097 で描く順を変えた）：空の画素の星空・流星。いちばん先に不透明で描き、
+  // 地面のプログラムが地面・建物・木・山の画素を上書きし、空のプログラムが 色 = 空 + 下 × アルファ（順応 × 日食の月に隠れない割合
+  // × 空の天体に隠れない割合）で重ねる。風景によらない 1 本なので、ここで除くのは球の地面だけ。アルファは TAA の反応マスク
   if (ground) discard;
   // 視線の透過は透過率の表から（1 本のときは散乱の積分と一緒に求めた値。違いは積分の刻みの分だけ）[APPROXIMATION]
   vec3 tv = vec3(1.0);
@@ -2942,8 +3068,36 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
   vec3 starL = sf_starLight(ro, rd, up, el, skyD, skyFp, sf_lightPollution(el)) * tv;
   if (uSunFilter > 0.5) starL *= FILTER_T;
   fragColor = vec4(starL * uLayerFade, 1.0 - gReact);
+#elif SF_PASS == 6
+  // オーロラのプログラム（ADR 0054 追記 2）：空のプログラムから外した重い積分。色 = 下 + オーロラ で足す
+  // （空の画素は後の空のプログラムが 順応 × 日食の月に隠れない割合 × 空の天体・環に隠れない割合 を掛ける。1 本のときは空の天体・環に
+  //  隠れない。円盤はオーロラより桁違いに明るいので差は見えない [APPROXIMATION]。地面の画素は地面の後にそのまま足す（前は反応マスク 1 − gReact ≈ 1 を掛けた）。
+  //  風景によらない 1 本なので、地面は球だけ：高い所（オーロラの層より上）から見る建物・木・山は画素より小さい [APPROXIMATION]）
+  if (!(uAuroraKp >= 0.0 && (uBand == 0 || uBand == 2))) discard;
+  // 同じプログラムを 2 回描く（ADR 0098）：空の画素は空のプログラムの前（空が見え方の割合を掛ける）、地面の画素は地面の後
+  if (uAuroraSide < 0.5 ? ground : !ground) discard;
+  float auHigh = step(${AURORA_BOTTOM_KM.toFixed(1)} * max(uAuroraHScale, 1.0), uEyeH * uAuroraRkm);
+  // 層より下から地面を見る視線は発光の層を通らない（1 本のときも 0）
+  if (ground && auHigh < 0.5) discard;
+  float tG = feat == 1 ? sqrt(max(r * r - 1.0, 0.0)) : feat >= 2 ? tF : max(g.x, 0.0);
+  vec3 wpA = feat == 1 ? normalize(ro + rd * tG) : ro + rd * tG;
+  vec3 auL = au_groundIntegrate(ro, rd, au_ign(gl_FragCoord.xy + uFrame * 5.588), ground ? length(wpA - ro) : 1e9) * uSkyGain;
+  float uvGain = uAuroraPalette < 0.5 ? 1.8 : uAuroraPalette < 3.5 ? 2.6 : 1.9;
+  if (uBand == 2) auL = vec3(dot(auL, vec3(0.2126, 0.7152, 0.0722)) * uvGain * 1.1);
+  vec3 auC = auL * nightGainAt(up);
+  if (!ground) {
+    // 視線の透過は透過率の表から（星のプログラムと同じ近似）
+    vec3 tv = vec3(1.0);
+    ${atmo ? 'tv = at_transLut(r, dot(ro, rd) / r);' : ''}
+    auC *= mix(tv, vec3(1.0), auHigh);
+  }
+  if (uSunFilter > 0.5) auC *= FILTER_T;
+  fragColor = vec4(auC * uLayerFade, 0.0);
 #else
-#if SF_PASS == 1 || SF_PASS == 5
+#if SF_PASS == 7
+  // 風景の形のプログラム（ADR 0101）：ビル・木・山並みの画素だけ。地面・空の後に上書きする
+  if (feat == 0) discard;
+#elif SF_PASS == 1 || SF_PASS == 5
   if (!ground) discard;
 #elif SF_PASS == 2
   if (ground) discard;
@@ -2969,7 +3123,7 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
     // 湖・海（ADR 0068 刷新）：高原・湖畔は緩やかな湾曲の汀線と砂礫岸、水平線は 360° の大海原
     bool lakeW = false;
     float shoreDist = -100.0;
-    if (land == 1 && feat == 0) {
+    if (landG == 1 && SF_FLAT(feat)) {
       vec3 offl = (wp - ro) * uRadiusKm * 1000.0;
       float ahead = dot(offl, north);
       float side = dot(offl, east);
@@ -2978,78 +3132,85 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
         + 5.0 * (lsValNoise2(vec2(side * 0.055, 6.1)) - 0.5);
       shoreDist = ahead - shoreLine;
       lakeW = shoreDist > 0.0;
-    }${regime === 'temperate' ? ` else if (land == 5 && feat == 0) {
+    }${regime === 'temperate' ? ` else if (landG == 5 && SF_FLAT(feat)) {
       lakeW = true;
       shoreDist = 1000.0;
     }` : ''}
+    // 壁・木・山の陰影は枝ごとに法線と色だけ決め、ls_facade は枝の後で 1 回だけ呼ぶ
+    // （FXC は呼ぶ場所ごとに地面の照明・日食の見え方を複製する。地表の空のコンパイルが重くなった分の切り分け 2026-12-19）
+    bool fac = false;
+    vec3 facN = n;
+    vec3 facTint = vec3(0.0);
+    vec3 facAdd = vec3(0.0);
+    float facMul = 1.0;
+    vec3 facPos = n * 1.00002;
+    float facSh = 1.0;
     // 湖面・海面は水面のプログラムで（ADR 0054 追記）
 #if SF_PASS == 5
     if (!lakeW) discard;
 #elif SF_PASS == 1 && ${water ? 1 : 0}
     if (lakeW) discard;
 #endif
-    ${atmo ? `if (SF_WATER(lakeW)) {
+    ${atmo ? `
+#if SF_PASS != 7
+    if (SF_WATER(lakeW)) {
       col = seaShade(n, rd, wp, t, east, north, land == 5 ? 0.0 : 1.0, shoreDist, hKm);
       T = 285.0;
       gains = vec4(0.1, 0.3, 0.0, 1.0);
-    } else` : ''} if (feat == 2) {
+    } else
+#endif
+    ` : ''} if (feat == 2) {
       // 3D 建物の壁・屋上・塔：ガラスカーテンウォール、石材/コンクリート、太陽・空のフレネル反射
       float bStyle = cityHash1(ch.id + 3.1);
       bool isGlass = ch.kind < 0.5 && (ch.h > 0.08 || bStyle > 0.42);
-      vec3 matTint = ch.kind == 1.0 ? vec3(0.55, 0.54, 0.52)
+      vec3 matTint = ch.kind == 5.0 ? vec3(0.50, 0.49, 0.47)
+        : ch.kind == 6.0 ? vec3(0.62, 0.61, 0.59)
+        : ch.kind == 1.0 ? vec3(0.55, 0.54, 0.52)
         : ch.kind == 2.0 ? vec3(0.85, 0.88, 0.92)
         : ch.kind == 3.0 ? vec3(0.62, 0.66, 0.74)
         : isGlass ? vec3(0.36, 0.48, 0.62)
         : mix(vec3(0.82, 0.78, 0.72), vec3(0.64, 0.62, 0.60), bStyle);
-      float ao = ch.kind == 3.0 ? 1.0 : (0.52 + 0.48 * smoothstep(0.0, 0.04, ch.z));
-      col = ls_facade(n, bldN, wp, -rd) * matTint * ao;
+      float ao = ch.kind == 3.0 || ch.kind >= 5.0 ? 1.0 : (0.52 + 0.48 * smoothstep(0.0, 0.04, ch.z));
+      if (ch.kind == 5.0) {
+        // 屋上の床（ADR 0099）：60 cm 角の舗装の目地（画素より細かくなる遠くでは消す）と、手すり壁の足もとの陰
+        vec3 offr = (wp - ro) * uRadiusKm;
+        vec2 pr = vec2(dot(offr, east), dot(offr, north)) / 0.0006;
+        float fw = max(length(offr) * uPixelAngle / max(-dot(rd, up), 0.05) / 0.0006, 1e-3);
+        vec2 gl = abs(fract(pr) - 0.5);
+        float joint = (1.0 - smoothstep(0.42, 0.48, max(gl.x, gl.y))) ;
+        float tile = 0.92 + 0.12 * cityHash2(floor(pr));
+        ao *= mix(1.0, mix(0.8, 1.0, joint) * tile, 1.0 - smoothstep(0.3, 0.8, fw));
+        ao *= mix(0.7, 1.0, smoothstep(0.0, 0.0012, ch.roofRim));
+      }
+      fac = true;
+      facN = bldN;
+      facTint = matTint * ao;
       if (isGlass) {
         float fmu = 1.0 - clamp(dot(bldN, -rd), 0.0, 1.0);
         float fres = 0.04 + 0.42 * fmu * fmu * fmu * fmu;
         vec3 skyRefl = mix(vec3(0.18, 0.28, 0.46), vec3(0.015, 0.025, 0.05) + LP_ZENITH * uSkyGain * 0.8 * LP_COLOR, nightF)
           * max(dot(n, uSunDir) + 0.25, 0.15);
-        col += skyRefl * fres * (0.4 + 0.6 * smoothstep(0.02, 0.15, ch.z));
+        facAdd = skyRefl * fres * (0.4 + 0.6 * smoothstep(0.02, 0.15, ch.z));
       }
-      if (ch.kind == 1.0) col *= mix(0.62, 1.0, smoothstep(0.0, 0.0025, ch.roofRim));
+      if (ch.kind == 1.0) facMul = mix(0.62, 1.0, smoothstep(0.0, 0.0025, ch.roofRim));
       T = 288.0;
       gains = vec4(0.5, 0.55, 0.0, 1.0);
     } else if (feat == 6) {
       // 3D 針葉樹林：幹（暗い樹皮）と多段円錐の枝葉・遠景樹林帯を 3D 法線で陰影付け
+      fac = true;
+      facN = treeN;
       if (fh.kind > 1.5) {
-        vec3 canTint = vec3(0.12, 0.18, 0.13) * (0.75 + 0.35 * fh.bough);
-        col = ls_facade(n, treeN, wp, -rd) * canTint;
+        facTint = vec3(0.12, 0.18, 0.13) * (0.75 + 0.35 * fh.bough);
       } else if (fh.kind > 0.5) {
-        col = ls_facade(n, treeN, wp, -rd) * vec3(0.20, 0.14, 0.10);
+        facTint = vec3(0.20, 0.14, 0.10);
       } else {
         float tv = cityHash1(fh.id + 23.0);
         vec3 pineTint = mix(vec3(0.14, 0.25, 0.16), vec3(0.24, 0.33, 0.20), tv);
         float crownAO = (0.50 + 0.50 * smoothstep(0.08, 0.65, fh.zf)) * (0.72 + 0.28 * fh.bough);
-        col = ls_facade(n, treeN, wp, -rd) * pineTint * crownAO;
+        facTint = pineTint * crownAO;
       }
       T = 285.0;
       gains = vec4(0.4, 0.6, 0.0, 1.0);
-    } else if (feat == 7) {
-      // 3D 高地天文台ドームとパラボラ電波望遠鏡
-      if (oh.kind == 1.0) {
-        // 開いた観測スリット内部（暗い観測室と計器のわずかな赤光）
-        col = ls_facade(n, obsN, wp, -rd) * vec3(0.05, 0.05, 0.06);
-      } else if (oh.kind == 3.0) {
-        // 電波望遠鏡の白いパラボラ反射鏡と中央副鏡
-        vec3 dishTint = oh.detail > 1.0 ? vec3(0.18, 0.20, 0.22) : vec3(0.86, 0.88, 0.90) * (1.0 - 0.12 * oh.detail);
-        col = ls_facade(n, obsN, wp, -rd) * dishTint;
-      } else if (oh.kind == 2.0 || oh.kind == 4.0) {
-        // コンクリート基部・架台
-        col = ls_facade(n, obsN, wp, -rd) * vec3(0.62, 0.60, 0.58);
-      } else {
-        // アルミ外殻ドーム（昼・月光・夕焼けの空を柔らかく映す）
-        vec3 shellTint = vec3(0.88, 0.90, 0.94) * (1.0 - 0.10 * oh.detail);
-        col = ls_facade(n, obsN, wp, -rd) * shellTint;
-        float fmu = 1.0 - clamp(dot(obsN, -rd), 0.0, 1.0);
-        float fres = 0.05 + 0.32 * fmu * fmu * fmu;
-        col += mix(vec3(0.22, 0.34, 0.52), vec3(0.02, 0.035, 0.06), nightF) * max(dot(n, uSunDir) + 0.25, 0.12) * fres;
-      }
-      T = 282.0;
-      gains = vec4(0.5, 0.55, 0.0, 1.0);
     } else if (feat == 3) {
       // 3D 斜面陰影の山並み（惑星の種類・色に合わせる）
       vec3 mtBase = ${
@@ -3061,12 +3222,18 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
               ? 'vec3(0.50, 0.56, 0.64)'
               : regime === 'runaway'
                 ? 'vec3(0.32, 0.27, 0.20)'
-                : 'land == 4 ? vec3(0.32, 0.24, 0.19) : land == 2 ? vec3(0.14, 0.20, 0.15) : (mtLayer == 0 ? vec3(0.13, 0.18, 0.14) : mtLayer == 1 ? mix(vec3(0.14, 0.18, 0.15), vec3(0.22, 0.23, 0.25), smoothstep(0.25, 0.75, mtFrac)) : vec3(0.23, 0.25, 0.28))'
+                : 'land == 2 ? vec3(0.14, 0.20, 0.15) : (mtLayer == 0 ? vec3(0.13, 0.18, 0.14) : mtLayer == 1 ? mix(vec3(0.14, 0.18, 0.15), vec3(0.22, 0.23, 0.25), smoothstep(0.25, 0.75, mtFrac)) : vec3(0.23, 0.25, 0.28))'
       };
-      col = ls_facade(n, mtN, wp, -rd) * mtBase * 2.2;
+      fac = true;
+      facN = mtN;
+      facTint = mtBase * 2.2;
+      // 太陽はその点の高さで（峰だけ夕日に染まる）、麓は尾根の影（ADR 0096）
+      facPos = n * (1.0 + max(mtZ, 0.0) / max(uRadiusKm, 1.0));
+      facSh = mtSh;
       T = 278.0;
       gains = vec4(0.45, 0.5, 0.0, 1.0);
     } else {
+#if SF_PASS != 7
       ${regimeHasSurfaceClouds(regime) ? `// 雲の層より上から見下ろすとき（高度は 300 km まで、ADR 0091 追記）：ボリュームの雲は観測者から CL_MAXDIST までしか描かないので、
       // その先の地面には宇宙から見たときの雲（と街の明かり）を混ぜる。ボリュームの雲が薄れる距離（CL_MAXDIST の 6〜10 割）で入れ替える。
       // 雲の層より下からは地面の上の雲頂は見えないので混ぜない（曇りの日に地面が白くなる）[APPROXIMATION]
@@ -3074,10 +3241,12 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
       gCityScale = 1.0 / max(nightGainAt(up), 1.0);` : ''}
       col = shadeGround(n, -rd, wp, T, gains);
       gSurfaceView = 1.0;
+#endif
     }
+    if (fac) col = (ls_facade(n, facN, wp, -rd, facPos, facSh) * facTint + facAdd) * facMul;
     ${regime === 'temperate' ? `// 山の雪（雪線は緯度で 0.5 + 4.5 cos² φ km。急斜面では岩肌が出やすい）[ILLUSTRATIVE]
     if (feat == 3) {
-      float sl = 0.5 + 4.5 * (1.0 - uStandSite.y * uStandSite.y) + (land == 4 ? 1.3 : 0.0);
+      float sl = 0.5 + 4.5 * (1.0 - uStandSite.y * uStandSite.y);
       float flatTop = land == 1 ? smoothstep(0.16, 0.52, dot(mtN, up)) : smoothstep(0.22, 0.58, dot(mtN, up));
       float snowNoise = 0.45 * (lsValNoise2(hz * 38.0 + el * 260.0) - 0.5);
       col *= mix(1.0, 3.0, flatTop * smoothstep(sl - 0.20, sl + 0.25, mtZ + snowNoise));
@@ -3093,7 +3262,7 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
       atmo
         ? `// 町の夜の地面・壁は街灯で照らされる [ILLUSTRATIVE]
     // 光害の空・街灯が地面を照らす（町の足元は街灯で明るい）
-    if (uNightSky2.z > 0.0) col += (feat == 2 ? 0.03 : land == 3 ? 0.12 : 0.04) * LP_ZENITH * uSkyGain * 3.0 * LP_COLOR * nightF;
+    if (uNightSky2.z > 0.0) col += (feat == 2 ? 0.03 : landG == 3 ? 0.12 : 0.04) * LP_ZENITH * uSkyGain * 3.0 * LP_COLOR * nightF;
     // 夜の地面：拡散面の明るさ = 反射率 × 空の明るさの cos 重みの平均（ユーザーの指摘 2026-12-15：光害の空の下でも地面が暗すぎた）。
     // 空は天頂と高度 30° の 4 方位の 5 点（天の川・大気光・地平線の光・光害）。雲があれば、その割合だけ雲の夜の明るさ
     // （cloudNightGlow：光害の下では晴れた空より明るい）に置き換える。この後で暗順応 nightGainAt を掛けるので、ここでは掛けない [APPROXIMATION]
@@ -3105,20 +3274,20 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
       ${regimeHasSurfaceClouds(regime) ? 'sAvg = mix(sAvg, cloudNightGlow(up) / ngA, clamp(uCloudAmount, 0.0, 1.0));' : ''}
       col += NIGHT_GROUND_ALBEDO * sAvg;
     }`
-        : `// 大気のない天体の夜側：天の川・星明かりで地表と山・天文台の輪郭を保つ
+        : `// 大気のない天体の夜側：天の川・星明かりで地表と山の輪郭を保つ
     col += NIGHT_GROUND_ALBEDO * AIRGLOW_ZENITH * uSkyGain * 1.6 * vec3(0.76, 0.82, 0.94);`
     }
     col *= nightGainAt(up);
     // 火球の光で照らす（昼の尺度、平均の反射率 0.15）[APPROXIMATION]
     if (uFlash.w > 0.0) col += 0.15 * SUN_E * uFlash.w * max(dot(n, uFlash.xyz), 0.0) * vec3(1.0, 0.95, 0.85);
     vec3 q = rotY(n, -uSpin);
-    if (feat != 2 && land != 3) {
+    if (feat != 2 && landG != 3) {
       col *= mix(1.0, 0.7 + 0.6 * p1FbmRot(q * k + uSeed, 4), near * 0.8) * mix(1.0, 0.75 + 0.5 * p1FbmRot(q * (k / 30.0) + uSeed.zxy, 4), mid * 0.6);
     }
     // 丘は少し暗く（斜面の陰影の平均）
     if (feat == 1) col *= 0.8;
-    // 手前の地面・雲頂（ADR 0066・0067）：星明かりと大気光の環境光で底上げし、凹凸・草地・湖岸砂礫・天文台高原・雲海を見せる
-    if ((uNightGround.z > 0.0 || uNightSky2.w > 0.0) && feat == 0 && land != 3 && !SF_WATER(lakeW)) {
+    // 手前の地面・雲頂（ADR 0066・0067）：星明かりと大気光の環境光で底上げし、凹凸・草地・湖岸砂礫・雲海を見せる
+    if ((uNightGround.z > 0.0 || uNightSky2.w > 0.0) && SF_FLAT(feat) && landG != 3 && !SF_WATER(lakeW)) {
       float nl = nightLookF(up);
       if (nl > 0.0) {
         float kz = uNightGround.z * nl;
@@ -3134,14 +3303,9 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
         float key = clamp(dot(normalize(vec3(-gr, 1.0)), normalize(vec3(0.35, 0.5, 0.8))), 0.0, 1.0);
         float fade = max(near, 0.6 * mid);
         float relief = mix(1.0, 0.25 + 0.5 * facing + 0.8 * key, fade);
-        if (land == 0) {
+        if (landG == 0) {
           // 水平線：地面は暗く穏やかで滑らかな夜の地平（大気なし・雲頂は起伏を残す）
           ${regime === 'gas' || regime === 'ice' || !atmo ? 'relief = mix(1.0, relief, 0.7);' : 'relief = mix(1.0, relief, 0.25); kz *= 0.55;'}
-        } else if (land == 4) {
-          // 高地天文台：乾燥した火山岩・砂漠高原の台地（中央は平らな観測テラス）
-          float dTerr = length(pm);
-          float flatT = smoothstep(25.0, 95.0, dTerr);
-          relief = mix(1.0, 0.42 + 0.38 * facing + 0.55 * key, fade * flatT);
         }
         ${
           regime === 'gas' || regime === 'ice'
@@ -3158,10 +3322,10 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
         }`
             : atmo
               ? `if (kz > 0.0) {
-          vec3 groundTint = land == 4 ? vec3(0.95, 0.86, 0.80) : vec3(0.78, 0.92, 1.2);
+          vec3 groundTint = vec3(0.78, 0.92, 1.2);
           col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))) * groundTint, min(0.6 * kz, 0.8));
-          vec3 ambC = land == 4 ? vec3(0.45, 0.42, 0.48) : vec3(0.3, 0.55, 0.8);
-          col += kz * ambC * AIRGLOW_ZENITH * uSkyGain * ngG * (land == 4 ? 0.78 : 0.9);
+          vec3 ambC = vec3(0.3, 0.55, 0.8);
+          col += kz * ambC * AIRGLOW_ZENITH * uSkyGain * ngG * 0.9;
           // 描いている夜空そのもので照らす（ユーザーの指摘 2026-12-15：空だけ明るく地面が真っ黒）。拡散面の明るさ
           // = 反射率 × 空の明るさの cos 重みの平均。天頂と高度 30° の 4 方位の 5 点で近似（星表の点は除く）。
           // 表示モードで持ち上げた天の川・地平線の光の色も地面に乗る。肉眼リアル（uNightGround.z = 0）では足さない [APPROXIMATION]
@@ -3175,16 +3339,16 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
           col *= mix(1.0, relief, min(kz, 1.0));
         }`
         }
-        ${regime === 'temperate' ? `if (land == 1 || land == 2) {
+        ${regime === 'temperate' ? `if (landG == 1 || landG == 2) {
           // 草地（湖畔・森林）：近くは細かい筋、森の近くは木陰でわずかに落ち着く
           float blade = ls_hash2(floor(pm * vec2(14.0, 3.5) + floor(pm.yx * 0.7)));
           col *= mix(vec3(1.0), vec3(0.85, 1.0, 0.9) * (0.75 + 0.5 * blade), min(kz, 1.0) * near * 0.8);
-          if (land == 2) {
+          if (landG == 2) {
             float dForest = length(pm) * 0.001;
             col *= mix(1.0, 0.62, smoothstep(0.042, 0.068, dForest));
           }
         }
-        if (land == 1) {
+        if (landG == 1) {
           // 湖岸の濡れた砂礫帯（汀線から 14 m 以内）：湿った小石の色とほのかな水面の艶
           float beach = 1.0 - smoothstep(-14.0, -1.5, shoreDist);
           float wetEdge = exp(-max(-shoreDist, 0.0) / 3.2);
@@ -3192,16 +3356,6 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
           col = mix(col, col * vec3(0.55, 0.58, 0.62) * pebble, beach * 0.85);
           col += wetEdge * nightGlowAt(0.05) * nl * 0.25 * min(0.5 + 0.5 * kw, 1.5);
         }` : ''}
-        if (land == 4) {
-          // 天文台高原：テラス外縁の控えめな砂利道・赤色誘導灯（観測の邪魔にならない極低輝度）
-          float dObs = length(pm);
-          float gravel = 0.82 + 0.36 * ls_hash2(floor(pm * 5.0));
-          col *= mix(1.0, gravel, near * 0.65);
-          float padRing = exp(-pow((dObs - 65.0) / 2.2, 2.0));
-          float bolAz = atan(pm.x, pm.y);
-          float bollard = padRing * smoothstep(0.92, 0.99, cos(bolAz * 16.0));
-          col += vec3(1.0, 0.08, 0.03) * 0.045 * WINDOW_L * bollard * nightF;
-        }
       }
     }
     // 夜の 3D 森（ADR 0068 刷新）：大気光・星明かりで梢の立体感と奥行きを残す [ILLUSTRATIVE]
@@ -3212,30 +3366,6 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
       float upLit = clamp(0.45 + 0.55 * dot(treeN, up), 0.18, 1.0);
       float rim = fh.kind < 0.5 ? (0.35 + 0.65 * fh.zf) * (0.60 + 0.40 * fh.bough) : (fh.kind > 1.5 ? 0.36 : 0.18);
       col += uNightGround.z * nl * topAir * upLit * rim * 0.65;
-    }
-    // 夜の 3D 天文台（ADR 0068 刷新）：白いドームと電波望遠鏡が大気光・星明かりを柔らかく受け、スリット・玄関・山頂の赤色暗順応灯が灯る [ILLUSTRATIVE]
-    if (feat == 7) {
-      float nl = nightLookF(up);
-      float ngO = nightGainAt(up);
-      if (uNightGround.z > 0.0) {
-        vec3 baseAmb = (oh.kind == 0.0 || oh.kind == 3.0) ? vec3(0.85, 0.94, 1.12)
-                     : (oh.kind == 2.0 || oh.kind == 4.0) ? vec3(0.46, 0.48, 0.56) * (1.0 + oh.detail)
-                     : vec3(0.06, 0.07, 0.09);
-        float hemiO = 0.35 + 0.65 * clamp(dot(obsN, normalize(east * 0.25 + north * 0.35 + up * 0.85)), 0.0, 1.0);
-        float domeGlow = oh.kind == 1.0 ? 0.12 : (oh.kind == 0.0 || oh.kind == 3.0) ? 2.4 : 1.35;
-        col += uNightGround.z * nl * baseAmb * (AIRGLOW_ZENITH * uSkyGain * ngO * 1.8 + nightGlowAt(0.25) * 0.06) * hemiO * domeGlow;
-      }
-      if (oh.kind == 1.0) {
-        // 開いたスリット内からの淡い赤色暗順応光
-        col += vec3(1.0, 0.12, 0.05) * WINDOW_L * 0.18 * oh.detail * nightF;
-      } else if (oh.kind == 2.0 && oh.detail > 0.5) {
-        // 基部ドア脇の小さな赤色案内灯
-        col += vec3(1.0, 0.10, 0.04) * WINDOW_L * 0.65 * nightF;
-      } else if (oh.kind == 0.0 && oh.detail > 1.5) {
-        // 主ドーム頂部の航空障害赤灯
-        float blinkO = 0.25 + 0.75 * step(fract(uTime * 0.5), 0.5);
-        col += vec3(1.0, 0.10, 0.04) * WINDOW_L * 1.4 * blinkO * nightF;
-      }
     }
     // 夜の山並み（3D 斜面の明暗を大気光・星明かりでも残す）[ILLUSTRATIVE]
     if (feat == 3 && uNightGround.z > 0.0) {
@@ -3249,13 +3379,21 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
             ? 'vec3(0.42, 0.28, 0.22)'
             : regime === 'icy'
               ? 'vec3(0.45, 0.52, 0.64)'
-              : 'mix(vec3(0.24, 0.42, 0.68), vec3(0.32, 0.36, 0.48), step(3.5, float(land)))'
+              : 'vec3(0.24, 0.42, 0.68)'
       };
       col += uNightGround.z * nl * mtAmb * AIRGLOW_ZENITH * uSkyGain * ngM * (0.20 + 0.45 * slopeKey);
     }
     // 都市のビル群の発光・窓・航空障害灯・街並み（ADR 0067・0068）[ILLUSTRATIVE]
     if (feat == 2) {
-      if (ch.kind == 0.0) {
+      if (ch.kind >= 5.0) {
+        // 屋上（ADR 0099）：夜は街明かり（光害の空）を受け、床の縁に沿った足もと灯が並ぶ [ILLUSTRATIVE]
+        float upF = ch.kind == 5.0 ? 1.0 : 0.6;
+        col += (LP_ZENITH * uSkyGain * 1.4 * LP_COLOR + AIRGLOW_ZENITH * uSkyGain * 0.6 * NL_BLUE) * upF * nightGainAt(up) * nightF * 0.5;
+        if (ch.kind == 6.0 && ch.norm.z < 0.5) {
+          float lamp = smoothstep(0.35, 0.0, abs(fract(ch.wallU / 0.004) - 0.5) * 2.0) * (1.0 - smoothstep(CITY_ROOF + 0.00015, CITY_ROOF + 0.0003, ch.z));
+          col += vec3(1.0, 0.86, 0.62) * WINDOW_L * 0.25 * lamp * nightF;
+        }
+      } else if (ch.kind == 0.0) {
         // 建築的・相関のある窓の明かり（オフィススイート・低層商業フロア・設備階、距離アンチエイリアシング付き）
         float bStyle = cityHash1(ch.id + 3.1);
         bool isOffice = ch.h > 0.075 || bStyle > 0.48;
@@ -3328,7 +3466,7 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
       col = mix(col, hazeC, clamp(hazeK, 0.0, 0.88));
     }
     // 都市の地面（中央展望広場 + 建物と厳密一致する 88 m 街区の大通り・街灯 + 遠景の光海、モアレ防止 AA 付き）
-    if (land == 3 && feat == 0) {
+    if (landG == 3 && SF_FLAT(feat)) {
       vec3 offc = (wp - ro) * uRadiusKm;
       vec2 pKm = vec2(dot(offc, east), dot(offc, north));
       float dKm = length(pKm);
@@ -3387,18 +3525,27 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
     scB = length(wp - ro);
     scW = 1;
   }
-  vec3 ins = at_scatter(ro, rd, scA, scB, uSunDir, uAtmoSteps, scW, tv);`
+#if SF_PASS == 5
+  // 湖面のプログラムは seaShade が水面に映る空と一緒に求めた（呼ぶ場所を 1 つに）
+  vec3 ins = gSeaViewIns;
+  tv = gSeaViewTv;
+#else
+  vec3 ins = at_scatter(ro, rd, scA, scB, uSunDir, uAtmoSteps, scW, tv);
+#endif`
       : ''
   }
   // オーロラ（ADR 0047）：視線 1 本につき 1 回。空と、発光の層の下端（85 km）より上に上がったときに見下ろす地面（ADR 0091 追記）。
   // 層より上からは発光は大気のほとんどより手前にあるので、視線の透過率を掛けない（地球の縁をかすめる視線で消えた）[APPROXIMATION]
   vec3 auL = vec3(0.0);
   float auHigh = step(${AURORA_BOTTOM_KM.toFixed(1)} * max(uAuroraHScale, 1.0), uEyeH * uAuroraRkm);
+  // 分けたときはオーロラのプログラム（SF_PASS 6）が後から足す（ADR 0054 追記 2）
+#if SF_PASS == 0
   if (uAuroraKp >= 0.0 && (uBand == 0 || uBand == 2)) {
     auL = au_groundIntegrate(ro, rd, au_ign(gl_FragCoord.xy + uFrame * 5.588), SF_GROUND(ground) ? length(wp - ro) : 1e9) * uSkyGain;
     float uvGain = uAuroraPalette < 0.5 ? 1.8 : uAuroraPalette < 3.5 ? 2.6 : 1.9;
     if (uBand == 2) auL = vec3(dot(auL, vec3(0.2126, 0.7152, 0.0722)) * uvGain * 1.1);
   }
+#endif
   if (SF_GROUND(ground)) {
     ${atmo ? `col = col * tv + ins * SUN_E * AT_PI * starColor();
     // 遠くのかすみ（ADR 0066・0067）：地面は距離（30 km で 1/e、最大 0.85）で空の光の色に溶ける。遠い山ほど淡く、稜線が重なって見える [ILLUSTRATIVE]
@@ -3411,8 +3558,6 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
       if (feat == 3) fo = mix(fo, 1.0, uNightGround.w * nightLookF(up) * 0.55 * (1.0 - smoothstep(0.0, 0.45, mtFrac)));
       // 3D 森の木：奥行きに応じた淡い朝霧・夜霧（遠景樹林帯ほど空に馴染む）
       if (feat == 6) fo = max(fo, uNightGround.w * nightLookF(up) * (0.04 + 0.22 * smoothstep(0.12, 1.05, dk)));
-      // 高地天文台：乾燥高地のため霞は極めて薄い
-      if (feat == 7) fo = min(fo, 0.06 * uNightGround.w * nightLookF(up));
       // かすみの色はその仰角の空の光（地平線の光・大気光・光害）の 8 割：遠い層ほど青白く、それでも後ろの空よりは暗い（稜線が見える）
       vec3 fogC = (nightGlowAt(max(el, 0.0)) * 0.8 + nightGlowColor(0.0) * NL_GLOW_L * uSkyGain * 0.1
         + LP_ZENITH * uSkyGain * 2.4 * LP_COLOR) * nightGainAt(up);
@@ -3550,12 +3695,19 @@ ${regimeHasSurfaceClouds(regime) ? `  if ((ground && uEyeH * uRadiusKm <= CL_BAS
   ${regimeHasSurfaceClouds(regime) ? `#if SF_PASS == 0
   if (!(onSphere || feat != 0) || uEyeH * uRadiusKm > CL_BASE) {${SURFACE_CLOUDS}
   }
+  // 雨の日の重ね描き（ADR 0094）
+  if (uBand == 0) {
+    bool gW = onSphere || feat != 0;
+    float gKmW = gW ? (feat == 1 ? sqrt(max(r * r - 1.0, 0.0)) : feat >= 2 ? tF : max(g.x, 0.0)) * uRadiusKm : -1.0;
+    vec4 woW = weatherOverlay(ro, rd, up, east, north, gKmW, skyFp);
+    col = col * woW.a + woW.rgb;
+  }
 #endif` : ''}
   // 日食グラス：空・地面・星はほとんど消え、太陽の円盤（欠けた形）だけが見える
   if (uSunFilter > 0.5) col = col * FILTER_T + gFilterDisc;
   if (uEncodeLdr > 0.5) col = col / (1.0 + col);
 #if SF_PASS == 2
-  // 空のプログラム：アルファは星のプログラムに渡す割合（反応マスクは星のプログラムが書き戻す）
+  // 空のプログラム：色 = 空 + 下（星・オーロラ）× アルファ で重ねる（ADR 0097）。反応マスクは先に描いた星のプログラムのまま
   fragColor = vec4(col, starK);
 #else
   fragColor = vec4(col, 1.0 - gReact);

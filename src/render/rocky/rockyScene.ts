@@ -12,22 +12,41 @@ import { ringFragment, ringVertex } from '../compact/compactShaders';
 import { isOptionalLayer, type CompileTag } from '../progressiveLayers';
 import { REGIME_ATMOSPHERE, rockyCloudFragment, rockyFragment, rockyRimFragment, rockySpaceSplit, rockySurfaceFragment, rockySurfaceVertex, rockyVertex, surfacePasses, type SurfacePass } from './rockyShaders';
 
-// 地表の空のプログラムの描く順と合成（ADR 0054）。地面・湖面・空は互いに画素を分け合い不透明。その後に星、最後に雲
-const SURFACE_PASS_ORDER: Record<SurfacePass, number> = { all: -10, ground: -10, water: -10, sky: -10, stars: -9.5, clouds: -9 };
-const SURFACE_PASS_BLEND: Record<SurfacePass, Partial<THREE.ShaderMaterialParameters>> = {
+// 地表の空のプログラムの描く順と合成（ADR 0054、ADR 0097・0098 で並べ替え）。
+// 星（不透明）→ オーロラの空の側（足す）→ 空（色 = 空 + 下 × アルファ）→ 地面 → 湖面 → 風景の形（ビル・木・山並み、不透明で上書き、ADR 0101）
+// → オーロラの地面の側（足す）→ 雲。星・空・オーロラ・地面は風景によらない 1 本（区分ごとに材質も 1 つ）。
+// 星・オーロラ・空は不透明の列に置く（透明の列は不透明の列の後に描かれ、地面より先に描けない）。three は不透明でも CustomBlending を使う
+/** 地表の空の材質の鍵：区分と風景の番号（ADR 0054 追記 2） */
+function surfaceKey(regime: PlanetRegime, land: number): string {
+  return `${regime}:${land}`;
+}
+export const SURFACE_PASS_ORDER: Record<SurfacePass, number> = { all: -10, stars: -10.5, aurora: -10.45, sky: -10.4, ground: -10, water: -9.98, features: -9.95, clouds: -9 };
+/** オーロラの地面の側（高い所から見下ろす地面の上、ADR 0098）：地面の後 */
+export const AURORA_GROUND_ORDER = -9.9;
+export const SURFACE_PASS_BLEND: Record<SurfacePass, Partial<THREE.ShaderMaterialParameters>> = {
   all: {},
   ground: {},
   water: {},
-  sky: {},
-  // 星：色 = 下の色 + 星の光 × 下のアルファ（空のプログラムが書いた割合）。アルファは星のプログラムの反応マスク
-  stars: {
-    transparent: true,
+  features: {},
+  // 星：いちばん先に、空の画素へそのまま書く（アルファは TAA の反応マスク）
+  stars: {},
+  // オーロラ（ADR 0054 追記 2）：色 = 下の色 + オーロラ。アルファ（反応マスク）は下のまま。空の側は空の前、地面の側は地面の後
+  aurora: {
     blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation,
-    blendSrc: THREE.DstAlphaFactor,
+    blendSrc: THREE.OneFactor,
     blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.OneFactor,
-    blendDstAlpha: THREE.ZeroFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+  },
+  // 空：色 = 空の色 + 下（星・オーロラ）× 空のアルファ（順応 × 日食の月・空の天体に隠れない割合）。アルファは下のまま
+  sky: {
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.SrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
   },
   // 雲：色 = 下の色 × 透過率（雲のアルファ）+ 雲の光。アルファ（TAA の反応マスク）は下のまま
   clouds: {
@@ -48,6 +67,7 @@ import { planetMapUniforms, requestPlanetMap } from './planetMapTexture';
 import type { PlanetMap } from '../sandbox/closeRouting';
 import type { MoonLook } from '../sandbox/moonLooks';
 import { CLOUD_SITE_LAT_DEG, convectionForBody, standSiteBody } from './cloudAmount';
+import { WEATHER_DEFAULT, rainExtinctionPerKm, rainStreakStrength, weatherParams, type WeatherKind } from './weather';
 
 /**
  * sandbox の岩石惑星の近接描画（ADR 0027 V4）。座標系・単位系は rockyShaders.ts のとおり（惑星の半径 = 1）。
@@ -73,6 +93,10 @@ export interface RockyBody {
   eyeHeight?: number | null;
   /** 雲の量のスライダー（0〜1、既定 0.5 = 気候のまま） */
   cloudAmount?: number;
+  /** 天気の選択（ADR 0094、weather.ts）。既定は晴れ */
+  weather?: WeatherKind;
+  /** 雨の筋の時計 [s]（実時間） */
+  rainClock?: number;
   /** 立つ地点の体固定の向き（雲の量のスライダーが効く所、ADR 0033）。既定は北緯 35°・経度 0 */
   site?: readonly [number, number, number];
   /** 惑星の半径 [km]（地表に立つときの雲・大気光の高さの尺度） */
@@ -169,6 +193,12 @@ export class RockyScene {
     uEyeH: { value: 1e-5 },
     uCloudAmount: { value: 0.5 },
     uConvect: { value: 0 },
+    uOvercast: { value: 0 },
+    uOvercastTau: { value: 0 },
+    uRainBeta: { value: 0 },
+    uRainStreak: { value: 0 },
+    uStorm: { value: 0 },
+    uRainClock: { value: 0 },
     uStandSite: { value: new THREE.Vector3(...standSiteBody(CLOUD_SITE_LAT_DEG)) },
     uRadiusKm: { value: 6371 },
     uLandscape: { value: 0 },
@@ -238,7 +268,12 @@ export class RockyScene {
 
   private readonly groups = new Map<PlanetRegime, THREE.Group>();
   /** 地表に立つときの全天（区分ごと、最初に使うときに作る） */
-  private readonly surfaces = new Map<PlanetRegime, THREE.Group>();
+  /** 地表の空は区分と風景ごと（ADR 0054 追記 2）。鍵は surfaceKey */
+  private readonly surfaces = new Map<string, THREE.Group>();
+  /** 星・空・オーロラの材質（区分ごと、どの風景の地表の空でも使う、ADR 0097・0098）。鍵は「区分:層」 */
+  private readonly sharedSurface = new Map<string, THREE.ShaderMaterial[]>();
+  /** 今描いている地表の空の風景の番号 */
+  private land = 0;
   private surfaceOn = false;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
@@ -377,34 +412,48 @@ export class RockyScene {
    * 地表に立つときの全天の球（skyDome と同じく天体の座標系へ回す）。地面・空・雲を別のプログラムにして
    * 並列にコンパイルさせる（ADR 0054）。出力を LDR に符号化するときは雲を後から重ねられないので 1 本
    */
-  surfaceDome(regime: PlanetRegime): THREE.Group {
-    let grp = this.surfaces.get(regime);
+  surfaceDome(regime: PlanetRegime, land = 0): THREE.Group {
+    const key = surfaceKey(regime, land);
+    let grp = this.surfaces.get(key);
     if (grp) return grp;
     grp = new THREE.Group();
     const atmo = REGIME_ATMOSPHERE[regime];
     const luts = atmo ? {} : eclipseOnlyUniforms();
     const geom = new THREE.SphereGeometry(50, 64, 48);
-    for (const pass of surfacePasses(regime, this.encodeLdr)) {
-      this.mesh(
-        geom,
-        this.material(rockySurfaceVertex, rockySurfaceFragment(regime, pass), { ...this.body, ...luts, ...this.sky, uPixelAngle: this.pixelAngle }, {
+    for (const pass of surfacePasses(regime, this.encodeLdr, land)) {
+      const make = (l: number) =>
+        this.material(rockySurfaceVertex, rockySurfaceFragment(regime, pass, l), { ...this.body, ...luts, ...this.sky, uPixelAngle: this.pixelAngle }, {
           side: THREE.BackSide,
           depthTest: false,
           depthWrite: false,
           ...SURFACE_PASS_BLEND[pass],
-        }, { layer: pass, regime, surface: true }),
-        grp,
-        SURFACE_PASS_ORDER[pass],
-      );
+        }, { layer: pass, regime, surface: true, land: l });
+      // 星・空・オーロラ・地面の材質は区分ごとに 1 つ（風景によらない、ADR 0097・0098・0101）
+      if (pass === 'stars' || pass === 'sky' || pass === 'aurora' || pass === 'ground') {
+        const key = `${regime}:${pass}`;
+        let mats = this.sharedSurface.get(key);
+        if (!mats) {
+          if (pass === 'aurora') {
+            // 同じプログラムを空の側（0）と地面の側（1）の 2 回（同じ源なので three はプログラムを 1 つだけ作る）
+            mats = [0, 1].map((side) => {
+              const m = make(0);
+              m.uniforms.uAuroraSide = { value: side };
+              return m;
+            });
+          } else mats = [make(0)];
+          this.sharedSurface.set(key, mats);
+        }
+        mats.forEach((m, k) => this.mesh(geom, m, grp, pass === 'aurora' && k === 1 ? AURORA_GROUND_ORDER : SURFACE_PASS_ORDER[pass]));
+      } else this.mesh(geom, make(land), grp, SURFACE_PASS_ORDER[pass]);
     }
     this.scene.add(grp);
-    this.surfaces.set(regime, grp);
+    this.surfaces.set(key, grp);
     return grp;
   }
 
   /** 気候の区分の宇宙から見た面（surface = false）・地表の空（true）の材質。まだ作っていなければ空（天体ごとの準備の印） */
-  materialsOf(regime: PlanetRegime, surface: boolean): THREE.Material[] {
-    const g = surface ? this.surfaces.get(regime) : this.groups.get(regime);
+  materialsOf(regime: PlanetRegime, surface: boolean, land = 0): THREE.Material[] {
+    const g = surface ? this.surfaces.get(surfaceKey(regime, land)) : this.groups.get(regime);
     const out: THREE.Material[] = [];
     g?.traverse((o) => {
       const m = (o as THREE.Mesh).material;
@@ -416,29 +465,41 @@ export class RockyScene {
   /**
    * 先にコンパイルするため（ADR 0053）：気候の区分の宇宙から見た面と地表の空の材質を作る。今描いていないものは隠したまま
    */
-  prepare(regime: PlanetRegime): void {
+  prepare(regime: PlanetRegime, land = 0): void {
+    this.prepareSpace(regime);
+    this.prepareStand(regime, land);
+  }
+
+  /** 宇宙から見た面の材質だけを作る（今描いていなければ隠したまま） */
+  prepareSpace(regime: PlanetRegime): void {
     const had = this.groups.has(regime);
-    const hadS = this.surfaces.has(regime);
     const g = this.group(regime);
-    const s = this.surfaceDome(regime);
     if (!had) g.visible = this.regime === regime && !this.surfaceOn;
-    if (!hadS) s.visible = this.regime === regime && this.surfaceOn;
+  }
+
+  /** 地表に立つ空の材質だけを作る（ガス惑星の雲の上は宇宙から見た岩石の面を使わないので、こちらだけ、ADR 0054 追記 3） */
+  prepareStand(regime: PlanetRegime, land = 0): void {
+    const hadS = this.surfaces.has(surfaceKey(regime, land));
+    const s = this.surfaceDome(regime, land);
+    if (!hadS) s.visible = this.regime === regime && this.surfaceOn && this.land === land;
   }
 
   setBody(b: RockyBody): void {
     const surface = b.eyeHeight != null && b.eyeHeight > 0;
-    if (this.regime !== b.regime || this.surfaceOn !== surface) {
+    const land = Math.round(b.landscape ?? 0);
+    if (this.regime !== b.regime || this.surfaceOn !== surface || (surface && this.land !== land)) {
       for (const g of this.groups.values()) g.visible = false;
       for (const m of this.surfaces.values()) m.visible = false;
-      if (surface) this.surfaceDome(b.regime).visible = true;
+      if (surface) this.surfaceDome(b.regime, land).visible = true;
       else this.group(b.regime).visible = true;
       this.skyDome.visible = !surface;
       this.regime = b.regime;
       this.surfaceOn = surface;
+      this.land = land;
     }
     if (surface) {
       this.body.uEyeH.value = b.eyeHeight!;
-      this.surfaces.get(b.regime)!.quaternion.copy(this.skyDome.quaternion);
+      this.surfaces.get(surfaceKey(b.regime, land))!.quaternion.copy(this.skyDome.quaternion);
     }
     this.body.uSunDir.value.set(b.sunDir[0], b.sunDir[1], b.sunDir[2]);
     this.body.uSpin.value = b.spin;
@@ -450,7 +511,15 @@ export class RockyScene {
     const site = b.site ?? standSiteBody(CLOUD_SITE_LAT_DEG);
     this.body.uStandSite.value.set(site[0], site[1], site[2]);
     // 入道雲（ADR 0065 追記）：地球型の空だけ。季節・緯度・地方時から
-    this.body.uConvect.value = b.regime === 'temperate' ? convectionForBody(b.sunDir, b.spin, site) : 0;
+    // 天気の選択（ADR 0094）：地球型の空だけ（凍結した惑星の雲は層の雲・雨なし）
+    const wx = weatherParams(b.regime === 'temperate' ? (b.weather ?? WEATHER_DEFAULT) : WEATHER_DEFAULT);
+    this.body.uConvect.value = b.regime === 'temperate' ? Math.max(convectionForBody(b.sunDir, b.spin, site), wx.storm) : 0;
+    this.body.uOvercast.value = wx.overcast;
+    this.body.uOvercastTau.value = wx.tau;
+    this.body.uRainBeta.value = wx.overcast > 0 || wx.rainMmH > 0 ? rainExtinctionPerKm(wx.rainMmH) : 0;
+    this.body.uRainStreak.value = rainStreakStrength(wx.rainMmH);
+    this.body.uStorm.value = wx.storm;
+    this.body.uRainClock.value = b.rainClock ?? 0;
     this.body.uRadiusKm.value = b.radiusKm ?? 6371;
     this.body.uLandscape.value = b.landscape ?? 0;
     const baseAtmo = REGIME_ATMOSPHERE[b.regime];

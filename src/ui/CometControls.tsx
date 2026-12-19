@@ -12,7 +12,8 @@ import {
   type NumberRange,
 } from '../experiments/comet-showcase/params';
 import type { TranslateFn } from '../i18n';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -87,7 +88,9 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
 
   return (
     <Panel title={t('experiments.cometShowcase.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.cometShowcase.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {COMET_PRESETS.map((p) => (
@@ -109,6 +112,7 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
       {note(`cometShowcase.viewDesc.${view}`)}
 
       {/* 再生／一時停止・最初からは下の帯（ADR 0019）。ここには場面ごとの速さの設定だけを置く */}
+      <Level min="play">
       {timed && (
         <>
           <SubHeading>{t('cometShowcase.playback')}</SubHeading>
@@ -121,6 +125,7 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
 
       {(view === 'earth_comet' || view === 'surface_comet') && (
         <>
+          <Advanced>
           <ValueSlider
             label={t('cometShowcase.betaDust')}
             range={DUST_BETA_RANGE}
@@ -130,6 +135,7 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
             format={(value) => value}
             onChange={(v) => send('betaDust', v)}
           />
+          </Advanced>
           <ValueSlider
             label={t('cometShowcase.sunDistance')}
             range={SUN_DISTANCE_RANGE}
@@ -187,7 +193,9 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           {note('cometShowcase.entryNote')}
         </>
       )}
+      </Level>
 
+      <Level min="play">
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (
@@ -196,7 +204,9 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           </ToggleButton>
         ))}
       </div>
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -205,7 +215,9 @@ export function CometControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

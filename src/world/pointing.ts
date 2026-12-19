@@ -126,9 +126,15 @@ export function jogRaDec(anchor: { raDeg: number; decDeg: number }, offSkyRaDeg:
   return stepRaDecDeg(anchor.raDeg, anchor.decDeg, offSkyRaDeg / cosD, offDecDeg);
 }
 
-/** 微動のスライダーの片側の幅 [deg]：実視野の 5 倍（1′〜30°） */
+/** 微動のスライダーの片側の幅 [deg]：実視野の 2 倍（10″〜30°）。5 倍では高い倍率で粗すぎた（2026-12-19） */
 export function jogSpanDeg(tfovArcmin: number): number {
-  return Math.min(30, Math.max(1 / 60, (5 * tfovArcmin) / 60));
+  return Math.min(30, Math.max(10 / 3600, (2 * tfovArcmin) / 60));
+}
+
+/** 微動のスライダーの位置 x（−1..1）→ 幅に対する割合。3 乗で、真ん中の近くほど細かく動く（端で 1） */
+export function jogCurve(x: number): number {
+  const c = Math.max(-1, Math.min(1, x));
+  return c * c * c;
 }
 
 /** 赤経・赤緯 [deg] を dRaDeg・dDecDeg だけ動かす（RA は 0..360 に折り返し、Dec は −90..+90 に丸め） */

@@ -11,12 +11,13 @@
  *   - 白色矮星の周縁減光：2 次則の代表的な係数 [APPROXIMATION]。表面の模様は演出 [ILLUSTRATIVE]
  *   - 褐色矮星の雲・渦・雲の裂け目、可視光の露出圧縮：演出 [ILLUSTRATIVE]
  *   - ガス惑星の帯・渦・大気の縁の色：演出 [ILLUSTRATIVE]
- *   - 環の区分と光学的厚さ：src/physics/compactCatalog.ts RING_SEGMENTS [OBSERVED の代表値]。微細構造は演出
+ *   - 環の区分と光学的厚さ：土星型は src/physics/compactCatalog.ts RING_SEGMENTS、木星・天王星・海王星型は src/physics/ringSystems.ts（ADR 0095）[OBSERVED の代表値]。土星型の微細構造は演出
  *   - 環の透過と影：一様な薄い層の exp(−τ/|cos|)（多重散乱を無視）[APPROXIMATION]
  *   - 環の明るさ：薄い層の単散乱の I/F（反射・拡散透過）、氷の粒の後方散乱と塵の前方散乱（src/physics/ringScattering.ts）[APPROXIMATION]
  *   - 環の粒子：円ケプラー軌道 φ(t) = φ₀ + Ω₁ a^(−3/2) t [ESTABLISHED]。大きさは誇張 [ILLUSTRATIVE]
  */
 import { RING_SEGMENTS } from '../../physics/compactCatalog';
+import { RING_AID, ringBands, ringExtent, ringParticles } from '../../physics/ringSystems';
 import { GLSL_P1_COMMON } from '../raytracer/glslPhase1Common';
 import { GLSL_PLANET_MAPS } from '../rocky/planetMapTexture';
 import { GLSL_ICE_GIANT } from './iceGiantGlsl';
@@ -59,6 +60,15 @@ vec3 flowPhases() {
 }
 `;
 
+/** 木星・天王星・海王星型の環の帯（ADR 0095）：(内縁, 外縁, 垂直に見た不透明度 1 − e^(−τ))。種類ごとに続けて並べる */
+const RING_KIND_BANDS = ([2, 3, 4] as const).map((k) => ringBands(k));
+const RING_BAND_OFFSETS = RING_KIND_BANDS.map((_, i) => RING_KIND_BANDS.slice(0, i).reduce((n, b) => n + b.length, 0));
+const RING_BAND_ALL = RING_KIND_BANDS.flat();
+const RING_BAND_MAXN = Math.max(...RING_KIND_BANDS.map((b) => b.length));
+/** GLSL の浮動小数（10⁻⁸ の τ も桁を落とさない指数表記） */
+const fe = (v: number) => v.toExponential(7);
+const ringKindGlsl = (fn: (k: 1 | 2 | 3 | 4) => number) => `kind == 1 ? ${fe(fn(2))} : kind == 2 ? ${fe(fn(3))} : kind == 3 ? ${fe(fn(4))} : ${fe(fn(1))}`;
+
 export const RING_TAU = /* glsl */ `
 float ringTauBase(float r) {
   if (r < ${f(RING_SEGMENTS[0].inner)}) return 0.0;
@@ -71,25 +81,101 @@ float ringTau(float r, float detail) {
   float finer = p1Noise(vec3(r * 17.3, 0.57, 0.29)) - 0.5;
   return ringTauBase(r) * clamp(1.0 + detail * (1.1 * fine + 0.9 * finer), 0.15, 2.0);
 }
-// 一般化された環パラメータ rp = (内径比, 外径比, 光学的厚さ倍率, 氷の割合)
-float ringTauScaled(float r, float detail, vec4 rp) {
+// 環の 4 つの値 rp = (内径比, 外径比, 光学的厚さ倍率, 氷の割合 + 2 × 種類)。種類は 0 土星型・1 木星型・2 天王星型・3 海王星型（ADR 0095、src/physics/ringSystems.ts）
+// 「見やすく」の補助（+ 8、withRingAid）が入っていれば、細い環を画素の 1.5 倍まで太らせ、淡い塵の環を濃くする [ILLUSTRATIVE]
+int ringKindOf(vec4 rp) { return int(floor(mod(rp.w, 8.0) * 0.5)); }
+float ringIceOf(vec4 rp) { float w = mod(rp.w, 8.0); return clamp(w - 2.0 * floor(w * 0.5), 0.0, 1.0); }
+bool ringAidOf(vec4 rp) { return rp.w >= 8.0; }
+const vec3 RING_BANDS[${RING_BAND_ALL.length}] = vec3[](
+${RING_BAND_ALL.map((b) => `  vec3(${fe(b.inner)}, ${fe(b.outer)}, ${fe(1 - Math.exp(-b.tau))})`).join(',\n')}
+);
+// 木星・天王星・海王星型：画素の幅 dr で平均した光学的厚さ τ_eff = −ln(1 − Σ 重なりの割合 × (1 − e^(−τ)))（ringSystems.ts の ringTauFiltered と同じ式）。
+// 画素より細い環も光の量（等価幅）を保つ
+float ringTauBands(int kind, float r, float dr, bool aid) {
+  int off = kind == 1 ? ${RING_BAND_OFFSETS[0]} : kind == 2 ? ${RING_BAND_OFFSETS[1]} : ${RING_BAND_OFFSETS[2]};
+  int n = kind == 1 ? ${RING_KIND_BANDS[0].length} : kind == 2 ? ${RING_KIND_BANDS[1].length} : ${RING_KIND_BANDS[2].length};
+  float gain = kind == 1 ? ${fe(RING_AID.gain[2])} : kind == 2 ? ${fe(RING_AID.gain[3])} : ${fe(RING_AID.gain[4])};
+  float h = max(dr, 1e-6) * 0.5;
+  float o = 0.0;
+  // break のあるループは D3D のコンパイラが展開しない（ADR 0051 §8）
+  for (int i = 0; i < ${RING_BAND_MAXN}; i++) {
+    if (i >= n) break;
+    vec3 b = RING_BANDS[off + i];
+    float bo = b.z;
+    if (aid) {
+      // 見やすく：幅を画素の ${RING_AID.minWidthPx} 倍以上に、τ < ${RING_AID.thinTau} の淡い帯は gain 倍（上限 ${RING_AID.maxTau}）
+      float c = 0.5 * (b.x + b.y);
+      float hw = max(0.5 * (b.y - b.x), ${f(RING_AID.minWidthPx * 0.5)} * dr);
+      b.xy = vec2(c - hw, c + hw);
+      if (bo < ${f(RING_AID.thinTau)}) bo = min(bo * gain, ${f(RING_AID.maxTau)});
+    }
+    o += max(0.0, min(b.y, r + h) - max(b.x, r - h)) / (2.0 * h) * bo;
+  }
+  // 見やすくで太らせた細い環が遠くで重なっても、塗りつぶしの円環にしない（不透明度の上限 ${RING_AID.maxCover}）
+  if (aid) o = min(o, ${f(RING_AID.maxCover)});
+  // 淡い環（τ ~ 10⁻⁸〜10⁻⁵）は −ln(1 − o) が float の桁落ちで崩れるので o のまま（τ ≈ o）
+  return o < 1e-3 ? o : -log(max(1.0 - min(o, 0.999999), 1e-6));
+}
+// 環の光学的厚さ。dr は画素が環の面で覆う半径の幅（赤道半径の単位）。影など画素によらない所は負の値（−0.02 前後）で、
+// その大きさで平均し、見やすくの補助を掛けない（細い環を太らせた影が惑星に落ちないように）。
+// 土星型は RING_SEGMENTS の分布と微細構造（dr が大きいほど弱める）、ほかは種類ごとの帯を内径〜外径に伸び縮みさせる
+float ringTauScaled(float r, float drIn, vec4 rp) {
+  float dr = abs(drIn);
+  bool aid = drIn > 0.0 && ringAidOf(rp);
   float rIn = rp.x;
   float rOut = max(rp.y, rIn + 0.08);
-  if (r < rIn || r > rOut || rp.z <= 0.0) return 0.0;
-  float u = clamp((r - rIn) / (rOut - rIn), 0.0, 1.0);
-  float rRef = mix(${f(RING_SEGMENTS[0].inner)}, ${f(RING_SEGMENTS[RING_SEGMENTS.length - 1].outer)}, u);
-  return ringTau(rRef, detail) * rp.z;
+  int kind = ringKindOf(rp);
+  if (rp.z <= 0.0 || r < rIn - dr || r > rOut + dr) return 0.0;
+  float u = (r - rIn) / (rOut - rIn);
+  if (kind == 0) {
+    if (r < rIn || r > rOut) return 0.0;
+    float rRef = mix(${f(RING_SEGMENTS[0].inner)}, ${f(RING_SEGMENTS[RING_SEGMENTS.length - 1].outer)}, u);
+    return ringTau(rRef, 1.0 - smoothstep(0.004, 0.02, dr)) * rp.z;
+  }
+  float kIn = ${ringKindGlsl((k) => ringExtent(k as 2 | 3 | 4).inner)};
+  float kOut = ${ringKindGlsl((k) => ringExtent(k as 2 | 3 | 4).outer)};
+  float sc = (kOut - kIn) / (rOut - rIn);
+  return ringTauBands(kind, mix(kIn, kOut, u), dr * sc, aid) * rp.z;
 }
 vec3 ringTint(float r, vec4 rp) {
   float rIn = rp.x;
   float rOut = max(rp.y, rIn + 0.08);
   float u = clamp((r - rIn) / (rOut - rIn), 0.0, 1.0);
+  int kind = ringKindOf(rp);
+  float ice = ringIceOf(rp);
+  // 木星型は赤みの塵、天王星型は無彩色の暗い粒、海王星型は少し赤い（明るさは粒の反射率 ringAlbedoPhase の側）[APPROXIMATION]
+  if (kind != 0) {
+    vec3 c = kind == 1 ? vec3(0.90, 0.72, 0.55) : kind == 2 ? vec3(0.80, 0.80, 0.80) : vec3(0.85, 0.76, 0.66);
+    return mix(c, vec3(0.92, 0.88, 0.82), ice);
+  }
   float rRef = mix(${f(RING_SEGMENTS[0].inner)}, ${f(RING_SEGMENTS[RING_SEGMENTS.length - 1].outer)}, u);
   float t = p1Noise(vec3(r * 2.3, 0.77, 0.33));
   vec3 icy = mix(vec3(0.55, 0.46, 0.38), vec3(0.92, 0.84, 0.70), smoothstep(1.45, 1.65, rRef));
   icy = mix(icy, vec3(0.74, 0.73, 0.70), smoothstep(1.98, 2.05, rRef));
   vec3 rocky = mix(vec3(0.32, 0.29, 0.27), vec3(0.50, 0.45, 0.40), smoothstep(0.2, 0.7, u));
-  return mix(rocky, icy, clamp(rp.w, 0.0, 1.0)) * (0.8 + 0.4 * t);
+  return mix(rocky, icy, ice) * (0.8 + 0.4 * t);
+}
+// ヘニー・グリーンスタインの位相関数（全立体角の平均が 1）
+float ringHG(float c, float g) { return (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5); }
+// ϖP（大きな粒の後方散乱と塵の前方散乱の 2 種、ringScattering.ts・ringSystems.ts の ringParticles）。cosTh は散乱角の余弦（光線の向き・太陽の向きの内積、前方散乱で +1）
+float ringAlbedoPhase(float tau, float cosTh, vec4 rp) {
+  int kind = ringKindOf(rp);
+  float bigA = ${ringKindGlsl((k) => ringParticles(k).bigAlbedo)};
+  float dustA = ${ringKindGlsl((k) => ringParticles(k).dustAlbedo)};
+  float thin = ${ringKindGlsl((k) => ringParticles(k).dustThinTau)};
+  float fd = tau < thin ? ${ringKindGlsl((k) => ringParticles(k).dustThin)} : ${ringKindGlsl((k) => ringParticles(k).dustThick)};
+  return (1.0 - fd) * bigA * ringHG(cosTh, ${f(ringParticles(1).bigG)}) + fd * dustA * ringHG(cosTh, ${f(ringParticles(1).dustG)});
+}
+// 惑星の照り返し（表示の下限）の倍率：大きな粒の反射率の土星型との比（暗い環で下限だけが目立たないように）
+float ringAmbientScale(vec4 rp) {
+  int kind = ringKindOf(rp);
+  return (${ringKindGlsl((k) => ringParticles(k).bigAlbedo)}) / ${f(ringParticles(1).bigAlbedo)};
+}
+// 薄い層の単散乱の I/F（ringScattering.ts の ringIF と同じ式）：照らされた面は反射、裏面は拡散透過
+float ringIF(float tau, float mu, float mu0, bool litSide, float wP) {
+  if (litSide) return wP * mu0 / (4.0 * (mu + mu0)) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
+  if (abs(mu - mu0) < 1e-4) return wP * mu0 * tau / (4.0 * mu * mu) * exp(-tau / mu);
+  return wP * mu0 / (4.0 * (mu - mu0)) * (exp(-tau / mu) - exp(-tau / mu0));
 }
 `;
 
@@ -334,7 +420,7 @@ void main() {
   float ringLight = 1.0;
   if (abs(uSunDir.y) > 1e-3) {
     float s = -vWorld.y / uSunDir.y;
-    if (s > 0.0) ringLight = exp(-ringTauScaled(length(vWorld.xz + s * uSunDir.xz), 0.5, uRingParams) / abs(uSunDir.y));
+    if (s > 0.0) ringLight = exp(-ringTauScaled(length(vWorld.xz + s * uSunDir.xz), -0.012, uRingParams) / abs(uSunDir.y));
   }
   float day = smoothstep(-0.04, 0.12, mu0) * (0.18 + 0.82 * max(mu0, 0.0));
   float limb = 0.55 + 0.45 * mu;
@@ -383,8 +469,6 @@ export const ringFragment = /* glsl */ `
 ${HEADER}
 ${RING_TAU}
 ${PLANET_SHADOW}
-// ヘニー・グリーンスタインの位相関数（全立体角の平均が 1）
-float ringHg(float c, float g) { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5); }
 uniform float uOblate;
 uniform vec3 uSunDir;
 uniform vec4 uRingParams;
@@ -392,25 +476,19 @@ in vec3 vObj;
 in vec3 vWorld;
 void main() {
   float r = length(vWorld.xz);
-  float detail = 1.0 - smoothstep(0.004, 0.02, fwidth(r));
-  float tau = ringTauScaled(r, detail, uRingParams);
+  float tau = ringTauScaled(r, fwidth(r), uRingParams);
   if (tau <= 0.0) discard;
   vec3 V = normalize(cameraPosition - vWorld);
   float alpha = clamp(1.0 - exp(-tau / max(abs(V.y), 0.08)), 0.0, 0.97);
   bool litSide = V.y * uSunDir.y > 0.0;
   // 薄い層の単散乱の I/F（src/physics/ringScattering.ts と同じ式、ADR 0027 V4）：照らされた面は反射、裏面は拡散透過。
-  // 粒子は氷の大きな粒（後方散乱）と細かい塵（前方散乱、光学的に薄い所に多い）の 2 種 [APPROXIMATION]
+  // 粒子は大きな粒（後方散乱）と細かい塵（前方散乱）の 2 種。反射率と塵の割合は環の種類ごと（ADR 0095）[APPROXIMATION]
   float mu = max(abs(V.y), 0.02);
   float mu0 = max(abs(uSunDir.y), 0.02);
   float cosTh = -dot(V, uSunDir);
-  float fd = tau < 0.2 ? 0.35 : 0.03;
-  float wP = (1.0 - fd) * 0.55 * ringHg(cosTh, -0.3) + fd * 0.6 * ringHg(cosTh, 0.7);
-  float IF;
-  if (litSide) IF = wP * mu0 / (4.0 * (mu + mu0)) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
-  else if (abs(mu - mu0) < 1e-4) IF = wP * mu0 * tau / (4.0 * mu * mu) * exp(-tau / mu);
-  else IF = wP * mu0 / (4.0 * (mu - mu0)) * (exp(-tau / mu) - exp(-tau / mu0));
+  float IF = ringIF(tau, mu, mu0, litSide, ringAlbedoPhase(tau, cosTh, uRingParams));
   // 表示の明るさの係数（順光の B 環が以前と同じ明るさになる値）[ILLUSTRATIVE]
-  float light = 11.0 * IF * planetShadow(vWorld, uSunDir, uOblate) + 0.012;
+  float light = 11.0 * IF * planetShadow(vWorld, uSunDir, uOblate) + 0.012 * ringAmbientScale(uRingParams);
 
   vec3 col = vec3(0.0);
   if (uBand == 0) {

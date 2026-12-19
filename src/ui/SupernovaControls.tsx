@@ -10,7 +10,8 @@ import {
 import type { TranslateFn } from '../i18n';
 import { KAMIOKANDE_II_EVENTS } from '../physics/supernova';
 import { ValueSlider } from './CometControls';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -50,7 +51,9 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
 
   return (
     <Panel title={t('experiments.supernovaLab.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.supernovaLab.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {SUPERNOVA_PRESETS.map((p) => (
@@ -71,10 +74,12 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
       </div>
       {note(`supernovaLab.viewDesc.${view}`)}
 
+      <Level min="play">
       <SubHeading>{t('supernovaLab.playback')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         <Checkbox checked={auto} onChange={() => send('autoTimeScale', !auto)} label={t('supernovaLab.autoTimeScale')} />
       </div>
+      </Level>
       <SubHeading>{t('supernovaLab.jump')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {SUPERNOVA_STAGES[view].map((stage) => (
@@ -83,6 +88,7 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
           </ToggleButton>
         ))}
       </div>
+      <Advanced>
       <SubHeading>{t('supernovaLab.manualScale')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {MANUAL_SCALES.map((m) => (
@@ -92,9 +98,11 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
         ))}
       </div>
       {note('supernovaLab.timeNote')}
+      </Advanced>
 
       {view === 'sn1987a' && <NeutrinoChart count={typeof s.neutrinoCount === 'number' ? s.neutrinoCount : 0} t={t} />}
 
+      <Level min="play">
       {view === 'light_echo' && (
         <>
           <ValueSlider
@@ -109,6 +117,7 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
           {note('supernovaLab.sheetNote')}
         </>
       )}
+      </Level>
 
       {view !== 'type_ia' && (
         <div className="mt-2">
@@ -119,6 +128,7 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
         </div>
       )}
 
+      <Level min="play">
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (
@@ -127,7 +137,9 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
           </ToggleButton>
         ))}
       </div>
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -136,7 +148,9 @@ export function SupernovaControls({ tel, t, send }: { tel: EngineTelemetry; t: T
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

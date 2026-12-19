@@ -80,6 +80,7 @@ const GROUP_ICON: Record<string, string> = {
   nbody: '♾️',
   blackHole: '🕳️',
   compact: '💫',
+  relativity: '🚀',
   other: '✨',
 };
 
@@ -105,6 +106,8 @@ const PRESET_ICON: Partial<Record<SandboxPresetId, string>> = {
   'neutron-star-binary': '💫',
   'binary-transfer-disk': '🌀',
   'binary-transfer-direct': '🔴',
+  'urashima-proxima': '🚀',
+  'urashima-vega': '🚀',
   'pulsar-lensing': '📡',
   'ns-surface': '🌟',
   'white-dwarf': '⚪',

@@ -10,7 +10,8 @@ import { stellarFate } from '../physics/phaseTransitions';
 import { SOLAR_SYSTEM_PLANETS, TRACK_MASSES, trackByMass, trackMarkers } from '../physics/stellarEvolution';
 import { ValueSlider } from './CometControls';
 import { HrDiagram } from './HrDiagram';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -33,7 +34,9 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
 
   return (
     <Panel title={t('experiments.stellarEvolution.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.stellarEvolution.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {STELLAR_PRESETS.map((p) => (
@@ -67,10 +70,12 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         onSelectStage={(marker) => send('stage', marker)}
       />
 
+      <Level min="play">
       <SubHeading>{t('stellarEvolution.playback')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         <Checkbox checked={auto} onChange={() => send('autoTimeScale', !auto)} label={t('stellarEvolution.autoTimeScale')} />
       </div>
+      </Level>
       <SubHeading>{t('stellarEvolution.jump')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {trackMarkers(track).map((m) => (
@@ -79,6 +84,7 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </ToggleButton>
         ))}
       </div>
+      <Advanced>
       <SubHeading>{t('stellarEvolution.manualScale')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {MANUAL_SCALES.map((m) => (
@@ -88,7 +94,9 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         ))}
       </div>
       {note('stellarEvolution.timeNote')}
+      </Advanced>
 
+      <Level min="play">
       <SubHeading>{t('stellarEvolution.planets')}</SubHeading>
       <ul className="grid grid-cols-2 gap-x-2 text-[11px]">
         {PLANET_IDS.map((id) => {
@@ -120,7 +128,9 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         {t(s.lensKind === 'black_hole' ? 'stellarEvolution.approachBlackHole' : 'stellarEvolution.approachStar')}
       </ActionButton>
       {note(s.lensKind === 'black_hole' ? 'stellarEvolution.lensNoteBh' : 'stellarEvolution.lensNote')}
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('stellarEvolution.scaleMode')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {SCALE_MODES.map((m) => (
@@ -130,7 +140,9 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
         ))}
       </div>
       <p className="mt-1 text-[11px] leading-snug text-amber-200/80">{t(`stellarEvolution.scaleNote.${scale}`)}</p>
+      </Advanced>
 
+      <Level min="play">
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (
@@ -139,7 +151,9 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </ToggleButton>
         ))}
       </div>
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -148,7 +162,9 @@ export function StellarControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

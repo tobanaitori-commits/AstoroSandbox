@@ -119,7 +119,7 @@ export function Explorer({ layout, title, t, children }: { layout: ExplorerLayou
         onClick={layout.toggle}
         title={t('hud.explorer.expand')}
         aria-label={t('hud.explorer.expand')}
-        className="pointer-events-auto absolute left-0 top-0 h-9 rounded-br-md border-b border-r border-slate-600 bg-slate-900/90 text-sm text-slate-200 hover:border-cyan-400/70 hover:text-white"
+        className="glass pointer-events-auto absolute left-0 top-0 h-9 rounded-br-lg text-sm text-slate-200 hover:border-cyan-300/60 hover:text-white"
         style={{ width: EXPLORER_COLLAPSED_WIDTH }}
       >
         ▸ {t('hud.explorer.expandShort')}
@@ -130,7 +130,7 @@ export function Explorer({ layout, title, t, children }: { layout: ExplorerLayou
   return (
     <aside
       aria-label={t('hud.explorer.label')}
-      className="pointer-events-auto absolute bottom-0 left-0 top-0 flex flex-col border-r border-slate-700/70 bg-slate-950/85 shadow-lg backdrop-blur-sm"
+      className="glass pointer-events-auto absolute bottom-0 left-0 top-0 flex flex-col !border-y-0 !border-l-0"
       style={{ width: layout.width }}
     >
       {/* 右の端の取っ手：ドラッグで幅を変える、ダブルクリックで既定の幅 */}
@@ -162,14 +162,14 @@ export function Explorer({ layout, title, t, children }: { layout: ExplorerLayou
         }}
         onDoubleClick={() => layout.setWidth(EXPLORER_WIDTH_DEFAULT, true)}
       />
-      <div className="flex h-8 shrink-0 items-center border-b border-slate-700/70 bg-slate-900/80 pl-2">
+      <div className="flex h-8 shrink-0 items-center border-b border-white/10 bg-slate-950/30 pl-2">
         <h2 className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-200">{title}</h2>
         <button
           type="button"
           onClick={layout.toggle}
           title={t('hud.explorer.collapse')}
           aria-label={t('hud.explorer.collapse')}
-          className="h-8 w-8 shrink-0 border-l border-slate-700/70 text-xs text-slate-400 hover:text-slate-100"
+          className="h-8 w-8 shrink-0 border-l border-white/10 text-xs text-slate-400 hover:text-slate-100"
         >
           ◂
         </button>

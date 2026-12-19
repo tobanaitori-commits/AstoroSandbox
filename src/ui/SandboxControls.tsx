@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { RULER_REF_IDS } from '../render/sandbox/sizeRuler';
+import { ringDefaults } from '../physics/ringSystems';
 import { buildBodyTree, type TreeNode } from './bodyTree';
 import { GOTO_STARS, gotoFixedName, parseGotoTarget, starName } from '../world/gotoTargets';
 import { DSO_TYPE, gotoGroups, parseUpKeys, type DsoType } from '../world/gotoGroups';
-import { decDegToDms, dmsToDecDeg, formatDec, formatRa, hmsToRaDeg, jogRaDec, jogSpanDeg, raDecFieldStep, raDegToHms, stepRaDecDeg, type RaDecField } from '../world/pointing';
+import { decDegToDms, dmsToDecDeg, formatDec, formatRa, hmsToRaDeg, jogCurve, jogRaDec, jogSpanDeg, raDecFieldStep, raDegToHms, stepRaDecDeg, type RaDecField } from '../world/pointing';
 import type { EngineTelemetry, TelemetryValue } from '../core/types';
 import { BANDS } from '../experiments/bh-showcase/params';
 import { NU_GAIN_MAX, PLACE_PLANES, SANDBOX_PRESET_GROUPS, SANDBOX_PRESET_IDS, type SandboxPresetId } from '../experiments/sandbox/params';
 import type { Language, TranslateFn } from '../i18n';
-import { ATMO_DEFAULTS, BODY_RANGES, RING_DEFAULTS, STAR_MASS_RANGE, neutronStarMinRadiusKm, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
+import { ATMO_DEFAULTS, BODY_RANGES, STAR_MASS_RANGE, neutronStarMinRadiusKm, starAgeRange, type BodySpec, type NumberRange } from '../world/bodies';
 import { surfaceApparentHorizonElevationRad } from '../physics/neutronStar';
 import { decodeSceneCode, sceneToText } from '../world/sceneCode';
 import { observerRadiusRange, type ObserverBodyKind, type SceneObserver } from '../world/observer';
@@ -20,8 +22,10 @@ import { CME_RANGES, flareClass } from '../physics/spaceWeather';
 import { SCOPE_EXPOSURE_EV_RANGE, TELESCOPE_RANGES, formatScopeExposure } from '../physics/telescope';
 import { LANDSCAPES, DEFAULT_STAND_SITE, STAND_SITE_RANGES } from '../world/standSite';
 import { formatNumber } from './format';
-import { ActionButton, Checkbox, DangerButton, Panel, PresetSelect, Section, SubHeading, ToggleButton, Note } from './primitives';
-import { Advanced } from './uiPrefs';
+import { bodySwatch, swatchStyle } from './bodySwatch';
+import { displayBodyName } from '../i18n/bodyNames';
+import { ActionButton, Checkbox, choiceStateClass, DangerButton, MoreHint, Panel, PresetSelect, Section, SubHeading, ToggleButton, Note } from './primitives';
+import { Advanced, Level, useLevel } from './uiPrefs';
 import { CLASS_ICON, bodyLabel, formatLength, formatMass, readSandboxBodies, readSelectedOrbit, type SandboxBodyRow, type ShaderLayer, type ShaderMark } from './sandboxState';
 import { ORBIT_MAX_E, defaultSafeOrbit, type OrbitalElements } from '../physics/keplerOrbit';
 import { stellarStateAt, trackForMass, trackMarkers } from '../physics/stellarEvolution';
@@ -92,6 +96,24 @@ function ShaderDot({ mark, t }: { mark: ShaderMark; t: TranslateFn }) {
     </span>
   );
 }
+/**
+ * 一覧の木の印：宇宙から見る面（●）と、地表・雲の上に立つときの空（▲、立てる天体だけ）を並べる。
+ * 地表の空は別のシェーダーなので、● が緑でも着陸すると「描画の準備中」になることがある（ユーザーの要望 2026-12-19）
+ */
+function ShaderTreeDots({ row, t }: { row: SandboxBodyRow; t: TranslateFn }) {
+  if (row.shaderStand === '') return <ShaderDot mark={row.shader} t={t} />;
+  if (row.shader === '') return null;
+  const title = t('sandbox.shaderMark.treeTitleBoth', {
+    space: t(`sandbox.shaderMark.${row.shader}`),
+    stand: t(`sandbox.shaderMark.${row.shaderStand}`),
+  });
+  return (
+    <span className="ml-1 text-[9px]" title={title} aria-label={title}>
+      <span className={SHADER_MARK_CLASS[row.shader]}>{row.shader === 'none' ? '○' : row.shader === 'partial' ? '◐' : '●'}</span>
+      <span className={SHADER_MARK_CLASS[row.shaderStand]}>{row.shaderStand === 'none' ? '△' : '▲'}</span>
+    </span>
+  );
+}
 function ShaderStatusLine({ row, t }: { row: SandboxBodyRow; t: TranslateFn }) {
   if (row.shader === '' && row.shaderStand === '') return null;
   // 層に分かれた描き方は「地面 ● 大気 ● 雲 ○」と層ごとに（ADR 0093）
@@ -129,6 +151,8 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
   const s: BodySpec = row.spec;
   const id = row.id;
   const set = (patch: Record<string, number>) => send('update', { id, ...patch });
+  // 細かい物理のパラメーターは「調べる」だけ（ADR 0104）
+  const study = useLevel('study');
   // 区画に分ける（ADR 0088）：まず「基本の値」、種類によって「円盤とジェット」「進化」「自転と形」などを続ける
   const basic = (children: ReactNode) => (
     <Section id="body.basic" title={t('sandbox.section.basic')}>
@@ -171,7 +195,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
               <Checkbox checked={s.jet === 1} onChange={() => set({ jet: s.jet === 1 ? 0 : 1 })} label={t('sandbox.params.jet')} />
             )}
           </div>
-          {s.spin > 0 && s.disk === 1 && (
+          {s.spin > 0 && s.disk === 1 && study && (
             <ValueSlider
               label={t('sandbox.params.diskTilt')}
               range={BODY_RANGES.black_hole.diskTiltDeg}
@@ -273,6 +297,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
               </ActionButton>
             </div>
           )}
+<Advanced>
           <div className="mt-1">
             <Checkbox
               checked={evoAdiabatic}
@@ -280,6 +305,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
               label={t('sandbox.evolution.adiabatic')}
             />
           </div>
+</Advanced>
           <PresetSelect
             label={t('sandbox.params.stageJump')}
             value={markers.some((m) => m.marker === activeMarker) ? String(activeMarker) : ''}
@@ -356,7 +382,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
             format={(v) => t('sandbox.units.hz', { v })}
             onChange={(v) => set({ spinHz: v })}
           />
-          {s.spinHz > 0 && (
+          {s.spinHz > 0 && study && (
             <ValueSlider
               label={t('sandbox.params.magneticTilt')}
               range={BODY_RANGES.neutron_star.magneticTiltDeg}
@@ -385,10 +411,10 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
             format={(v) => t('sandbox.units.msun', { v })}
             onChange={(v) => set({ mass: v })}
           />
-          <div className="mt-1 flex flex-wrap gap-1">
+          {study && <div className="mt-1 flex flex-wrap gap-1">
             <Checkbox checked={s.radiusKm === 0} onChange={() => set({ radiusKm: s.radiusKm === 0 ? Math.round(row.radius / KM) : 0 })} label={t('sandbox.params.wdRadiusFromMass')} />
-          </div>
-          {s.radiusKm !== 0 && (
+          </div>}
+          {s.radiusKm !== 0 && study && (
             <ValueSlider
               label={t('sandbox.params.radius')}
               range={{ min: rKm.min, max: rKm.max, default: 5000 }}
@@ -478,6 +504,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
             defaultOpen={false}
             summary={t('sandbox.units.hours', { v: formatNumber(Number(s.rotationHours.toPrecision(3))) })}
           >
+<Advanced>
           <ValueSlider
             label={t('sandbox.params.flattening')}
             range={BODY_RANGES.planet.flattening}
@@ -487,6 +514,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
             format={(v) => v}
             onChange={(v) => set({ flattening: v })}
           />
+</Advanced>
           <ValueSlider
             label={t('sandbox.params.rotationHours')}
             range={BODY_RANGES.planet.rotationHours}
@@ -498,6 +526,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
             onChange={(v) => set({ rotationHours: v })}
           />
           {/* 自転軸の傾き（ADR 0027 V4）：環の照らされ方・季節 */}
+<Advanced>
           <ValueSlider
             label={t('sandbox.params.obliquityDeg')}
             range={BODY_RANGES.planet.obliquityDeg}
@@ -507,17 +536,35 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
             format={(v) => `${v}°`}
             onChange={(v) => set({ obliquityDeg: v })}
           />
+</Advanced>
           </Section>
-          <Section id="body.ring" title={t('sandbox.params.ring')} defaultOpen={false} summary={t(s.ring === 1 ? 'sandbox.section.on' : 'sandbox.section.off')}>
-          <div className="mt-1 flex flex-wrap gap-1">
-            <Checkbox checked={s.ring === 1} onChange={() => set({ ring: s.ring === 1 ? 0 : 1 })} label={t('sandbox.params.ring')} />
-          </div>
-          {s.ring === 1 && (
+          <Section id="body.ring" title={t('sandbox.params.ring')} defaultOpen={false} summary={t(`sandbox.params.ringKind${s.ring > 0 ? s.ring : 0}`)}>
+          <label className="mt-1 block text-[11px] text-slate-400">
+            {t('sandbox.params.ringKind')}
+            <select
+              className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+              value={s.ring > 0 ? s.ring : 0}
+              // 種類を替えたら内径・外径・濃さ・氷の割合はその種類の既定値（実際の環の広がり）に戻す（既定値と同じ値は clampSpec が落とす、ADR 0095）
+              onChange={(e) => {
+                const k = Number(e.target.value);
+                const d = ringDefaults(k);
+                set({ ring: k, ringInner: d.inner, ringOuter: d.outer, ringOpacity: d.opacity, ringIce: d.ice });
+              }}
+            >
+              {[0, 1, 2, 3, 4].map((k) => (
+                <option key={k} value={k}>
+                  {t(`sandbox.params.ringKind${k}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {s.ring > 0 && <p className="mt-1 text-[10px] leading-snug text-slate-500">{t(`sandbox.params.ringKindNote${s.ring}`)}</p>}
+          {s.ring > 0 && study && (
             <>
               <ValueSlider
                 label={t('sandbox.params.ringInner')}
                 range={BODY_RANGES.planet.ringInner}
-                value={s.ringInner ?? RING_DEFAULTS.inner}
+                value={s.ringInner ?? ringDefaults(s.ring).inner}
                 step={0.01}
                 digits={2}
                 format={(v) => `${v} R`}
@@ -526,16 +573,16 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
               <ValueSlider
                 label={t('sandbox.params.ringOuter')}
                 range={BODY_RANGES.planet.ringOuter}
-                value={s.ringOuter ?? RING_DEFAULTS.outer}
+                value={s.ringOuter ?? ringDefaults(s.ring).outer}
                 step={0.01}
                 digits={2}
                 format={(v) => `${v} R`}
-                onChange={(v) => set({ ringOuter: Math.max((s.ringInner ?? RING_DEFAULTS.inner) + 0.08, v) })}
+                onChange={(v) => set({ ringOuter: Math.max((s.ringInner ?? ringDefaults(s.ring).inner) + 0.08, v) })}
               />
               <ValueSlider
                 label={t('sandbox.params.ringOpacity')}
                 range={BODY_RANGES.planet.ringOpacity}
-                value={s.ringOpacity ?? RING_DEFAULTS.opacity}
+                value={s.ringOpacity ?? ringDefaults(s.ring).opacity}
                 step={0.05}
                 digits={2}
                 format={(v) => `${v}×`}
@@ -544,7 +591,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
               <ValueSlider
                 label={t('sandbox.params.ringIce')}
                 range={BODY_RANGES.planet.ringIce}
-                value={s.ringIce ?? RING_DEFAULTS.ice}
+                value={s.ringIce ?? ringDefaults(s.ring).ice}
                 step={0.05}
                 digits={2}
                 format={(v) => v}
@@ -584,7 +631,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
                   format={(v) => (Number(v) === 0 ? t('sandbox.params.atmoAirless') : `${v}×`)}
                   onChange={(v) => set({ atmoPressure: v })}
                 />
-                {atmoP > 0 && (
+                {atmoP > 0 && study && (
                   <ValueSlider
                     label={t('sandbox.params.atmoHaze')}
                     range={BODY_RANGES.planet.atmoHaze}
@@ -597,7 +644,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
                 )}
                 </Section>
                 <Section id="body.mag" title={t('sandbox.params.magSection')} defaultOpen={false}>
-                <label className="mt-1 block text-[11px] text-slate-400">
+                {study && <label className="mt-1 block text-[11px] text-slate-400">
                   {t('sandbox.params.magMode')}
                   <select
                     className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
@@ -610,7 +657,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
                       </option>
                     ))}
                   </select>
-                </label>
+                </label>}
                 <ValueSlider
                   label={t('sandbox.params.magField')}
                   range={{ min: BODY_RANGES.planet.magField.min, max: BODY_RANGES.planet.magField.max, default: au.strength }}
@@ -620,7 +667,7 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
                   format={(v) => (Number(v) === 0 ? t('sandbox.params.magOff') : v)}
                   onChange={(v) => set({ magField: v })}
                 />
-                {au.strength > 0 && (
+                {au.strength > 0 && study && (
                   <ValueSlider
                     label={t('sandbox.params.magTiltDeg')}
                     range={{ min: BODY_RANGES.planet.magTiltDeg.min, max: BODY_RANGES.planet.magTiltDeg.max, default: au.tiltDeg }}
@@ -643,12 +690,16 @@ function BodyEditor({ row, stState, t, send }: { row: SandboxBodyRow; stState: R
       return basic(
         <>
           <ValueSlider label={t('sandbox.params.cometRadiusKm')} range={r.radiusKm} value={s.radiusKm} step={0.1} digits={1} log format={(v) => t('sandbox.units.km', { v })} onChange={(v) => set({ radiusKm: v })} />
+          <Advanced>
           <ValueSlider label={t('sandbox.params.cometAbsMag')} range={r.absMag} value={s.absMag} step={0.1} digits={1} format={(v) => v} onChange={(v) => set({ absMag: v })} />
           <ValueSlider label={t('sandbox.params.cometActivityN')} range={r.activityN} value={s.activityN} step={0.1} digits={1} format={(v) => v} onChange={(v) => set({ activityN: v })} />
+          </Advanced>
           <ValueSlider label={t('sandbox.params.cometDust')} range={r.dust} value={s.dust} step={0.01} digits={2} format={(v) => v} onChange={(v) => set({ dust: v })} />
           <Note>{t('sandbox.params.cometNote')}</Note>
+          <Advanced>
           <ValueSlider label={t('sandbox.params.cometFragility')} range={r.fragility} value={s.fragility ?? 0} step={0.05} digits={2} format={(v) => v} onChange={(v) => set({ fragility: v })} />
           <Note>{t('sandbox.params.cometFragilityNote')}</Note>
+          </Advanced>
         </>
       );
     }
@@ -806,6 +857,64 @@ function ObserverEditor({ row, s, t, send }: { row: SandboxBodyRow; s: Readonly<
   );
 }
 
+/**
+ * 天体タブの見出しのカードの上半分（ADR 0103 追記 3）：天体の色の球（環のある惑星は環も）・名前・副題・主な数値。
+ * 副題は日本語のときは英語の名前と種類、英語のときは種類。数値は質量・半径・表面温度・基準までの距離・公転周期・自転周期・速さ
+ * （そのほかの数値は「数値」の区画）
+ */
+function BodyCardHeader({ row, s, t }: { row: SandboxBodyRow; s: Readonly<Record<string, TelemetryValue>>; t: TranslateFn }) {
+  const rows = readSandboxBodies(s);
+  const ref = rows.find((r) => r.id === row.refId);
+  const sw = bodySwatch(row.spec, row.teffK);
+  const ja = t('meta.lang') !== 'en';
+  const classLabel = t(`sandbox.classes.${row.spec.class}`);
+  const enName = row.spec.name !== '' ? displayBodyName(row.spec.name, 'en') : '';
+  const subtitle = ja && enName !== '' && enName !== bodyLabel(row.spec, t) ? `${enName} · ${classLabel}` : classLabel;
+  const orbit = readSelectedOrbit(s as Record<string, TelemetryValue>);
+  const periodS = orbit && orbit.bodyId === row.id && orbit.bound ? orbit.periodS : null;
+  const stats: [string, string][] = [];
+  if (row.spec.class !== 'probe') {
+    stats.push([t('sandbox.derived.mass'), formatMass(row.mass, t)]);
+    stats.push([t(row.spec.class === 'black_hole' ? 'sandbox.derived.horizon' : 'sandbox.derived.radius'), formatLength(row.radius, t)]);
+  }
+  if (row.teffK !== null) stats.push([t('sandbox.derived.teff'), `${formatNumber(Math.round(row.teffK))} K`]);
+  if (ref && row.refDist !== null) stats.push([t('sandbox.derived.distanceTo', { name: bodyLabel(ref.spec, t) }), formatLength(row.refDist, t)]);
+  if (periodS !== null && Number.isFinite(periodS)) stats.push([t('sandbox.orbit.period'), formatDuration(periodS, t)]);
+  if (row.spec.class === 'planet' && row.spec.rotationHours > 0) stats.push([t('sandbox.params.rotationHours'), formatDuration(row.spec.rotationHours * 3600, t)]);
+  stats.push([t('sandbox.derived.speed'), t('sandbox.units.kms', { v: formatNumber(Number(row.speedKmS.toPrecision(4))) })]);
+  const orb = swatchStyle(sw);
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <div className="relative h-12 w-12 shrink-0" aria-hidden>
+          <div className="absolute inset-1 rounded-full" style={orb} />
+          {sw.ring && (
+            <div
+              className="absolute left-1/2 top-1/2 h-3.5 w-[4.25rem] -translate-x-1/2 -translate-y-1/2 -rotate-[18deg] rounded-[50%] border-2"
+              style={{ borderColor: `rgb(${sw.rgb[0]} ${sw.rgb[1]} ${sw.rgb[2]} / 0.7)` }}
+            />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-lg font-bold leading-tight tracking-wide text-white">
+            {row.spec.class === 'probe' ? `${CLASS_ICON.probe} ` : ''}
+            {bodyLabel(row.spec, t)}
+          </h3>
+          <div className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-200/70">{subtitle}</div>
+        </div>
+      </div>
+      <dl className="kv mt-2.5 grid grid-cols-[auto_1fr] text-[11px]">
+        {stats.map(([label, value]) => (
+          <Fragment key={label}>
+            <dt className="text-slate-400">{label}</dt>
+            <dd className="text-right font-mono-num text-slate-100">{value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </>
+  );
+}
+
 /** 時計の進みを「1 日に 2.58 ms 遅れる」の形で（ADR 0055 追記 3） */
 function lagText(rateMinus1: number, t: TranslateFn): string {
   if (!Number.isFinite(rateMinus1)) return '—';
@@ -814,8 +923,7 @@ function lagText(rateMinus1: number, t: TranslateFn): string {
   return t(lag < 0 ? 'sandbox.clock.fast' : 'sandbox.clock.slow', { v: t(`time.units.${p.unit}`, { v: formatNumber(p.value) }) });
 }
 
-function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]; t: TranslateFn }) {
-  const ref = rows.find((r) => r.id === row.refId);
+function Derived({ row, t }: { row: SandboxBodyRow; t: TranslateFn }) {
   const line = (label: string, value: string) => (
     <div className="flex items-baseline justify-between gap-3 text-[11px]">
       <span className="text-slate-400">{label}</span>
@@ -825,15 +933,9 @@ function Derived({ row, rows, t }: { row: SandboxBodyRow; rows: SandboxBodyRow[]
   return (
     <Section id="body.numbers" title={t('sandbox.section.numbers')}>
       <div className="space-y-0.5 pt-1">
-      {row.spec.class !== 'probe' && line(t('sandbox.derived.mass'), formatMass(row.mass, t))}
-      {row.spec.class !== 'probe' &&
-        line(t(row.spec.class === 'black_hole' ? 'sandbox.derived.horizon' : 'sandbox.derived.radius'), formatLength(row.radius, t))}
-      {row.teffK !== null && line(t('sandbox.derived.teff'), `${formatNumber(Math.round(row.teffK))} K`)}
       {row.luminosity !== null &&
         line(t('sandbox.derived.luminosity'), t('sandbox.units.lsun', { v: formatNumber(Number(row.luminosity.toPrecision(4))) }))}
       {row.phase && line(t('sandbox.derived.phase'), t(`stellarEvolution.phases.${row.phase}`))}
-      {ref && row.refDist !== null && line(t('sandbox.derived.distanceTo', { name: bodyLabel(ref.spec, t) }), formatLength(row.refDist, t))}
-      {line(t('sandbox.derived.speed'), t('sandbox.units.kms', { v: formatNumber(Number(row.speedKmS.toPrecision(4))) }))}
       {line(t('sandbox.derived.tau'), formatDuration(row.tauS, t))}
       <div className="flex items-baseline justify-between gap-3 text-[11px]" title={`dτ/dt − 1 = ${row.rateMinus1.toExponential(3)}`}>
         <span className="text-slate-400">{t('sandbox.derived.rate')}</span>
@@ -962,6 +1064,18 @@ function formatDate(ms: number, utc: boolean, t: TranslateFn): string {
 }
 
 type DateTimePartKey = keyof DateTimeParts;
+
+/**
+ * 日時の時計の文字の大きさ（ADR 0103 追記 2「日時を大きく見せる」）：時刻を主役に大きく、年月日はその次、秒は控えめに
+ */
+const DATE_PART_SIZE: Readonly<Record<DateTimePartKey, string>> = {
+  year: 'text-[15px] text-slate-200',
+  month: 'text-[15px] text-slate-200',
+  day: 'text-[15px] text-slate-200',
+  hour: 'text-[22px] text-white',
+  minute: 'text-[22px] text-white',
+  second: 'text-[15px] text-cyan-200/80',
+};
 
 const formatFullPartValue = (key: DateTimePartKey, v: number): string =>
   key === 'year' ? String(v) : String(v).padStart(2, '0');
@@ -1125,7 +1239,7 @@ export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateF
           aria-label={partLabel}
           title={titleOverride ?? partLabel}
           style={{ width: key === 'year' ? `${Math.max(4, inputValue.length)}ch` : '2ch' }}
-          className="box-content rounded-sm bg-transparent px-[1px] py-0.5 text-center font-mono-num text-[13px] font-semibold leading-none text-slate-100 transition-colors selection:bg-cyan-500/40 hover:bg-cyan-500/20 hover:text-cyan-200 focus:bg-cyan-500/25 focus:text-cyan-100 focus:outline-none"
+          className={`box-content rounded-sm bg-transparent px-[1px] py-0.5 text-center font-mono-num font-semibold leading-none transition-colors selection:bg-cyan-500/40 hover:bg-cyan-500/20 hover:text-cyan-200 focus:bg-cyan-500/25 focus:text-cyan-100 focus:outline-none ${DATE_PART_SIZE[key]}`}
           value={inputValue}
           onFocus={(e) => {
             const base = frozenRef.current ?? shown;
@@ -1219,9 +1333,9 @@ export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateF
       {segment('month', autoApply)}
       <span className="select-none text-slate-500">/</span>
       {segment('day', autoApply)}
-      <span className="w-1.5" aria-hidden />
+      <span className="w-2.5" aria-hidden />
       {segment('hour', autoApply)}
-      <span className="select-none text-slate-500">:</span>
+      <span className="select-none text-[22px] text-cyan-300/70">:</span>
       {segment('minute', autoApply)}
       <span className="select-none text-slate-500">:</span>
       {segment('second', autoApply)}
@@ -1242,7 +1356,7 @@ export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateF
       {has ? (
         <div className="flex items-center gap-1">
           <div
-            className="flex h-7 items-center rounded border border-slate-700/80 bg-slate-900/80 px-2 font-mono-num text-[13px] font-semibold leading-none text-slate-100 focus-within:border-cyan-400/80"
+            className="readout flex h-10 items-baseline rounded-md border px-2.5 pt-2.5 font-mono-num text-[15px] font-semibold leading-none text-slate-100 focus-within:border-cyan-300/60"
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
                 setEditingState(null);
@@ -1258,11 +1372,7 @@ export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateF
             aria-label={t('sandbox.date.details')}
             title={t('sandbox.date.details')}
             onClick={() => setOpen((o) => !o)}
-            className={`flex h-7 min-w-7 items-center justify-center rounded border px-1.5 text-xs transition-colors ${
-              open
-                ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100'
-                : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-            }`}
+            className={`flex h-7 min-w-7 items-center justify-center rounded-md border px-1.5 text-xs transition ${choiceStateClass(open)}`}
           >
             ▾
           </button>
@@ -1273,11 +1383,7 @@ export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateF
           aria-expanded={open}
           title={t('sandbox.date.title')}
           onClick={() => setOpen((o) => !o)}
-          className={`flex h-7 items-center whitespace-nowrap rounded border px-1.5 text-[11px] transition-colors ${
-            open
-              ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100'
-              : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-          }`}
+          className={`flex h-7 items-center whitespace-nowrap rounded-md border px-1.5 text-[11px] transition ${choiceStateClass(open)}`}
         >
           {t('sandbox.date.none')} ▾
         </button>
@@ -1286,7 +1392,7 @@ export function DateDock({ tel, t, send }: { tel: EngineTelemetry; t: TranslateF
         <div
           role="dialog"
           aria-label={t('sandbox.date.title')}
-          className="absolute bottom-full left-0 mb-2 w-[22rem] max-w-[90vw] rounded-md border border-slate-700/70 bg-slate-950/95 p-3 text-slate-200 shadow-lg backdrop-blur-sm"
+          className="glass absolute bottom-full left-0 mb-2 w-[22rem] max-w-[90vw] rounded-lg p-3 text-slate-200"
         >
           <SubHeading>{t('sandbox.date.title')}</SubHeading>
           {has && (
@@ -1374,7 +1480,7 @@ function useWheelSteps<T extends HTMLElement>(onSteps: (steps: number) => void) 
 }
 
 /**
- * 微動のスライダー（ADR 0091）：真ん中が今の向き。つかんだときの向きから左右に実視野の 5 倍まで動かし、離すと真ん中へ戻る（向きはそのまま）。
+ * 微動のスライダー（ADR 0091）：真ん中が今の向き。つかんだときの向きから左右に実視野の 2 倍まで（3 乗の曲線で真ん中ほど細かく）動かし、離すと真ん中へ戻る（向きはそのまま）。
  * ホイールでは選んだ刻みずつ動く
  */
 function JogSlider({
@@ -1412,7 +1518,7 @@ function JogSlider({
         onChange={(e) => {
           const x = Number(e.target.value);
           setV(x);
-          onJog(x * spanDeg);
+          onJog(jogCurve(x) * spanDeg);
         }}
         onPointerUp={release}
         onKeyUp={release}
@@ -1492,6 +1598,31 @@ function SubDisclosure({
  * 赤経・赤緯（J2000）の直接入力と赤道座標微動パッド（望遠鏡モード・地上自動導入共通）。
  * 入力中はテレメトリの更新で上書きせず、微動・送信ボタンで `pointRaDec` を送る。
  */
+/** 微動の十字のボタン（赤経 ±・赤緯 ± を上の刻みだけ） */
+function NudgeButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="flex h-6 w-6 items-center justify-center rounded border border-slate-700 bg-slate-900 text-[10px] text-cyan-200 hover:border-cyan-400 hover:text-white active:bg-cyan-900/60"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** 浮いた望遠鏡のパネルの小見出し（目標・今の向き・微動・露出・光学系） */
+function ScopeSubhead({ children, divider = false, right }: { children: ReactNode; divider?: boolean; right?: ReactNode }) {
+  return (
+    <div className={`mb-1 flex items-center justify-between gap-2 ${divider ? 'mt-2 border-t border-cyan-500/30 pt-1.5' : ''}`}>
+      <h4 className="text-[10px] font-semibold tracking-wide text-cyan-300/80">{children}</h4>
+      {right}
+    </div>
+  );
+}
+
 function RaDecControls({
   s,
   tel,
@@ -1512,8 +1643,9 @@ function RaDecControls({
   const decDeg = hasRaDec ? num(s.pointDec) : 0;
   const scopeOn = s.scopeOn === true;
   const tfovArcmin = typeof tel?.experiment.values.sbScopeTfovArcmin === 'number' ? tel.experiment.values.sbScopeTfovArcmin : 30;
-  const [stepKey, setStepKey] = useState<'auto' | '1m' | '10m' | '1d'>('auto');
+  const [stepKey, setStepKey] = useState<'fine' | 'auto' | '1m' | '10m' | '1d'>('fine');
   const [draft, setDraft] = useState<RaDecDraft | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   // 送ったばかりの向き：テレメトリ（10〜15 Hz）が追いつく前に続けて回したホイールの段を落とさないよう、0.6 秒はこちらを基準に
   const sentRef = useRef<{ raDeg: number; decDeg: number; at: number } | null>(null);
   // 微動のスライダーをつかんだときの向き
@@ -1534,7 +1666,11 @@ function RaDecControls({
   };
 
   const stepDeg =
-    stepKey === 'auto' ? Math.max(1 / 3600, (tfovArcmin / 60) * 0.25) : stepKey === '1m' ? 1 / 60 : stepKey === '10m' ? 10 / 60 : 1;
+    stepKey === 'fine'
+      ? Math.max(0.1 / 3600, (tfovArcmin / 60) * 0.05)
+      : stepKey === 'auto'
+        ? Math.max(1 / 3600, (tfovArcmin / 60) * 0.25)
+        : stepKey === '1m' ? 1 / 60 : stepKey === '10m' ? 10 / 60 : 1;
 
   const ensureDraft = (): RaDecDraft => draft ?? shown;
   const updateField = (patch: Partial<RaDecDraft>) => {
@@ -1605,7 +1741,8 @@ function RaDecControls({
     />
   );
 
-  const STEPS: readonly { key: 'auto' | '1m' | '10m' | '1d'; label: string }[] = [
+  const STEPS: readonly { key: 'fine' | 'auto' | '1m' | '10m' | '1d'; label: string }[] = [
+    { key: 'fine', label: t('sandbox.telescope.stepFine') },
     { key: 'auto', label: t('sandbox.telescope.stepAuto') },
     { key: '1m', label: '1′' },
     { key: '10m', label: '10′' },
@@ -1613,7 +1750,8 @@ function RaDecControls({
   ];
 
   return (
-    <div className={borderless ? 'pt-0.5' : compact ? 'mt-1.5 border-t border-cyan-500/30 pt-1.5' : 'mt-1.5 border-t border-slate-800 pt-1.5'}>
+    <div className={borderless ? 'pt-0.5' : compact ? '' : 'mt-1.5 border-t border-slate-800 pt-1.5'}>
+      {compact && <ScopeSubhead divider>{t('sandbox.telescope.section.pointing')}</ScopeSubhead>}
       <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-300">
         <span className="w-8 shrink-0 text-slate-400">{t('sandbox.telescope.ra')}</span>
         {numField(shown.raH, 'raH', 'w-7', `${t('sandbox.telescope.ra')} h`)}
@@ -1640,11 +1778,31 @@ function RaDecControls({
         {numField(shown.decS, 'decS', 'w-7', `${t('sandbox.telescope.dec')} s`)}
         <span className="text-slate-500">″</span>
       </div>
+      {/* 入力欄を書き換えたときだけ押せる（Enter でも同じ） */}
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
-        <ActionButton onClick={() => commit(scopeOn, scopeOn)}>{t('sandbox.telescope.moveNow')}</ActionButton>
+        <ActionButton onClick={() => commit(scopeOn, scopeOn)} disabled={draft === null}>
+          {t('sandbox.telescope.moveNow')}
+        </ActionButton>
       </div>
       {(scopeOn || compact) && (
-        <div className="mt-1.5 space-y-1">
+        <div className="mt-1.5">
+          <ScopeSubhead
+            divider={compact}
+            right={
+              <button
+                type="button"
+                aria-expanded={helpOpen}
+                aria-label={t('sandbox.telescope.jogHelp')}
+                title={t('sandbox.telescope.jogHelp')}
+                onClick={() => setHelpOpen((o) => !o)}
+                className={`h-4 w-4 rounded-full border text-[10px] leading-none ${helpOpen ? 'border-cyan-400 text-cyan-100' : 'border-slate-600 text-slate-400 hover:text-slate-100'}`}
+              >
+                ?
+              </button>
+            }
+          >
+            {t('sandbox.telescope.section.jog')}
+          </ScopeSubhead>
           <div className="flex flex-wrap items-center gap-1">
             {STEPS.map((st) => (
               <ToggleButton key={st.key} active={stepKey === st.key} onClick={() => setStepKey(st.key)}>
@@ -1652,15 +1810,27 @@ function RaDecControls({
               </ToggleButton>
             ))}
           </div>
-          <JogSlider label={t('sandbox.telescope.ra')} spanDeg={spanDeg} wheelStepDeg={stepDeg} onJog={(d) => jog(d, 0)} onRelease={jogEnd} onWheelSteps={(d) => nudge(d, 0)} />
-          <JogSlider label={t('sandbox.telescope.dec')} spanDeg={spanDeg} wheelStepDeg={stepDeg} onJog={(d) => jog(0, d)} onRelease={jogEnd} onWheelSteps={(d) => nudge(0, d)} />
-          <p className="text-[10px] leading-snug text-slate-500">{t('sandbox.telescope.raDecWheelHint')}</p>
-          <div className="flex flex-wrap items-center gap-1">
-            <ActionButton onClick={() => nudge(-stepDeg, 0)}>◀ −RA</ActionButton>
-            <ActionButton onClick={() => nudge(stepDeg, 0)}>+RA ▶</ActionButton>
-            <ActionButton onClick={() => nudge(0, stepDeg)}>▲ +Dec</ActionButton>
-            <ActionButton onClick={() => nudge(0, -stepDeg)}>▼ −Dec</ActionButton>
+          {/* 十字のボタン（1 回押すと上の刻みだけ動く）と、つかんで動かすスライダー（離すと真ん中へ戻る） */}
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="grid shrink-0 grid-cols-3 gap-0.5">
+              <span />
+              <NudgeButton label={`${t('sandbox.telescope.dec')} +`} onClick={() => nudge(0, stepDeg)}>▲</NudgeButton>
+              <span />
+              <NudgeButton label={`${t('sandbox.telescope.ra')} −`} onClick={() => nudge(-stepDeg, 0)}>◀</NudgeButton>
+              <span className="flex h-6 w-6 items-center justify-center text-[9px] text-slate-600" aria-hidden="true">
+                ✛
+              </span>
+              <NudgeButton label={`${t('sandbox.telescope.ra')} +`} onClick={() => nudge(stepDeg, 0)}>▶</NudgeButton>
+              <span />
+              <NudgeButton label={`${t('sandbox.telescope.dec')} −`} onClick={() => nudge(0, -stepDeg)}>▼</NudgeButton>
+              <span />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <JogSlider label={t('sandbox.telescope.ra')} spanDeg={spanDeg} wheelStepDeg={stepDeg} onJog={(d) => jog(d, 0)} onRelease={jogEnd} onWheelSteps={(d) => nudge(d, 0)} />
+              <JogSlider label={t('sandbox.telescope.dec')} spanDeg={spanDeg} wheelStepDeg={stepDeg} onJog={(d) => jog(0, d)} onRelease={jogEnd} onWheelSteps={(d) => nudge(0, d)} />
+            </div>
           </div>
+          {helpOpen && <p className="mt-1.5 text-[10px] leading-snug text-slate-400">{t('sandbox.telescope.raDecWheelHint')}</p>}
         </div>
       )}
     </div>
@@ -1672,11 +1842,14 @@ function ScopeExposureControl({
   t,
   onChange,
   compact = false,
+  bare = false,
 }: {
   ev: number;
   t: TranslateFn;
   onChange: (ev: number) => void;
   compact?: boolean;
+  /** 見出しの下に置くとき：枠も「露出」の行も付けない（値は見出しの右に） */
+  bare?: boolean;
 }) {
   const PRESETS = [
     { key: 'expPlanet', ev: -2.5 },
@@ -1684,11 +1857,13 @@ function ScopeExposureControl({
     { key: 'expNebula', ev: 2.0 },
   ] as const;
   return (
-    <div className={compact ? 'mt-1.5 border-t border-cyan-500/30 pt-1.5' : 'mt-2'}>
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <span className="text-slate-300">{t('sandbox.telescope.exposure')}</span>
-        <span className="font-mono-num text-cyan-200">{formatScopeExposure(ev)}</span>
-      </div>
+    <div className={bare ? '' : compact ? 'mt-1.5 border-t border-cyan-500/30 pt-1.5' : 'mt-2'}>
+      {!bare && (
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-slate-300">{t('sandbox.telescope.exposure')}</span>
+          <span className="font-mono-num text-cyan-200">{formatScopeExposure(ev)}</span>
+        </div>
+      )}
       <input
         type="range"
         min={SCOPE_EXPOSURE_EV_RANGE.min}
@@ -1714,6 +1889,75 @@ function ScopeExposureControl({
 /** 浮いた望遠鏡のパネルの「向き」のタブを開く合図（ツールバーの「導入」から） */
 export const SCOPE_PANEL_OPEN_EVENT = 'astro:scope-panel-open';
 
+/** 経過時間 [s] を年（1 年未満は日）で（ADR 0102） */
+function tripDuration(sec: number, t: TranslateFn): string {
+  const yr = sec / (365.25 * 86400);
+  if (Math.abs(yr) < 1) return t('sandbox.trip.days', { v: (sec / 86400).toFixed(1) });
+  return t('sandbox.trip.years', { v: yr.toFixed(3) });
+}
+
+/** ドップラー因子 D の表示（大きい値は桁を丸める） */
+function dopText(d: number): string {
+  if (d >= 100) return Math.round(d).toLocaleString();
+  if (d >= 1) return d.toFixed(2);
+  return d < 0.01 ? d.toExponential(1) : d.toFixed(3);
+}
+
+/** 宇宙船の往復（ウラシマ効果、ADR 0102）：地球と船の時計・差・速さ・距離。往復の宇宙船があるときだけ */
+export function TripCard({ tel, t }: { tel: EngineTelemetry; t: TranslateFn }) {
+  const v = tel.experiment.values;
+  const num = (k: string) => (typeof v[k] === 'number' && Number.isFinite(v[k] as number) ? (v[k] as number) : null);
+  const earth = num('sbTripEarthS');
+  const ship = num('sbTripShipS');
+  const lag = num('sbTripLagS');
+  const beta = num('sbTripBeta');
+  const gamma = num('sbTripGamma');
+  const dist = num('sbTripDistLy');
+  const phase = typeof v.sbTripPhase === 'string' ? v.sbTripPhase : null;
+  if (earth === null || ship === null || lag === null || beta === null || gamma === null || dist === null || !phase) return null;
+  const betaMax = num('sbTripBetaMax') ?? 1;
+  const cap = betaMax < 1 ? t('sandbox.trip.cap', { beta: String(betaMax) }) : '';
+  const gammaText = gamma >= 100 ? Math.round(gamma).toLocaleString() : gamma.toFixed(3);
+  // β が 1 に近いときは 9 の並びが分かる桁まで
+  const betaText = beta > 0.999 ? beta.toFixed(Math.min(12, 3 + Math.ceil(-Math.log10(Math.max(1e-12, 1 - beta))))) : beta.toFixed(4);
+  const row = (label: string, value: string, strong = false) => (
+    <div className="flex justify-between gap-4">
+      <span className="text-slate-400">{label}</span>
+      <span className={strong ? 'font-semibold text-amber-200' : 'text-slate-100'}>{value}</span>
+    </div>
+  );
+  return (
+    <div className="pointer-events-none w-72 rounded-md border border-amber-400/50 bg-slate-950/85 px-2.5 py-1.5 font-mono-num text-[11px] text-slate-100 shadow-lg backdrop-blur-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-amber-100">
+          <span aria-hidden="true">🚀</span>
+          {t('sandbox.trip.title')}
+        </span>
+        <span className="text-[10px] text-amber-300">{t(`sandbox.trip.phase.${phase}`)}</span>
+      </div>
+      <div className="mt-0.5 text-[10px] text-slate-400">
+        {t('sandbox.trip.target', { ly: (num('sbTripTargetLy') ?? 0).toFixed(2), g: String(num('sbTripAccelG') ?? 1), cap })}
+      </div>
+      <div className="mt-1 space-y-0.5">
+        {row(t('sandbox.trip.earthClock'), tripDuration(earth, t))}
+        {row(t('sandbox.trip.shipClock'), tripDuration(ship, t))}
+        {row(t('sandbox.trip.gap'), tripDuration(lag, t), true)}
+        {row(t('sandbox.trip.speed'), `β ${betaText} · γ ${gammaText}`)}
+        {row(t('sandbox.trip.distance'), t('sandbox.trip.ly', { v: dist.toFixed(3) }))}
+        {beta > 0 &&
+          row(
+            t('sandbox.trip.doppler'),
+            t('sandbox.trip.dopplerValue', { front: dopText(num('sbTripDFront') ?? 1), back: dopText(num('sbTripDBack') ?? 1) }),
+          )}
+      </div>
+      <div className="mt-1 text-[10px] text-slate-400">
+        {t('sandbox.trip.plan', { earth: (num('sbTripPlanEarthYr') ?? 0).toFixed(2), ship: (num('sbTripPlanShipYr') ?? 0).toFixed(2) })}
+      </div>
+      <div className="mt-0.5 text-[10px] leading-snug text-slate-500">{t('sandbox.trip.note')}</div>
+    </div>
+  );
+}
+
 export function TelescopeBadge({
   tel,
   t,
@@ -1727,8 +1971,8 @@ export function TelescopeBadge({
 }) {
   const s = tel.experiment.state ?? {};
   const [adjOpen, setAdjOpen] = useState(true);
-  // 浮いたパネルのタブ（ADR 0091）：向き・見え方・光学系。のぞいている間の操作はここにまとめる
-  const [tab, setTab] = useState<'point' | 'look' | 'optics'>('point');
+  // 浮いたパネルのタブ（ADR 0091）：向き・見え方（露出・太陽フィルター・光学系、ADR 0091 追記 2）。のぞいている間の操作はここにまとめる
+  const [tab, setTab] = useState<'point' | 'look'>('point');
   // 下のツールバーの「導入」（のぞいている間）は、このパネルの「向き」のタブを開く（ADR 0091 追記）
   useEffect(() => {
     if (!floating) return;
@@ -1782,7 +2026,7 @@ export function TelescopeBadge({
       {canAdjust && adjOpen && (
         <div className="w-64">
           <div role="tablist" className="mt-1.5 flex gap-1 border-b border-cyan-500/30 pb-1.5">
-            {(['point', 'look', 'optics'] as const).map((k) => (
+            {(['point', 'look'] as const).map((k) => (
               <ToggleButton key={k} active={tab === k} onClick={() => setTab(k)}>
                 {t(`sandbox.telescope.tab.${k}`)}
               </ToggleButton>
@@ -1795,13 +2039,18 @@ export function TelescopeBadge({
               <RaDecControls s={s} tel={tel} t={t} send={send} compact />
             </div>
           )}
+          {/* 見え方：よく触る露出・太陽フィルターを上に、光学系をその下に（倍率を上げて暗くなったら露出を上げる、を 1 か所で） */}
           {tab === 'look' && (
-            <>
-              <ScopeExposureControl ev={exposureEv} t={t} onChange={(ev) => send('telescope', { exposureEv: ev })} compact />
+            <div className="mt-1.5 font-sans">
+              <ScopeSubhead right={<span className="font-mono-num text-[11px] text-cyan-200">{formatScopeExposure(exposureEv)}</span>}>
+                {t('sandbox.telescope.exposure')}
+              </ScopeSubhead>
+              <ScopeExposureControl ev={exposureEv} t={t} onChange={(ev) => send('telescope', { exposureEv: ev })} bare />
               <SunFilterChooser s={s} t={t} send={send} compact />
-            </>
+              <ScopeSubhead divider>{t('sandbox.telescope.tab.optics')}</ScopeSubhead>
+              <ScopeOpticsControls s={s} t={t} send={send} />
+            </div>
           )}
-          {tab === 'optics' && <ScopeOpticsControls s={s} t={t} send={send} />}
         </div>
       )}
     </div>
@@ -1926,9 +2175,11 @@ function SpaceWeatherPanel({ s, t, send }: { s: Readonly<Record<string, Telemetr
     <Section id="body.spaceWeather" title={t('sandbox.spaceWeather.title')} defaultOpen={false}>
       <ValueSlider label={t('sandbox.spaceWeather.flare')} range={R.flareFlux} value={s.cmeFlareFlux} step={1e-7} digits={8} log format={(v) => flareClass(Number(v))} onChange={(v) => set('flareFlux', v)} />
       <ValueSlider label={t('sandbox.spaceWeather.speed')} range={R.v0KmS} value={s.cmeV0} step={10} digits={0} format={(v) => `${v} km/s`} onChange={(v) => set('v0KmS', v)} />
+      <Advanced>
       <ValueSlider label={t('sandbox.spaceWeather.bs')} range={R.bsNt} value={s.cmeBs} step={1} digits={0} format={(v) => `${v} nT`} onChange={(v) => set('bsNt', v)} />
       <ValueSlider label={t('sandbox.spaceWeather.halfWidth')} range={R.halfWidthDeg} value={s.cmeHalfWidth} step={1} digits={0} format={(v) => `${v}°`} onChange={(v) => set('halfWidthDeg', v)} />
       <ValueSlider label={t('sandbox.spaceWeather.offset')} range={R.offsetDeg} value={s.cmeOffset} step={1} digits={0} format={(v) => `${v}°`} onChange={(v) => set('offsetDeg', v)} />
+      </Advanced>
       <div className="mt-1 flex flex-wrap gap-1">
         <ActionButton onClick={() => send('cmeLaunch', 1)}>
           {t('sandbox.spaceWeather.launch')}
@@ -2009,8 +2260,8 @@ export function defaultStandId(rows: readonly SandboxBodyRow[]): number | undefi
 
 const SITE_PRESETS = [
   { key: 'tokyo', lat: 35.68, lon: 139.77, alt: 50, landscape: 'city' },
-  { key: 'maunaKea', lat: 19.82, lon: -155.47, alt: 4205, landscape: 'observatory' },
-  { key: 'atacama', lat: -23.02, lon: -67.75, alt: 5000, landscape: 'observatory' },
+  { key: 'maunaKea', lat: 19.82, lon: -155.47, alt: 4205, landscape: 'horizon' },
+  { key: 'atacama', lat: -23.02, lon: -67.75, alt: 5000, landscape: 'horizon' },
   { key: 'tromso', lat: 69.65, lon: 18.96, alt: 50, landscape: 'lake' },
   { key: 'greenwich', lat: 51.48, lon: 0.0, alt: 50, landscape: 'city' },
 ] as const;
@@ -2023,6 +2274,10 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
   const pickDefault = () => defaultStandId(rows);
   const deg = (v: string) => `${v}°`;
   const R = STAND_SITE_RANGES;
+  // 緯度・経度のつまみは「遊ぶ」から（観測地を自由に動かすのは主な遊び方。ユーザーの指摘 2026-12-20、ADR 0104 追記 3）。
+  // 「見る」は地名・緯度の帯の選択だけ。地名の選択がない天体（地球以外の岩石惑星）では「見る」でも出す
+  const play = useLevel('play');
+  const showLatLon = play || (here !== undefined && standKind(here) === 'rocky' && s.rockyEarth !== true);
   return (
     <>
       {/* 宇宙／地上の切り替えはツールバー（ADR 0057 §9）。ここはそのときの視点の詳しい設定 */}
@@ -2076,8 +2331,12 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
           )}
           {standKind(here) === 'sun' && (
             <>
+              {showLatLon && (
+                <>
               <ValueSlider label={t('sandbox.viewpoint.lat')} range={{ min: R.latDeg[0], max: R.latDeg[1], default: DEFAULT_STAND_SITE.latDeg }} value={s.siteLat} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLat', v)} />
               <ValueSlider label={t('sandbox.viewpoint.lon')} range={{ min: R.lonDeg[0], max: R.lonDeg[1], default: DEFAULT_STAND_SITE.lonDeg }} value={s.siteLon} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLon', v)} />
+                </>
+              )}
               {/* 立つ緯度の帯（ADR 0083）：黒点・プロミネンス・コロナホールの現れ方が変わる */}
               <PresetSelect
                 label={t('sandbox.viewpoint.sunZoneSelect')}
@@ -2100,8 +2359,12 @@ function ViewpointPanel({ rows, s, t, send }: { rows: SandboxBodyRow[]; s: Reado
                   <ActionButton onClick={() => send('jumpSite', 'aurora')}>{t('sandbox.viewpoint.jumpAurora')}</ActionButton>
                 )}
               </div>
+              {showLatLon && (
+                <>
               <ValueSlider label={t('sandbox.viewpoint.lat')} range={{ min: R.latDeg[0], max: R.latDeg[1], default: DEFAULT_STAND_SITE.latDeg }} value={s.siteLat} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLat', v)} />
               <ValueSlider label={t('sandbox.viewpoint.lon')} range={{ min: R.lonDeg[0], max: R.lonDeg[1], default: DEFAULT_STAND_SITE.lonDeg }} value={s.siteLon} step={0.1} digits={1} format={deg} onChange={(v) => send('siteLon', v)} />
+                </>
+              )}
               <ValueSlider
                 label={t('sandbox.viewpoint.alt')}
                 range={{ min: R.altitudeM[0], max: R.altitudeM[1], default: DEFAULT_STAND_SITE.altitudeM }}
@@ -2294,7 +2557,7 @@ function BodyTree({ rows, selected, focus, t, send }: { rows: SandboxBodyRow[]; 
           >
             <span className="truncate">
               <span className="text-slate-400">{CLASS_ICON[r.spec.class]}</span> {bodyLabel(r.spec, t)}
-              <ShaderDot mark={r.shader} t={t} />
+              <ShaderTreeDots row={r} t={t} />
               {nested && <span className="text-slate-500"> ({kids.length})</span>}
               {r.id === focus && <span className="text-cyan-300"> ◎ {t('sandbox.following')}</span>}
             </span>
@@ -2447,7 +2710,7 @@ export function SandboxExplorer({ tel, t, send }: { tel: EngineTelemetry; t: Tra
                 >
                   <span className="truncate">
                     <span className="text-slate-400">{CLASS_ICON[r.spec.class]}</span> {bodyLabel(r.spec, t)}
-                    <ShaderDot mark={r.shader} t={t} />
+                    <ShaderTreeDots row={r} t={t} />
                     {r.id === focus && <span className="text-cyan-300"> ◎</span>}
                   </span>
                 </button>
@@ -2686,6 +2949,8 @@ function OrbitEditor({
             onChange={(v) => applyOrbit({ a: v })}
           />
 
+          {/* 離心率・傾斜角・向き・近点と遠点は「調べる」だけ（ADR 0104） */}
+          <Advanced>
           <ValueSlider
             label={t('sandbox.orbit.eccentricity')}
             range={{ min: 0, max: ORBIT_MAX_E, default: 0 }}
@@ -2732,7 +2997,7 @@ function OrbitEditor({
             </div>
           </details>
 
-          <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+          <dl className="kv mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
             <dt className="text-slate-400">{t('sandbox.orbit.periapsis')}</dt>
             <dd className="text-right font-mono-num text-slate-200">{formatLength(peri, t)}</dd>
             <dt className="text-slate-400">{t('sandbox.orbit.apoapsis')}</dt>
@@ -2742,6 +3007,7 @@ function OrbitEditor({
               {periodS !== null && Number.isFinite(periodS) ? formatDuration(periodS, t) : '—'}
             </dd>
           </dl>
+          </Advanced>
 
           <div className="mt-2 border-t border-slate-700/70 pt-1.5">
             <div className="text-[11px] font-semibold text-slate-300">{t('sandbox.orbit.posHeading')}</div>
@@ -2809,11 +3075,10 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
 
   return (
     <Panel title={t('hud.side.tabs.bodies')}>
-      {/* 見出し：名前と、いつも使う操作（ADR 0088）。ボタンには何が起きるかを title で添える */}
-      <div className="rounded-md border border-slate-700/80 bg-slate-900/60 p-2">
-        <h3 className="text-sm font-semibold text-slate-100">
-          {CLASS_ICON[cls]} {bodyLabel(row.spec, t)}
-        </h3>
+      {/* 見出しのカード（ADR 0103 追記 3）：天体の絵・名前・主な数値と、いつも使う操作（ADR 0088）。ボタンには何が起きるかを title で添える */}
+      <div className="relative overflow-hidden rounded-lg border border-white/10 bg-gradient-to-b from-slate-800/50 to-slate-950/40 p-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]">
+        <BodyCardHeader row={row} s={s} t={t} />
+        <div className="my-2 h-px bg-gradient-to-r from-transparent via-cyan-200/20 to-transparent" aria-hidden />
         <NameField key={row.id} row={row} t={t} send={send} />
         <ShaderStatusLine row={row} t={t} />
         <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -2839,6 +3104,8 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
         </div>
       </div>
 
+      {/* 「見る」は見出しのカードだけ、つまみは「遊ぶ」から（ADR 0104） */}
+      <Level min="play">
       <div className="mt-2">
         <BodyEditor row={row} stState={s} t={t} send={send} />
         {hasObserver && (
@@ -2849,9 +3116,14 @@ export function SandboxBodiesTab({ tel, t, send }: { tel: EngineTelemetry; t: Tr
         <BodySettings row={row} s={s} t={t} send={send} />
         {cls === 'star' && s.swAvailable === true && <SpaceWeatherPanel s={s} t={t} send={send} />}
         <OrbitEditor row={row} rows={rows} s={s} t={t} send={send} />
-        {(row.id === num(s.rlofDonor) || row.id === num(s.rlofAccretor)) && <TransferPanel s={s} t={t} send={send} />}
-        <Derived row={row} rows={rows} t={t} />
+        <Advanced>
+          {(row.id === num(s.rlofDonor) || row.id === num(s.rlofAccretor)) && <TransferPanel s={s} t={t} send={send} />}
+          <Derived row={row} t={t} />
+        </Advanced>
+        <MoreHint min="study" textKey="ui.detail.more.bodyStudy" />
       </div>
+      </Level>
+      <MoreHint min="play" textKey="ui.detail.more.body" />
     </Panel>
   );
 }
@@ -3000,6 +3272,7 @@ export function GotoPanel({
   // 宇宙でも使える（ADR 0089。前は地表・光球に立つときだけ、ADR 0057 §9）
   const body = (
         <>
+          {compact && <ScopeSubhead>{t('sandbox.telescope.section.target')}</ScopeSubhead>}
           <div className="flex items-center gap-1">
             <input
               type="search"
@@ -3248,6 +3521,8 @@ export function SandboxDisplayTab({
   return (
     <Panel title={t('experiments.sandbox.displayTitle')}>
       <OverlayPanel s={s} t={t} send={send} />
+      {/* 「見る」は重ね描きと観測方法だけ（ADR 0104） */}
+      <Level min="play">
       <SkyLookPanel s={s} t={t} send={send} />
       <Section id="display.aids" title={t('sandbox.section.aids')}>
       {pocketWatch && (
@@ -3258,7 +3533,9 @@ export function SandboxDisplayTab({
       <Checkbox checked={s.spacetimeSheet === true} onChange={() => send('spacetimeSheet', s.spacetimeSheet !== true)} label={t('sandbox.displaySpacetime')} />
       {s.spacetimeSheet === true && (
         <div className="mb-1.5 ml-4 rounded border border-slate-800/80 bg-slate-900/40 px-2 py-1.5">
-          <Checkbox checked={s.spacetimeRays !== false} onChange={() => send('spacetimeRays', s.spacetimeRays === false)} label={t('sandbox.displaySpacetimeRays')} />
+          <Advanced>
+            <Checkbox checked={s.spacetimeRays !== false} onChange={() => send('spacetimeRays', s.spacetimeRays === false)} label={t('sandbox.displaySpacetimeRays')} />
+          </Advanced>
           <div className="mt-1.5">
             <div className="h-1.5 w-full rounded bg-gradient-to-r from-sky-400 via-teal-400 via-60% to-rose-500" />
             <div className="mt-0.5 flex justify-between text-[10px] text-slate-400">
@@ -3276,8 +3553,45 @@ export function SandboxDisplayTab({
         <Checkbox checked={s.grid === true} onChange={() => send('grid', s.grid !== true)} label={t('sandbox.gridExact')} />
         {note('sandbox.gridExactNote')}
       </Advanced>
-      <Checkbox checked={s.earthCompare === true} onChange={() => send('earthCompare', s.earthCompare !== true)} label={t('sandbox.earthCompare')} />
+      {/* 大きさの物差し（ADR 0108）：天体や模様の横に、同じ距離に置いた地球・月・富士山などを並べる */}
+      <Checkbox checked={s.sizeRuler === true} onChange={() => send('sizeRuler', s.sizeRuler !== true)} label={t('sandbox.ruler.toggle')} />
+      {s.sizeRuler === true && (
+        <div className="mb-1.5 ml-4 space-y-1">
+          <label className="block text-[11px] text-slate-400">
+            {t('sandbox.ruler.refLabel')}
+            <select
+              className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+              value={typeof s.sizeRulerRef === 'string' ? s.sizeRulerRef : 'auto'}
+              onChange={(e) => send('sizeRulerRef', e.target.value)}
+            >
+              <option value="auto">{t('sandbox.ruler.auto')}</option>
+              {RULER_REF_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {t(`sandbox.ruler.name.${id}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-[11px] text-slate-400">
+            {t('sandbox.ruler.atLabel')}
+            <select
+              className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+              value={s.sizeRulerAt === 'feature' ? 'feature' : 'body'}
+              onChange={(e) => send('sizeRulerAt', e.target.value)}
+            >
+              <option value="body">{t('sandbox.ruler.atBody')}</option>
+              <option value="feature">{t('sandbox.ruler.atFeature')}</option>
+            </select>
+          </label>
+          {s.sizeRulerMoved === true && (
+            <ActionButton onClick={() => send('sizeRulerReset', true)}>{t('sandbox.ruler.reset')}</ActionButton>
+          )}
+          {note('sandbox.ruler.note')}
+        </div>
+      )}
       </Section>
+      </Level>
+      <MoreHint min="play" textKey="ui.detail.more.display" />
       <ObservePanel s={s} t={t} send={send} />
     </Panel>
   );
@@ -3351,6 +3665,7 @@ function ObservePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValu
       {mode === 'neutrino' && (
         <>
           <Note>{t('sandbox.observe.note')}</Note>
+          <Advanced>
           <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-slate-300">{t('sandbox.observe.gain')}</span>
             <span className="font-mono-num text-lime-200">{t('sandbox.observe.gainValue', { v: gain.toFixed(0) })}</span>
@@ -3367,7 +3682,8 @@ function ObservePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValu
           />
           <Note>{t('sandbox.observe.gainNote')}</Note>
           <Checkbox checked={s.nuDetector === true} onChange={() => send('nuDetector', s.nuDetector !== true)} label={t('sandbox.observe.detector')} />
-          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+          </Advanced>
+          <dl className="kv mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
             <dt className="text-slate-400">{t('sandbox.observe.flux')}</dt>
             <dd className="font-mono-num text-right text-slate-200">{t('sandbox.observe.fluxValue', { v: formatNuNumber(flux), r: formatNuNumber(rel) })}</dd>
             {top !== '' && (
@@ -3385,6 +3701,7 @@ function ObservePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValu
         <>
           <Note>{t(`sandbox.observe.${mode}Note`)}</Note>
           {s.mapReady !== true && <Note>{t('sandbox.observe.mapLoading')}</Note>}
+          <Advanced>
           <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-slate-300">{t('sandbox.observe.mapGain')}</span>
             <span className="font-mono-num text-lime-200">{t('sandbox.observe.gainValue', { v: num0(s.mapGain).toFixed(1) })}</span>
@@ -3399,6 +3716,7 @@ function ObservePanel({ s, t, send }: { s: Readonly<Record<string, TelemetryValu
             onChange={(e) => send('mapGain', Number(e.target.value))}
             className="mt-1 w-full accent-lime-400"
           />
+          </Advanced>
           <Note>{t(`sandbox.observe.${mode}Credit`)}</Note>
         </>
       )}
@@ -3416,6 +3734,7 @@ function GwObserve({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>
   return (
     <>
       <Note>{t('sandbox.observe.gwNote')}</Note>
+      <Advanced>
       <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
         <span className="text-slate-300">{t('sandbox.observe.gain')}</span>
         <span className="font-mono-num text-lime-200">{t('sandbox.observe.gainValue', { v: gain.toFixed(0) })}</span>
@@ -3432,8 +3751,9 @@ function GwObserve({ s, t, send }: { s: Readonly<Record<string, TelemetryValue>>
       />
       <Note>{t('sandbox.observe.gwGainNote')}</Note>
       <Checkbox checked={s.gwDetector === true} onChange={() => send('gwDetector', s.gwDetector !== true)} label={t('sandbox.observe.gwDetector')} />
+      </Advanced>
       {top !== '' ? (
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+        <dl className="kv mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
           <dt className="text-slate-400">{t('sandbox.observe.gwTop')}</dt>
           <dd className="text-right text-slate-200">{top}</dd>
           <dt className="text-slate-400">{t('sandbox.observe.gwH')}</dt>

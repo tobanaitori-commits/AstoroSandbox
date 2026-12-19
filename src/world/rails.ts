@@ -8,11 +8,15 @@
  * - kepler：親の天体のまわりの歳差する楕円（JPL の衛星の平均軌道要素の形）。基準面の極（赤道 J2000 の赤経・赤緯）と、
  *   基準面の ICRF の赤道との昇交点から測った Ω・ω・M。Ω と ω は一定の速さで回る。
  * - table：親の天体に対する位置・速度の表（黄道 J2000、km・km/s、等間隔）を 3 次エルミート補間（JPL Horizons の値）。
+ * - trip：宇宙船の往復（ADR 0102）。親（地球）の静止系で、赤経・赤緯の向きへ固有加速度一定で行って帰る（physics/relativisticTrip.ts）。
+ *   キー "trip:<距離 [光年]>:<固有加速度 [g]>:<最高の速さ β>:<赤経 [deg]>:<赤緯 [deg]>" から作る（データの登録は要らない）。
+ *   出発はシーンの時刻 0（World が launchMs を決める）。
  *
  * 出力は sandbox の座標（(X, Z, −Y)、R☉ と R☉/t₀）で、親の天体に対する値。
  */
-import { KM, T0_SECONDS } from './units';
+import { EARTH_RADIUS, KM, R_SUN_M, T0_SECONDS } from './units';
 import type { Vec3 } from './scene';
+import { C_SI, G0, LIGHT_YEAR_M, planTrip, raDecToUnit, tripState, type TripPlan } from '../physics/relativisticTrip';
 
 /** 2000-01-01 12:00 TT（J2000.0）の UTC の ms（TT − UTC = 64.184 s） */
 export const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0) - 64184;
@@ -67,7 +71,19 @@ export interface TrackRail {
   data: readonly number[];
 }
 
-export type RailSource = KeplerRail | TableRail | TrackRail;
+/** 宇宙船の往復（ADR 0102）。dir は目的地の向き（sandbox の座標の単位ベクトル） */
+export interface TripRail {
+  kind: 'trip';
+  plan: TripPlan;
+  dir: Vec3;
+  /** 出発の日時 [ms UTC] */
+  launchMs: number;
+  /** キーの値（表示用）：赤経・赤緯 [deg] */
+  raDeg: number;
+  decDeg: number;
+}
+
+export type RailSource = KeplerRail | TableRail | TrackRail | TripRail;
 
 /** 2 点の 3 次エルミート補間（s ∈ [0, 1]、h は区間の長さ [s]） */
 function hermite(d: readonly number[], p0: number, p1: number, s: number, h: number): { pos: Vec3; vel: Vec3 } {
@@ -234,8 +250,65 @@ export function tableStateEcl(r: TableRail, dateMs: number): { pos: Vec3; vel: V
   return { pos, vel };
 }
 
+// ── 宇宙船の往復（ADR 0102） ──
+
+/** 出発・帰着の位置：親（地球）の中心から目的地の向きへ地球の半径の 2 倍（地表の内側で接触にならないよう）[APPROXIMATION] */
+export const TRIP_LAUNCH_OFFSET = 2 * EARTH_RADIUS;
+/** キーの値の範囲：距離 [光年]・固有加速度 [g]・最高の速さ β */
+export const TRIP_RANGES = { distanceLy: { min: 0.001, max: 1e6 }, accelG: { min: 0.01, max: 100 }, betaMax: { min: 0.01, max: 1 } } as const;
+const TRIP_KEY_RE = /^trip:([0-9.e+-]+):([0-9.e+-]+):([0-9.e+-]+):([0-9.e+-]+):([0-9.e+-]+)$/;
+
+export interface TripKeyParams {
+  distanceLy: number;
+  accelG: number;
+  betaMax: number;
+  raDeg: number;
+  decDeg: number;
+}
+
+/** 往復のキーを読む（形が違う・範囲の外は null） */
+export function parseTripKey(key: string): TripKeyParams | null {
+  const m = TRIP_KEY_RE.exec(key);
+  if (!m) return null;
+  const [distanceLy, accelG, betaMax, raDeg, decDeg] = m.slice(1).map(Number);
+  if (![distanceLy, accelG, betaMax, raDeg, decDeg].every(Number.isFinite)) return null;
+  const R = TRIP_RANGES;
+  if (distanceLy < R.distanceLy.min || distanceLy > R.distanceLy.max) return null;
+  if (accelG < R.accelG.min || accelG > R.accelG.max) return null;
+  if (betaMax < R.betaMax.min || betaMax > R.betaMax.max) return null;
+  if (raDeg < 0 || raDeg > 360 || decDeg < -90 || decDeg > 90) return null;
+  return { distanceLy, accelG, betaMax, raDeg, decDeg };
+}
+
+/** 往復のキーを作る（数字は短く。キーの長さの上限 48 文字に収める） */
+export function tripKey(p: TripKeyParams): string {
+  const f = (v: number, d: number) => String(Number(v.toFixed(d)));
+  return `trip:${f(p.distanceLy, 4)}:${f(p.accelG, 3)}:${f(p.betaMax, 6)}:${f(p.raDeg, 3)}:${f(p.decDeg, 3)}`;
+}
+
+export function isTripKey(key: string): boolean {
+  return key.startsWith('trip:');
+}
+
+/** キーと出発の日時から往復の軌道を作る */
+export function tripRailFromKey(key: string, launchMs: number): TripRail | null {
+  const p = parseTripKey(key);
+  if (!p) return null;
+  const plan = planTrip({ distanceM: p.distanceLy * LIGHT_YEAR_M, accel: p.accelG * G0, betaMax: p.betaMax });
+  return { kind: 'trip', plan, dir: eclToSandbox(eqToEcl(raDecToUnit(p.raDeg, p.decDeg)), 1), launchMs, raDeg: p.raDeg, decDeg: p.decDeg };
+}
+
+/** 往復の位置・速度（親に対して、sandbox の座標） */
+function tripRailState(r: TripRail, dateMs: number): RailState {
+  const st = tripState(r.plan, (dateMs - r.launchMs) / 1000);
+  const x = TRIP_LAUNCH_OFFSET + st.x / R_SUN_M;
+  const v = (st.beta * C_SI * T0_SECONDS) / R_SUN_M;
+  return { pos: [r.dir[0] * x, r.dir[1] * x, r.dir[2] * x], vel: [r.dir[0] * v, r.dir[1] * v, r.dir[2] * v] };
+}
+
 /** 親に対する位置・速度（sandbox の座標）。その日時に天体がなければ null */
 export function railState(r: RailSource, dateMs: number): RailState | null {
+  if (r.kind === 'trip') return tripRailState(r, dateMs);
   if (r.kind === 'kepler') {
     const s = keplerStateEq(r, dateMs);
     return { pos: eclToSandbox(eqToEcl(s.pos), POS_K), vel: eclToSandbox(eqToEcl(s.vel), VEL_K) };
@@ -259,8 +332,9 @@ export function railSource(key: string): RailSource | undefined {
   return SOURCES.get(key);
 }
 
-/** 日時がデータの範囲の中か（kepler はいつでも中。table は表の範囲） */
+/** 日時がデータの範囲の中か（kepler・trip はいつでも中。table は表の範囲） */
 export function railInRange(r: RailSource, dateMs: number): boolean {
+  if (r.kind === 'trip') return true;
   if (r.kind === 'kepler') return !(dateMs < (r.validFromMs ?? -Infinity)) && !(dateMs > (r.validToMs ?? Infinity));
   if (r.kind === 'track') return dateMs >= r.t[0] && dateMs <= r.t[r.t.length - 1];
   const sp = tableSpan(r);
@@ -269,7 +343,7 @@ export function railInRange(r: RailSource, dateMs: number): boolean {
 
 /** 範囲の外は端の値に留める（探査機の打ち上げ前・データの終わりの後。表示側は railInRange で隠す） */
 export function railStateClamped(r: RailSource, dateMs: number): RailState {
-  if (r.kind === 'kepler') return railState(r, dateMs)!;
+  if (r.kind === 'kepler' || r.kind === 'trip') return railState(r, dateMs)!;
   if (r.kind === 'track') return railState(r, Math.max(r.t[0], Math.min(r.t[r.t.length - 1], dateMs)))!;
   const sp = tableSpan(r);
   return railState(r, Math.max(sp.start, Math.min(sp.end, dateMs)))!;

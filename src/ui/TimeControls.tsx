@@ -4,7 +4,8 @@ import type { TimeTelemetry } from '../core/types';
 import type { TranslateFn } from '../i18n';
 import { formatNumber } from './format';
 import { NICE_RATES, RATE_UNITS, nearestNiceRate, rateFromInput, rateToInput, type RateUnit } from './rateUnits';
-import { SubHeading, ToggleButton, Note, ActionButton } from './primitives';
+import { SubHeading, ToggleButton, Note, ActionButton, choiceStateClass } from './primitives';
+import { useLevel } from './uiPrefs';
 
 /**
  * 共通の時間制御（Phase 6 / 6A、ADR 0013 §1.1）。実験が TelemetryFrame.time を返すときだけ表示する。
@@ -92,13 +93,8 @@ function RateInput({ sec, t, onRate }: { sec: number; t: TranslateFn; onRate: (s
 }
 
 const DOCK_BUTTON =
-  'flex h-7 min-w-7 items-center justify-center rounded border px-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40';
-const dockButtonClass = (active: boolean) =>
-  `${DOCK_BUTTON} ${
-    active
-      ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100'
-      : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-  }`;
+  'flex h-7 min-w-7 items-center justify-center rounded-md border px-1.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-40';
+const dockButtonClass = (active: boolean) => `${DOCK_BUTTON} ${choiceStateClass(active)}`;
 
 export function TransportDock({
   time,
@@ -114,6 +110,7 @@ export function TransportDock({
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
+  const study = useLevel('study');
   const [rateOpen, setRateOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const rateBox = useRef<HTMLDivElement>(null);
@@ -162,7 +159,7 @@ export function TransportDock({
         <div
           role="dialog"
           aria-label={t('time.details')}
-          className="absolute bottom-full mb-2 w-[22rem] max-w-[90vw] rounded-md border border-slate-700/70 bg-slate-950/95 p-3 text-slate-200 shadow-lg backdrop-blur-sm"
+          className="glass absolute bottom-full mb-2 w-[22rem] max-w-[90vw] rounded-lg p-3 text-slate-200"
         >
           <p className="text-[11px] leading-snug text-slate-400">{t(manual ? 'time.manualNote' : 'time.autoNote')}</p>
           <SubHeading>{t('time.reference')}</SubHeading>
@@ -219,18 +216,18 @@ export function TransportDock({
       <div
         role="toolbar"
         aria-label={t('time.title')}
-        className="flex items-center gap-1.5 rounded-md border border-slate-700/70 bg-slate-950/85 px-2 py-1.5 shadow-lg backdrop-blur-sm"
+        className="glass flex items-center gap-1.5 rounded-lg px-2 py-1.5"
       >
         {leading && (
           <>
             {leading}
-            <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
+            <span className="mx-0.5 h-5 w-px bg-white/10" aria-hidden />
           </>
         )}
         {time.reverse !== undefined ? (
           // 戻る・進むを左右対称に（ユーザーの指摘 2026-12-11）：1 コマ戻る・逆再生・一時停止・再生・1 コマ進む
           <>
-            <button
+            {study && <button
               type="button"
               className={dockButtonClass(false)}
               disabled={!time.paused}
@@ -242,7 +239,7 @@ export function TransportDock({
               aria-label={t('time.stepBack')}
             >
               ❘◀
-            </button>
+            </button>}
             <button
               type="button"
               className={dockButtonClass(!time.paused && time.reverse)}
@@ -279,7 +276,7 @@ export function TransportDock({
             >
               ▶
             </button>
-            <button
+            {study && <button
               type="button"
               className={dockButtonClass(false)}
               disabled={!time.paused}
@@ -291,7 +288,7 @@ export function TransportDock({
               aria-label={t('time.step')}
             >
               ▶❘
-            </button>
+            </button>}
           </>
         ) : (
           <>
@@ -304,7 +301,7 @@ export function TransportDock({
             >
               {time.paused ? '▶' : '❚❚'}
             </button>
-            <button
+            {study && <button
               type="button"
               className={dockButtonClass(false)}
               disabled={!time.paused}
@@ -313,7 +310,7 @@ export function TransportDock({
               aria-label={t('time.step')}
             >
               ▶❘
-            </button>
+            </button>}
           </>
         )}
         {time.replay && (
@@ -329,13 +326,18 @@ export function TransportDock({
         )}
         {rateControl && (
           <>
-            <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
-            <button type="button" className={dockButtonClass(!manual)} onClick={() => dispatch({ kind: 'mode', mode: 'auto' })}>
-              {t('time.auto')}
-            </button>
-            <button type="button" className={dockButtonClass(manual)} onClick={() => dispatch({ kind: 'mode', mode: 'manual' })}>
-              {t('time.manual')}
-            </button>
+            <span className="mx-0.5 h-5 w-px bg-white/10" aria-hidden />
+            {/* 自動／手動の切り替えと 1 コマ送りは「調べる」だけ（ADR 0104。キーの → はいつも効く） */}
+            {study && (
+              <>
+                <button type="button" className={dockButtonClass(!manual)} onClick={() => dispatch({ kind: 'mode', mode: 'auto' })}>
+                  {t('time.auto')}
+                </button>
+                <button type="button" className={dockButtonClass(manual)} onClick={() => dispatch({ kind: 'mode', mode: 'manual' })}>
+                  {t('time.manual')}
+                </button>
+              </>
+            )}
             <div
               ref={rateBox}
               className="relative flex items-center"
@@ -347,7 +349,7 @@ export function TransportDock({
               {rateOpen && (
                 <div
                   tabIndex={-1}
-                  className="absolute bottom-full left-1/2 mb-2 w-56 max-w-[90vw] -translate-x-1/2 rounded-md border border-slate-700/70 bg-slate-950/95 px-3 py-2 text-slate-200 shadow-lg backdrop-blur-sm focus:outline-none"
+                  className="glass absolute bottom-full left-1/2 mb-2 w-56 max-w-[90vw] -translate-x-1/2 rounded-lg px-3 py-2 text-slate-200 focus:outline-none"
                 >
                   <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
                     <span>{t('time.speed')}</span>
@@ -386,13 +388,13 @@ export function TransportDock({
                   aria-expanded={rateOpen}
                   title={t('time.rateLabel')}
                   onClick={() => setRateOpen(true)}
-                  className="flex h-7 items-center whitespace-nowrap rounded border border-slate-700/80 bg-slate-900/70 px-2 font-mono-num text-[11px] text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 focus:border-sky-400 focus:outline-none"
+                  className="flex h-7 items-center whitespace-nowrap btn-glass rounded-md border px-2 font-mono-num text-[11px] font-semibold text-cyan-100 transition-colors hover:border-slate-500 hover:text-slate-100 focus:border-sky-400 focus:outline-none"
                 >
                   {t('time.ratePerSecond', { v: formatDuration(time.referenceSecondsPerRealSecond, t) })}
                 </button>
               )}
             </div>
-            <span className="mx-0.5 h-5 w-px bg-slate-700" aria-hidden />
+            <span className="mx-0.5 h-5 w-px bg-white/10" aria-hidden />
             <button
               type="button"
               className={dockButtonClass(open)}

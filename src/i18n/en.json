@@ -22,6 +22,8 @@
     "shaderPreparing": "Preparing the view (compiling shaders; the first time takes a while)…",
     "shaderPrewarming": "Precompiling shaders…",
     "shaderProgress": "{done} / {total}",
+    "shaderPrewarmingShort": "Precompiling",
+    "shaderPrewarmingDetail": "Precompiling shaders in the background. Click to see what is compiling",
     "controlsHintSandbox": "Drag: orbit / Drag the selected body (◆): move it / Wheel: zoom towards the cursor / Ctrl+Wheel: field of view (magnifies the background) / In the telescope, Wheel: magnification / Shift+Drag: pan / Right-click: place & actions / Click: select / Double-click: zoom to a body, then double-click its surface to land there / F: follow / Space: pause / Ctrl+Z: undo / H: HUD",
     "shaderWhat": {
       "item": "{bodies} · {view} · {layer}",
@@ -1083,6 +1085,7 @@
     "wdLimb": "Limb darkening of the white dwarf (representative coefficients)",
     "wdTexture": "Surface pattern and oscillations",
     "wdEarthCompare": "Earth-sized comparison sphere",
+    "sizeRuler": "Size ruler placement",
     "bdBurningLimits": "Mass limits for deuterium (about 13 M_J) and hydrogen (about 80 M_J) fusion",
     "bdRepresentative": "A representative brown dwarf, each point treated as a blackbody",
     "bdClouds": "Cloud bands, storms and gaps",
@@ -1203,7 +1206,7 @@
     "sbStrongField": "A pair is in strong gravity (GM/(rc²) > 0.05): the 1PN expansion loses accuracy",
     "sbDisplayTemp": "White dwarf / neutron star colour temperatures are fixed values (no cooling computed)",
     "sbPlanetShading": "Planet colours and brightness (light compressed by square root)",
-    "sbMinSize": "\"Easy to see\": small bodies are drawn at least 4 px",
+    "sbMinSize": "\"Easy to see\": small bodies are drawn at least 4 px, and faint or narrow rings are drawn denser and wider",
     "sbMarkers": "Selection / clock / BH rings, trails and the placement grid are markers",
     "sbCircularOrbits": "Planet orbits: start as coplanar circles (approximation)",
     "sbExactBh": "BH near the camera: drawn exactly by PG-coordinate ray tracing (shadow, photon ring, strong lensing, aberration and Doppler)",
@@ -1869,7 +1872,7 @@
     "spacetimeLegendFast": "dτ/dt ≈ 1 (flat)",
     "spacetimeLegendSlow": "Deep well (slow clock)",
     "exaggerate": "Easy to see (minimum size)",
-    "exaggerateNote": "Off = true size (distant bodies may vanish below a pixel).",
+    "exaggerateNote": "Off = true size (distant bodies may vanish below a pixel). While on, the faint and narrow rings of Jupiter-, Uranus- and Neptune-like planets are also drawn denser and wider so they can be seen (illustrative; off and in the telescope they are as faint as in reality).",
     "contactBanner": "{a} and {b} touched. This pair is not in the interaction rules (not computed), so the simulation stopped here. Undo (Ctrl+Z) or rewind and place them again.",
     "strongFieldBanner": "Strong gravity: GM/(rc²) = {v}. Beyond the comfortable range of the 1PN approximation.",
     "nsSurfaceBanner": {
@@ -2096,6 +2099,16 @@
         "title": "Binary mass transfer (direct impact)",
         "desc": "An Algol-like pair: an evolved subgiant fills its Roche lobe and starts to overflow, and gas flows to its main-sequence companion. The companion is large, so the stream strikes its surface directly before it can swing around, and no disk forms (period about 1.5 days).",
         "look": "Watch the overflowing gas hit the companion's surface directly without forming a disk.\nCompare with the \"accretion disk forms around a BH\" scene: the size of the companion changes how the stream flows.\nUse \"Binary mass transfer\" in the Bodies tab to jump ahead in time and see how the binary evolves."
+      },
+      "urashima-proxima": {
+        "title": "Twin paradox: round trip to Proxima Centauri (1g)",
+        "desc": "A spaceship leaves Earth for the nearest star, Proxima Centauri (4.25 light-years), and comes back. It accelerates so that the crew feel 1g (the same as on the ground), turns around at the midpoint and decelerates. It reaches 95% of the speed of light, and the ship's clock runs slow. On return, 11.7 years have passed on Earth but only 7.1 years on the ship: the crew are about 4.7 years younger than those who stayed home.",
+        "look": "Watch the gap between Earth's clock and the ship's clock grow in the \"Spaceship round trip\" card at the bottom left.\nThe closer the speed is to light (the larger γ), the faster the gap opens. Compare the acceleration and deceleration stretches.\nRun time backwards and the gap shrinks. After the ship is home, the gap stays."
+      },
+      "urashima-vega": {
+        "title": "Twin paradox: round trip to Vega (1g)",
+        "desc": "A 1g round trip to Vega in Lyra (25 light-years). The ship reaches 99.7% of the speed of light (γ ≈ 14). On return, 53.8 years have passed on Earth but only 12.9 years on the ship: the crew come home to find more than 40 extra years have gone by.",
+        "look": "Watch the gap between Earth's clock and the ship's clock in the \"Spaceship round trip\" card at the bottom left. Compared with the Proxima trip, the farther target lets the ship get closer to light speed and the gap grows larger.\nAround the midpoint (where γ is largest), see the ship's clock almost stand still."
       }
     },
     "params": {
@@ -2143,6 +2156,16 @@
       "ringOuter": "Ring outer radius (R_p)",
       "ringOpacity": "Ring density (optical depth)",
       "ringIce": "Ring ice fraction (0 dust / 1 ice)",
+      "ringKind": "Ring type",
+      "ringKind0": "None",
+      "ringKind1": "Saturn-like (bright, broad, icy)",
+      "ringKind2": "Jupiter-like (very faint dust)",
+      "ringKind3": "Uranus-like (dark narrow ringlets)",
+      "ringKind4": "Neptune-like (dark dusty rings)",
+      "ringKindNote1": "Bright rings of ice particles. The optical-depth profile of the C, B and A rings and the Cassini Division is stretched between the inner and outer radius.",
+      "ringKindNote2": "Dust rings with optical depth around 10⁻⁶ (halo, main ring, two gossamer rings). Dust scatters strongly forward, so the rings stand out only when you look toward the Sun through them; in front lighting they are nearly invisible (raise the exposure to see them).",
+      "ringKindNote3": "Ten narrow rings 2–60 km wide (the outermost, ε, is the densest) plus faint dust rings ζ, ν and μ. The particles are as dark as charcoal (about 3% reflectance); the narrow rings are thinner than a pixel and appear as lines.",
+      "ringKindNote4": "Five dark dusty rings: Galle, Le Verrier, Lassell, Arago and Adams. The arcs of the Adams ring (dense clumps along its length) are not drawn.",
       "atmoSection": "Atmosphere (pressure, composition, haze)",
       "atmoComp": "Composition",
       "atmoComp0": "Auto (from mass & insolation)",
@@ -2393,14 +2416,12 @@
       "lake": "Highland lake",
       "forest": "Forest",
       "city": "City",
-      "observatory": "Observatory",
       "note": {
         "horizon": "A flat, unobstructed land horizon. The ground is dark and calm—ideal for horizon astronomy and low-altitude eclipses.",
         "ocean": "An unobstructed 360° ocean horizon with deep-water swells where the Sun, Moon, stars and Milky Way cast shimmering light columns.",
         "lake": "Three layered alpine ridges with snow caps and a calm lake reflecting the mountains, stars, the Moon and sunsets above a wet gravel shore.",
         "forest": "An open meadow encircled by a 3D conifer forest and low hills behind; treetops softly catch the night airglow.",
-        "city": "A rooftop/plaza in a city: 3D buildings and a radio tower all around, lit windows and red aviation lights. Light pollution starts at 0.8 (set it to 0 to see the Milky Way over the city).",
-        "observatory": "A dry high-altitude plateau with 3D observatory domes and parabolic radio dishes, dark skies and faint red night-vision lights."
+        "city": "A 90 m rooftop in a city (the altitude cannot go lower): 3D buildings and a radio tower all around, lit windows and red aviation lights. Light pollution starts at 0.8 (set it to 0 to see the Milky Way over the city)."
       }
     },
     "aurora": {
@@ -2477,6 +2498,7 @@
       "pickSky": "Pick sky point",
       "pickBanner": "Click any point in the sky to view through the telescope (Esc to cancel)",
       "raDecToggle": "RA / Dec",
+      "stepFine": "1/20 FOV",
       "stepAuto": "¼ FOV",
       "moveNow": "Point here",
       "ra": "RA",
@@ -2491,9 +2513,15 @@
         "look": "View",
         "optics": "Optics"
       },
-      "raDecWheelHint": "Scroll the wheel over an input to step that digit (h/m/s, °/′/″) by one. The sliders are centred on the current pointing and reach five fields of view either way (they spring back when released). The wheel over a slider moves by the step below.",
-      "panelMovedNote": "While observing, GoTo, pointing, exposure, the solar filter, aperture, focal length, eyepiece and erect image are in the telescope panel at the bottom left of the screen. The GoTo button below opens it too.",
-      "groupTitle": "Telescope & GoTo"
+      "raDecWheelHint": "Each press of an arrow button moves by the step above. Drag a slider away from its centre (the current pointing) to move up to 5 fields of view; it springs back when released. The mouse wheel over a slider moves by the step; over an RA/Dec field it changes that digit (h, m, s or °, ′, ″) by 1.",
+      "panelMovedNote": "While observing, GoTo, pointing, exposure, the solar filter, aperture, focal length, eyepiece and erect image are in the telescope panel at the bottom left of the screen. \"Go to an object…\" in the ▾ next to Telescope at the top opens it too.",
+      "groupTitle": "Telescope & GoTo",
+      "section": {
+        "target": "Target",
+        "pointing": "Current pointing",
+        "jog": "Fine motion"
+      },
+      "jogHelp": "How fine motion works"
     },
     "viewpoint": {
       "title": "Viewpoint",
@@ -2537,7 +2565,7 @@
       "altLiftHint": "You can rise up to 300 km (also with Shift+wheel or PageUp / PageDown). Above about 100 km you look down from outside the atmosphere. Use “Space” in the toolbar to go to space.",
       "noStandable": "No body to stand on (rocky planets/moons or Sun-like stars). Right-click to place one.",
       "nucleusNote": "Comet nucleus (ADR 0037): drawn as a sphere (real nuclei are irregular, like 67P) [illustrative]. The surface is dark (albedo about 0.04) and spins with a nominal 12-hour period. Gravity is thousands to tens of thousands of times weaker than Earth's (about 1/6,000 for a 12 km radius at 500 kg/m³). The sky shows the coma seen from inside (brighter near the nucleus; column density ∝ θ / sin θ at angle θ from the outward direction) and the tail stretching away from the Sun. Earth appears as a disc only if it is close (only rocky planets are drawn per pixel; a distant Earth is a point).",
-      "groundNote": "Day and night follow the body's rotation. Drag to look around (azimuth 0 = north), wheel for field of view. Altitude adjusts from 10 m (ground) to 30 km (stratospheric balloon); continue raising altitude past 30 km to lift off seamlessly into space. Longitude 0 is the reference meridian set by the body's spin phase parameter. The sky comes from precomputed atmospheric scattering tables; the distant ridges and ground texture are illustrative. Landscapes (Observe tab / bottom-right Landscape): the ocean horizon is a 360° open sea; the highland lake reflects sky and mountains (Fresnel) with wave slopes (Cox & Munk), so stars, the Moon and sunsets appear as vertical streaks; the forest has 3D conifers; the observatory has 3D domes and radio dishes; the city has 3D buildings, lit windows and a radio tower. Light pollution is a slider in the Observe tab (the city starts at 0.8). The shapes of buildings, trees, mountains and domes are illustrative.",
+      "groundNote": "Day and night follow the body's rotation. Drag to look around (azimuth 0 = north), wheel for field of view. Altitude adjusts from 10 m (ground) to 30 km (stratospheric balloon); continue raising altitude past 30 km to lift off seamlessly into space. Longitude 0 is the reference meridian set by the body's spin phase parameter. The sky comes from precomputed atmospheric scattering tables; the distant ridges and ground texture are illustrative. Landscapes (Observe tab / bottom-right Landscape): the ocean horizon is a 360° open sea; the highland lake reflects sky and mountains (Fresnel) with wave slopes (Cox & Munk), so stars, the Moon and sunsets appear as vertical streaks; the forest has 3D conifers; the city has 3D buildings, lit windows and a radio tower. Light pollution is a slider in the Observe tab (the city starts at 0.8). The shapes of buildings, trees and mountains are illustrative.",
       "sunZoneSelect": "Latitude zone",
       "km": "{v} km"
     },
@@ -2569,7 +2597,74 @@
     },
     "gridExact": "Grid (on the exactly rendered body)",
     "gridExactNote": "Overlays the coordinate grid near a black hole, or latitude/longitude lines on a neutron star (orange areas on a neutron star would be hidden without gravity).",
-    "earthCompare": "Compare with Earth (near a white dwarf)",
+    "ruler": {
+      "toggle": "Size ruler",
+      "refLabel": "Compare with",
+      "auto": "Auto (something of similar size)",
+      "atLabel": "Compare",
+      "atBody": "Whole body",
+      "atFeature": "Feature (sunspot, Great Red Spot, prominence)",
+      "note": "Draws a familiar object beside the body (or feature), at the size it would appear at the same distance. Applies to the body seen up close, or the one being followed. Features are sunspots on Sun-like stars and Jupiter's Great Red Spot (seen up close), and prominences while standing on the photosphere. The side-by-side placement is illustrative. Drag the ruler to move it (it keeps its direction and spacing from the body as you zoom).",
+      "reset": "Back to automatic placement",
+      "noFeature": "This body has no feature to compare, comparing with the whole body",
+      "featureHidden": "The {feature} is on the far side or off screen, comparing with the whole body",
+      "tooBig": "{ref} is too large to fit on screen",
+      "bodyDiameter": "{name}'s diameter",
+      "compare": "{what} {len} = {x} × {ref}",
+      "name": {
+        "skytree": "Tokyo Skytree",
+        "fuji": "Mount Fuji",
+        "tokyo": "Tokyo's 23 wards",
+        "tokyoOsaka": "Tokyo to Osaka",
+        "japan": "Japanese archipelago",
+        "moon": "Moon",
+        "earth": "Earth",
+        "jupiter": "Jupiter",
+        "sun": "Sun",
+        "earthOrbit": "Earth's orbit"
+      },
+      "ref": {
+        "skytree": "Tokyo Skytree (634 m tall)",
+        "fuji": "Mount Fuji (3,776 m tall, ~35 km across at the base)",
+        "tokyo": "Tokyo's 23 wards (circle of equal area, 28 km across)",
+        "tokyoOsaka": "Tokyo to Osaka (~400 km straight line)",
+        "japan": "Japanese archipelago (~3,000 km end to end)",
+        "moon": "Moon (3,475 km across)",
+        "earth": "Earth (12,742 km across)",
+        "jupiter": "Jupiter (139,822 km across)",
+        "sun": "Sun (1.39 million km across)",
+        "earthOrbit": "Earth's orbit (2 au ≈ 300 million km across)"
+      },
+      "short": {
+        "skytree": "Skytree's height",
+        "fuji": "Mount Fuji's height",
+        "tokyo": "the 23 wards' width",
+        "tokyoOsaka": "the Tokyo–Osaka distance",
+        "japan": "Japan's length",
+        "moon": "the Moon's diameter",
+        "earth": "Earth's diameter",
+        "jupiter": "Jupiter's diameter",
+        "sun": "the Sun's diameter",
+        "earthOrbit": "the diameter of Earth's orbit"
+      },
+      "feature": {
+        "sunspot": {
+          "name": "sunspot",
+        "label": "Sunspot (illustrative placement)",
+          "what": "Sunspot penumbra diameter"
+        },
+        "grs": {
+          "name": "Great Red Spot",
+        "label": "Great Red Spot (2000 Cassini map)",
+          "what": "Great Red Spot east–west width"
+        },
+        "prominence": {
+          "name": "prominence",
+        "label": "Prominence (illustrative placement)",
+          "what": "Prominence height"
+        }
+      }
+    },
     "spots": "Sunspots",
     "corona": "Corona",
     "starInterior": "Cutaway and photon random walk",
@@ -2589,9 +2684,50 @@
       "nbody": "N-body problems",
       "blackHole": "Black holes",
       "compact": "Compact objects and binaries",
+      "relativity": "Relativistic travel",
       "other": "Other"
     },
     "presetCustom": "(your own arrangement)",
+    "trip": {
+      "title": "Spaceship round trip (twin paradox)",
+      "target": "Target {{ly}} ly · proper acceleration {{g}} g{{cap}}",
+      "cap": " · max {{beta}} c",
+      "phase": {
+        "before": "Before launch",
+        "out-accel": "Outbound: accelerating",
+        "out-coast": "Outbound: coasting",
+        "out-decel": "Outbound: decelerating",
+        "back-accel": "Return: accelerating",
+        "back-coast": "Return: coasting",
+        "back-decel": "Return: decelerating",
+        "home": "Home"
+      },
+      "earthClock": "Earth clock",
+      "shipClock": "Ship clock",
+      "gap": "Gap (ship is younger)",
+      "speed": "Speed",
+      "distance": "From Earth",
+      "doppler": "Sky Doppler",
+      "dopplerValue": "front ×{{front}} · back ×{{back}}",
+      "plan": "Plan: round trip {{earth}} yr on Earth, {{ship}} yr on the ship",
+      "years": "{{v}} yr",
+      "days": "{{v}} d",
+      "ly": "{{v}} ly",
+      "note": "Special relativity in Earth's rest frame (hyperbolic motion). Earth's orbital and gravitational slowing (~10⁻⁸) is in Earth's clock. While the camera follows the ship, the starry sky shows aberration (stars crowd ahead) and the Doppler effect (bluer and brighter ahead, redder and dimmer behind)."
+    },
+    "weather": {
+      "title": "Weather",
+      "clear": "Clear",
+      "cloudy": "Cloudy",
+      "rain": "Rain",
+      "storm": "Thunderstorm",
+      "note": {
+        "clear": "Follows the cloud amount slider (starts almost clear).",
+        "cloudy": "A deck of stratocumulus covers most of the sky with a few breaks. Cloud base about 1 km; the horizon turns hazy white.",
+        "rain": "Low nimbostratus (base about 0.7 km) covers the sky and lets through only 10–20% of sunlight. Moderate rain (4 mm/h) gives about 7 km visibility, with rain falling in front of you.",
+        "storm": "Heavy rain (30 mm/h) under cumulonimbus. Visibility about 2 km, with many towering clouds nearby. Lightning is not drawn yet. Rain rate and visibility are rough guides; cloud and rain shapes are illustrative."
+      }
+    },
     "cloudAmount": "Cloud amount",
     "cloudAmountNote": "Starts at 0.02 (nearly clear). 0.5 keeps the amount set by the climate, 0 is a clear sky, 1 is fully overcast. It changes only the weather around the observing site (about 1,500 km); seen from space, the rest of the planet keeps its climate clouds (latitude bands and clear deserts follow real cloud cover). Cloud shapes are illustrative.",
     "axisGuide": {
@@ -2831,14 +2967,17 @@
       "compiling": "Preparing",
       "none": "Not prepared",
       "treeTitle": "Close-up shader: {state}",
-      "hint": "Shader readiness for close-up and telescope views (● ready · ◐ partly shown · ● compiling · ○ not started). Shaders are precompiled in the background after loading, starting with the Earth-like type. Surface, atmosphere, clouds and stars compile separately and join the view as each finishes. Approaching a body whose surface is not ready yet darkens the view meanwhile (the telescope keeps the distant look).",
+      "treeTitleBoth": "Close-up shader: ● from space {space} · ▲ surface / cloud tops {stand} (landing uses ▲)",
+      "hint": "Shader readiness for close-up and telescope views (● ready · ◐ partly shown · ● compiling · ○ not started; in the list, ▲ is the sky when standing on the surface or cloud tops, a separate shader from the view from space; each landscape also has its own surface shader, so a landscape chosen for the first time waits for compilation). Shaders are precompiled in the background after loading, starting with the Earth-like type. Surface, atmosphere, clouds and stars compile separately and join the view as each finishes. Approaching a body whose surface is not ready yet darkens the view meanwhile (the telescope keeps the distant look).",
       "partial": "partly shown",
       "layers": {
         "ground": "surface",
         "water": "lakes",
+        "features": "Landscape features",
         "sky": "sky",
         "stars": "stars",
         "clouds": "clouds",
+        "aurora": "aurora",
         "atmo": "atmosphere",
         "ring": "rings",
         "all": "all",
@@ -3060,10 +3199,21 @@
       "close": "Close"
     },
     "detail": {
-      "simple": "Simple",
-      "detailed": "Detailed",
+      "view": "View",
+      "play": "Play",
+      "study": "Study",
+      "viewHint": "Just enjoy: body card, scenes, time and observation mode. Almost no sliders",
+      "playHint": "Try things: the main sliders — mass, radius, distance, ring type, atmosphere on/off…",
+      "studyHint": "Check the numbers: orbital elements, fine ring and atmosphere values, telemetry, gravity corrections, developer experiments",
       "label": "How many settings to show",
-      "hint": "“Detailed” also shows advanced settings (gravity corrections, placement plane, scene file, fine telescope settings, …)."
+      "hint": "View, Play and Study show more settings in that order. Hidden settings keep working. You can also switch on the toolbar.",
+      "switchTo": "Open in “{level}”",
+      "more": {
+        "body": "Switch to “Play” to change mass, radius, orbit, rings, atmosphere and more.",
+        "bodyStudy": "Switch to “Study” for orbital elements (eccentricity, inclination…), fine ring and atmosphere values, and numbers such as proper time.",
+        "display": "Switch to “Play” to change how the sky looks and turn on aids such as size exaggeration and the spacetime sheet.",
+        "experiment": "Switch to “Play” to move sliders such as mass, spin and distance."
+      }
     },
     "quick": {
       "label": "Display toggles",
@@ -3073,9 +3223,7 @@
       "distance": "Scale",
       "spacetime": "Spacetime",
       "grid": "Grid",
-      "goto": "GoTo",
-      "pickScope": "Pick & peek",
-      "namesHint": "Show or hide all names (bodies, bright stars, nebulae and galaxies, constellations)",
+      "namesHint": "Show or hide all names (bodies, bright stars, nebulae and galaxies, constellations, go-to target)",
       "orbitsHint": "Show orbit lines",
       "exaggerateHint": "Enlarge small bodies so they are visible (not to scale)",
       "distanceHint": "Show distance rings",
@@ -3097,7 +3245,9 @@
       "probeHint": "Look out from the selected spacecraft",
       "telescopeHint": "Look through a telescope (wheel to change magnification)",
       "noGround": "No body to stand on in this scene",
-      "spaceNote": "You are viewing from space. Stand on a body to look up at its sky and landscape."
+      "spaceNote": "You are viewing from space. Stand on a body to look up at its sky and landscape.",
+      "scopeMenu": "Telescope actions",
+      "gotoMenu": "Go to an object…"
     },
     "challenge": {
       "label": "Try this",

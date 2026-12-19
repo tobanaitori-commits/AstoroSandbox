@@ -13,7 +13,8 @@ import {
 import type { TranslateFn } from '../i18n';
 import { INTEGRATOR_KINDS } from '../physics/nbodyIntegrators';
 import { ValueSlider } from './CometControls';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -35,7 +36,9 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
 
   return (
     <Panel title={t('experiments.nbodyLab.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.nbodyLab.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {NBODY_PRESETS.map((p) => (
@@ -57,6 +60,7 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
       {note(`nbodyLab.viewDesc.${view}`)}
 
 
+      <Advanced>
       {view !== 'tde' && (
         <>
           <SubHeading>{t('nbodyLab.integrator')}</SubHeading>
@@ -77,7 +81,9 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           {note('nbodyLab.onePNNote')}
         </div>
       )}
+      </Advanced>
 
+      <Level min="play">
       {view === 'binary_bh' && (
         <>
           <ValueSlider
@@ -162,7 +168,9 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           {note('nbodyLab.systemNote')}
         </>
       )}
+      </Level>
 
+      <Level min="play">
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (
@@ -171,7 +179,9 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           </ToggleButton>
         ))}
       </div>
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -180,7 +190,9 @@ export function NbodyControls({ tel, t, send }: { tel: EngineTelemetry; t: Trans
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

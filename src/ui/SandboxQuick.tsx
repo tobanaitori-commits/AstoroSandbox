@@ -8,15 +8,46 @@ import { openMenuBelow, toolbarButtonClass } from './layout/Toolbar';
 
 /**
  * サンドボックスの画面の上・右下のクイック操作（ADR 0057 §8・9）：
- * - 視点の切り替え（ツールバーの中）：宇宙／地上（▾ で天体選択） と 望遠鏡
- * - 表示のボタン（画面の右下）：宇宙（名前・軌道・見やすく・目盛り）と地上（名前・座標線・風景 ▾・導入）で出し分ける
+ * - 視点の切り替え（ツールバーの中）：宇宙／地上（▾ で天体選択） と 望遠鏡（▾ で空を選んで覗く・導入、ADR 0091 追記 2）
+ * - 表示のボタン（画面の右下）：宇宙（名前・軌道・見やすく・目盛り・時空）と地上（名前・座標線・風景 ▾）で出し分ける。
+ *   望遠鏡・導入の操作は上の「望遠鏡」にまとめ、下には表示の入り切りだけを置く（ユーザーの指摘 2026-12-19「散雑な感じ」）
  */
 
 type SendFn = (name: string, value?: string | number | boolean | Readonly<Record<string, string | number>>) => void;
 const num = (v: TelemetryValue | undefined): number => (typeof v === 'number' ? v : Number.NaN);
 
-export function ViewSwitch({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
+export function ViewSwitch({
+  tel,
+  t,
+  send,
+  skyPick = false,
+  onToggleSkyPick,
+}: {
+  tel: EngineTelemetry;
+  t: TranslateFn;
+  send: SendFn;
+  skyPick?: boolean;
+  onToggleSkyPick?: () => void;
+}) {
   const s = tel.experiment.state ?? {};
+  const [gotoOpen, setGotoOpen] = useState(false);
+  const scopeBox = useRef<HTMLDivElement>(null);
+  // 導入の小窓：外を押す・Esc で閉じる
+  useEffect(() => {
+    if (!gotoOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (scopeBox.current && !scopeBox.current.contains(e.target as Node)) setGotoOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setGotoOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [gotoOpen]);
   const rows = readSandboxBodies(s);
   const nsStandId = nsStandingBodyId(s, rows);
   const activeStandId = num(s.standOn) >= 0 ? num(s.standOn) : nsStandId;
@@ -32,6 +63,14 @@ export function ViewSwitch({ tel, t, send }: { tel: EngineTelemetry; t: Translat
   const asProbe = standKindNow === 'probe' || !!selectedProbe;
   const scope = s.scopeOn === true;
   const notFound = t('bhShowcase.menu.notFound');
+  const gotoActive = typeof s.gotoTarget === 'string' && s.gotoTarget !== '';
+  // 導入：のぞいている間は左下の望遠鏡のパネル（「向き」のタブ）に自動導入がある（ADR 0091 追記）。のぞいていなければカメラを向ける小窓
+  const openGoto = () => {
+    if (scope) {
+      setGotoOpen(false);
+      window.dispatchEvent(new Event(SCOPE_PANEL_OPEN_EVENT));
+    } else setGotoOpen((o) => !o);
+  };
   return (
     <>
       <div role="radiogroup" aria-label={t('ui.view.label')} className="flex items-center gap-0.5">
@@ -86,15 +125,50 @@ export function ViewSwitch({ tel, t, send }: { tel: EngineTelemetry; t: Translat
           )}
         </div>
       </div>
-      <button
-        type="button"
-        aria-pressed={scope}
-        className={toolbarButtonClass(scope)}
-        title={t('ui.view.telescopeHint')}
-        onClick={() => send('telescope', { on: scope ? 0 : 1 })}
-      >
-        {t('ui.view.telescope')}
-      </button>
+      <div ref={scopeBox} className="relative flex items-center">
+        <button
+          type="button"
+          aria-pressed={scope}
+          className={toolbarButtonClass(scope)}
+          title={t('ui.view.telescopeHint')}
+          onClick={() => send('telescope', { on: scope ? 0 : 1 })}
+        >
+          {t('ui.view.telescope')}
+        </button>
+        {/* 望遠鏡の操作：空を選んで覗く（地上でのぞく前）・導入 */}
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-label={t('ui.view.scopeMenu')}
+          title={t('ui.view.scopeMenu')}
+          className={`${toolbarButtonClass(skyPick || gotoOpen || gotoActive)} -ml-px px-1.5`}
+          onClick={(e) =>
+            openMenuBelow(
+              e.currentTarget,
+              [
+                { header: t('ui.view.scopeMenu') },
+                ...(standing && !scope && onToggleSkyPick
+                  ? [{ label: `🎯 ${t('sandbox.telescope.pickSky')}`, checked: skyPick, hint: t('ui.quick.pickScopeHint'), action: onToggleSkyPick }]
+                  : []),
+                { label: `🔭 ${t('ui.view.gotoMenu')}`, hint: t('ui.quick.gotoHint'), action: openGoto },
+                ...(gotoActive ? [{ label: t('sandbox.goto.stop'), action: () => send('goto', 'off') }] : []),
+              ],
+              notFound,
+            )
+          }
+        >
+          ▾
+        </button>
+        {gotoOpen && !scope && (
+          <div
+            role="dialog"
+            aria-label={t('sandbox.goto.title')}
+            className="absolute left-0 top-full z-30 mt-2 w-72 max-w-[85vw] rounded-md border border-slate-700/70 bg-slate-950/95 p-2.5 text-slate-200 shadow-lg backdrop-blur-sm"
+          >
+            <GotoPanel rows={rows} s={s} t={t} send={send} compact />
+          </div>
+        )}
+      </div>
     </>
   );
 }
@@ -138,26 +212,13 @@ const LANDSCAPE_ICON: Record<Landscape, string> = {
   ocean: '🌊',
   lake: '🏔',
   forest: '🌲',
-  observatory: '🔭',
   city: '🏙',
 };
 
-export function QuickToggles({
-  tel,
-  t,
-  send,
-  skyPick = false,
-  onToggleSkyPick,
-}: {
-  tel: EngineTelemetry;
-  t: TranslateFn;
-  send: SendFn;
-  skyPick?: boolean;
-  onToggleSkyPick?: () => void;
-}) {
+export function QuickToggles({ tel, t, send }: { tel: EngineTelemetry; t: TranslateFn; send: SendFn }) {
   const s = tel.experiment.state ?? {};
   const standing = num(s.standOn) >= 0;
-  const [popover, setPopover] = useState<'landscape' | 'goto' | null>(null);
+  const [popover, setPopover] = useState<'landscape' | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   // 宇宙と地上を切り替えたら、開いている小窓を閉じる
@@ -181,40 +242,9 @@ export function QuickToggles({
     };
   }, [popover]);
 
-  const rows = readSandboxBodies(s);
-  const gotoActive = typeof s.gotoTarget === 'string' && s.gotoTarget !== '';
-  const gotoPopover = popover === 'goto' && (
-    <div
-      role="dialog"
-      aria-label={t('sandbox.goto.title')}
-      className="absolute bottom-full right-0 mb-2 w-72 max-w-[85vw] rounded-md border border-slate-700/70 bg-slate-950/95 p-2.5 text-slate-200 shadow-lg backdrop-blur-sm"
-    >
-      <GotoPanel rows={rows} s={s} t={t} send={send} compact />
-    </div>
-  );
-  const gotoButton = (
-    <button
-      type="button"
-      aria-expanded={popover === 'goto'}
-      title={t('ui.quick.gotoHint')}
-      onClick={() => {
-        // 望遠鏡をのぞいている間は、左下の望遠鏡のパネル（「向き」のタブ）に自動導入がある（ADR 0091 追記）
-        if (s.scopeOn === true) {
-          setPopover(null);
-          window.dispatchEvent(new Event(SCOPE_PANEL_OPEN_EVENT));
-        } else setPopover((p) => (p === 'goto' ? null : 'goto'));
-      }}
-      className={toolbarButtonClass(popover === 'goto' || gotoActive)}
-    >
-      <span aria-hidden="true">🔭</span> {t('ui.quick.goto')}
-    </button>
-  );
-
   if (!standing) {
-    // 宇宙でも導入を使える（ADR 0089）
     return (
       <div ref={box} className="pointer-events-auto relative flex flex-col items-end">
-      {gotoPopover}
       <div role="group" aria-label={t('ui.quick.label')} className="flex gap-1 rounded-md bg-slate-950/50 p-0.5 shadow-lg">
         {SPACE_QUICK.map((q) => {
           const on = q.on(s);
@@ -231,7 +261,6 @@ export function QuickToggles({
             </button>
           );
         })}
-        {gotoButton}
       </div>
       </div>
     );
@@ -275,7 +304,6 @@ export function QuickToggles({
           </div>
         </div>
       )}
-      {gotoPopover}
       <div role="group" aria-label={t('ui.quick.label')} className="flex gap-1 rounded-md bg-slate-950/50 p-0.5 shadow-lg">
         <button
           type="button"
@@ -311,18 +339,6 @@ export function QuickToggles({
             <span aria-hidden="true">{LANDSCAPE_ICON[curLand]}</span> {t(`sandbox.landscape.${curLand}`)} ▾
           </button>
         )}
-        {s.scopeOn !== true && onToggleSkyPick && (
-          <button
-            type="button"
-            aria-pressed={skyPick}
-            title={t('ui.quick.pickScopeHint')}
-            onClick={onToggleSkyPick}
-            className={toolbarButtonClass(skyPick)}
-          >
-            <span aria-hidden="true">🎯</span> {t('ui.quick.pickScope')}
-          </button>
-        )}
-        {gotoButton}
       </div>
     </div>
   );

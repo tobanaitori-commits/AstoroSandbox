@@ -158,7 +158,7 @@ describe('ほかの衛星（rails、ADR 0042）', () => {
     const ref = REF[0][3];
     const want: V = [ref[0] * KM, ref[2] * KM, -ref[1] * KM];
     expect((Math.acos(dot(nrm(rel), nrm(want))) * 180) / Math.PI).toBeLessThan(1.5);
-  });
+  }, 20000); // 全体を並列で回すと 5 秒を超えることがある（単独で約 4〜5 秒）
 });
 
 describe('準惑星・小惑星・彗星（ADR 0042）', () => {
@@ -182,7 +182,7 @@ describe('準惑星・小惑星・彗星（ADR 0042）', () => {
     const d1 = Math.hypot(...sub(w.position(id), w.position(1))) / AU;
     expect(d1).toBeGreaterThan(0.78);
     expect(d1).toBeLessThan(0.88);
-  });
+  }, 20000); // 全体を並列で回すと 5 秒を超えることがある（単独で約 4〜5 秒）
 });
 
 describe('探査機（ADR 0042）', () => {

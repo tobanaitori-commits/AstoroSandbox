@@ -12,6 +12,7 @@ const JA: Readonly<Record<string, string>> = {
   Mercury: '水星',
   Venus: '金星',
   Earth: '地球',
+  Ship: '宇宙船',
   Moon: '月',
   Mars: '火星',
   Jupiter: '木星',

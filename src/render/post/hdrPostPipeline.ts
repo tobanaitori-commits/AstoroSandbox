@@ -343,6 +343,17 @@ void main() {
   // 三角分布ディザ（±1 LSB）でバンディングを除去
   float n = ign(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0)) + ign(gl_FragCoord.yx * 1.37 + 17.0 + 3.17 * mod(uFrame, 64.0)) - 1.0;
   o += n / 255.0;
+  // 視野の外（表示の補助。本物の視野絞りの外は真っ黒だが、黒い夜空と境が見えないため）：
+  // 外を暗い灰色にし、縁に細い明るい輪を引く。視野の中は変えない
+  if (uScope.x > 0.5) {
+    float rr = length(cv * vec2(uScope.z, 1.0)) * 2.0;
+    float px = max(fwidth(rr), 1e-5);
+    float outside = smoothstep(uScope.y, uScope.y + px, rr);
+    float rim = smoothstep(uScope.y, uScope.y + px, rr) * (1.0 - smoothstep(uScope.y + 2.0 * px, uScope.y + 3.5 * px, rr));
+    vec3 surround = vec3(0.085, 0.092, 0.11) + 0.025 * smoothstep(uScope.y + 3.0 * px, uScope.y + 60.0 * px, rr);
+    o = mix(o, surround, outside);
+    o += rim * vec3(0.16, 0.18, 0.22);
+  }
   fragColor = vec4(o, 1.0);
 }
 `;

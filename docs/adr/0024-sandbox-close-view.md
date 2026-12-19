@@ -47,6 +47,7 @@ sandbox は白色矮星・惑星を点や単純な球（ラスタ）で描いて
 ### 2.4 表示
 
 - `display.earthCompare`：白色矮星の近接描画に地球の大きさのワイヤー球を重ねる（compact-objects の `earthCompare`）。
+  - 2026-12-20：大きさの物差し（[ADR 0108](./0108-size-ruler.md)）に置き換えた。sandbox ではこの球を出さず、`earthCompare: true` は地球の物差しとして読む。
 - 露出は compact-objects の波長ごとの値（`BAND_EXPOSURE`）を近接描画のときだけ使う。
 
 ## 3. 同等性テスト

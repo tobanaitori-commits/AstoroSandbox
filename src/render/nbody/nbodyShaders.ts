@@ -58,10 +58,28 @@ uniform float uPixelAngle;
 uniform float uSkyGain;
 uniform vec4 uBh[${MAX_LENSES}];   // (位置, R_s)。R_s = 0 は未使用
 uniform float uRimGain;
+// 動く観測者（ADR 0102 追記）：xyz = 速度の向き（単位）、w = β。uObsBoost2 = (γ, 1 − β)（β が 1 に近いと桁落ちするので CPU の倍精度で）。
+// β = 0（書かない実験は 0）なら何もしない
+uniform vec4 uObsBoost;
+uniform vec2 uObsBoost2;
 in vec3 vDir;
 
 void main() {
   vec3 d = normalize(vDir);
+  // 光行差の逆（見かけの向き → 星の静止系の向き）とドップラー因子 D = 1/(γ(1 − β cos θ′))。relativisticTrip.ts の restDirectionAndDoppler と同じ式
+  float gObs = 1.0;
+  if (uObsBoost.w > 0.0) {
+    vec3 nv = uObsBoost.xyz;
+    float cp = dot(d, nv);
+    float omc = max(1.0 - cp, 0.0);
+    float denom = uObsBoost2.y + uObsBoost.w * omc;
+    float c0 = clamp((uObsBoost2.y - omc) / denom, -1.0, 1.0);
+    vec3 perp = d - nv * cp;
+    float pl = length(perp);
+    d = pl > 1e-7 ? nv * c0 + perp / pl * sqrt(max(1.0 - c0 * c0, 0.0)) : nv * sign(c0);
+    gObs = 1.0 / (uObsBoost2.x * denom);
+    gSkyBoost = 1.0;
+  }
   vec3 bend = vec3(0.0);
   float visible = 1.0;
   float rim = 0.0;
@@ -87,8 +105,14 @@ void main() {
   vec3 n = angle > 1e-7 ? bend / angle : vec3(0.0);
   angle = min(angle, 3.0);
   vec3 dOut = normalize(d * cos(angle) + n * sin(angle));
-  float footprint = clamp(0.7 * length(fwidth(dOut)), uPixelAngle, 0.02);
-  vec3 c = max(p1Sky(dOut, footprint, uPixelAngle, 1.0, uBand, vec4(0.0)), vec3(0.0)) * uSkyGain;
+  float fpRaw = 0.7 * length(fwidth(dOut));
+  float footprint = clamp(fpRaw, uPixelAngle, 0.02);
+  // 動く観測者：画素は星の静止系で D 倍の角度を覆う（前方は広い範囲が 1 画素に集まる）。画素の角度も D 倍で渡すと、
+  // 点の星の明るさは p1StarEmission の 1/D² と帯域の黒体の比だけになる（F′ = F_band(DT)/F_band(T) / D²）
+  float pixRest = uPixelAngle * gObs;
+  // （後方は D < 1 で画素が狭くなるので、下限を画面の画素ではなく星の静止系の画素にする）
+  if (gObs != 1.0) footprint = clamp(max(fpRaw, pixRest), 1e-7, 0.5);
+  vec3 c = max(p1Sky(dOut, footprint, gObs != 1.0 ? pixRest : uPixelAngle, gObs, uBand, vec4(0.0)), vec3(0.0)) * uSkyGain;
   vec3 rimColor = uBand == 0 ? vec3(1.0, 0.72, 0.42) : vec3(0.7);
   c = (c + rimColor * rim * uRimGain) * visible;
   if (uEncodeLdr > 0.5) c = c / (1.0 + c);

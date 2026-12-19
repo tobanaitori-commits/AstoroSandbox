@@ -21,7 +21,8 @@ import {
 } from '../physics/wormholeTimeMachine';
 import { ValueSlider } from './CometControls';
 import { formatNumber } from './format';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
 
@@ -203,7 +204,9 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
 
   return (
     <Panel title={t('experiments.wormholeLab.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.wormholeLab.units')}</p>
+      </Advanced>
       <p className="mb-2 text-[11px] leading-snug text-fuchsia-200/90">{t('wormholeLab.theoryNote')}</p>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
@@ -224,6 +227,7 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
         ))}
       </div>
 
+      <Level min="play">
       <SubHeading>{t('wormholeLab.shape')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {WORMHOLE_SHAPES.map((sh) => (
@@ -233,6 +237,7 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
         ))}
       </div>
       {note(`wormholeLab.shapeNote.${shape}`)}
+      <Advanced>
       {shape === 'dneg' && (
         <>
           <ValueSlider
@@ -256,7 +261,9 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
           />
         </>
       )}
+      </Advanced>
       <ThroatProfile geometry={geometry} ell={ell} t={t} />
+      </Level>
 
       <SubHeading>{t('wormholeLab.travelHeading')}</SubHeading>
       <div className="flex flex-wrap gap-1">
@@ -273,7 +280,9 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
             {t(`wormholeLab.sides.${side > 0 ? 'a' : 'b'}`)}
           </ToggleButton>
         ))}
+        <Advanced>
         <Checkbox checked={s.grid === true} onChange={() => send('grid', s.grid !== true)} label={t('wormholeLab.grid')} />
+        </Advanced>
       </div>
       {note('wormholeLab.travelNote')}
       {note('wormholeLab.exoticNote')}
@@ -286,6 +295,7 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
             <Clock label={t('wormholeLab.clockB')} years={mouthBProperTime(tm, now)} color="text-amber-200" t={t} />
           </div>
           <SpacetimeDiagram p={tm} now={now} t={t} />
+          <Level min="play">
           <ValueSlider
             label={t('wormholeLab.beta')}
             range={BETA_RANGE}
@@ -314,6 +324,7 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
             format={(value) => t('wormholeLab.lyValue', { value })}
             onChange={(v) => send('separationLy', v)}
           />
+          </Level>
           {note('wormholeLab.tmNote', {
             lag: formatNumber(tm.tripYears * (1 - Math.sqrt(1 - tm.beta * tm.beta))),
             d: formatNumber(tm.separationLy),
@@ -322,6 +333,7 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
         </>
       )}
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -330,7 +342,9 @@ export function WormholeControls({ tel, t, send }: { tel: EngineTelemetry; t: Tr
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

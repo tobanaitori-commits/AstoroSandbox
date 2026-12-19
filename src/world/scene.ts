@@ -11,6 +11,8 @@ import { parseObserver, type SceneObserver } from './observer';
 import { parseClocks, type SceneClock } from './sceneClocks';
 import { RAIL_KEY_RE } from './rails';
 import { parseStandSite, type StandSite } from './standSite';
+import { isWeatherKind, type WeatherKind } from '../render/rocky/weather';
+import { RULER_REF_IDS, type RulerRefId } from '../render/sandbox/sizeRuler';
 
 export type Vec3 = [number, number, number];
 
@@ -144,8 +146,10 @@ export interface SceneDisplay {
   /** 時空の歪みシート（フラム放物面＋多体重力井戸）と 3D 光線軌跡（ADR 0080） */
   spacetimeSheet?: boolean;
   spacetimeRays?: boolean;
-  /** 白色矮星の近接描画に地球の大きさのワイヤー球を重ねる（ADR 0024 §2.4） */
+  /** 古い形：白色矮星の近接描画に地球の大きさのワイヤー球を重ねる（ADR 0024 §2.4）。読むときは sizeRuler の地球に置き換える（ADR 0108） */
   earthCompare?: boolean;
+  /** 大きさの物差し（ADR 0108）：ref は物差し（auto で天体の大きさから選ぶ）、at は天体全体（body）か模様（feature） */
+  sizeRuler?: { ref: 'auto' | RulerRefId; at: 'body' | 'feature' };
   /** 太陽の近接描画（ADR 0025）：黒点・コロナ（既定は表示）、断面と探針の半径 r/R（0〜1） */
   spots?: boolean;
   corona?: boolean;
@@ -153,6 +157,8 @@ export interface SceneDisplay {
   probeRadius?: number;
   /** 地球型・凍結の岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま。0 で快晴、1 で全天の雲） */
   cloudAmount?: number;
+  /** 地上の天気の選択（ADR 0094）：clear・cloudy・rain・storm。書いていなければ晴れ */
+  weather?: WeatherKind;
   /** オーロラの Kp（ADR 0047、0〜9、−1 なら描かない）。書いていなければ 2 */
   auroraKp?: number;
   /** 流星の数の倍率（ADR 0030）：1 が実際の数、それ以上は演出 */
@@ -307,19 +313,23 @@ export function parseScene(raw: unknown): SceneDoc {
   }
   if (isRecord(raw.display)) {
     const d: SceneDisplay = {};
-    const { band, toneMapping, grid, spacetimeSheet, spacetimeRays, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, overlay, meteorBoost, telescope, auroraKp } = raw.display;
+    const { band, toneMapping, grid, spacetimeSheet, spacetimeRays, earthCompare, spots, corona, starInterior, probeRadius, cloudAmount, weather, overlay, meteorBoost, telescope, auroraKp, sizeRuler } = raw.display;
     if (isRecord(telescope)) d.telescope = { ...clampTelescope(telescope as Partial<TelescopeSetup>), erect: telescope.erect === true };
     if (typeof band === 'string' && (OBSERVATION_BANDS as readonly string[]).includes(band)) d.band = band as ObservationBand;
     if (typeof toneMapping === 'string' && (TONE_MAPPING_MODES as readonly string[]).includes(toneMapping)) d.toneMapping = toneMapping as ToneMappingMode;
     if (typeof grid === 'boolean') d.grid = grid;
     if (typeof spacetimeSheet === 'boolean') d.spacetimeSheet = spacetimeSheet;
     if (typeof spacetimeRays === 'boolean') d.spacetimeRays = spacetimeRays;
-    if (typeof earthCompare === 'boolean') d.earthCompare = earthCompare;
+    if (isRecord(sizeRuler)) {
+      const ref = typeof sizeRuler.ref === 'string' && (RULER_REF_IDS as readonly string[]).includes(sizeRuler.ref) ? (sizeRuler.ref as RulerRefId) : 'auto';
+      d.sizeRuler = { ref, at: sizeRuler.at === 'feature' ? 'feature' : 'body' };
+    } else if (earthCompare === true) d.sizeRuler = { ref: 'earth', at: 'body' };
     if (typeof spots === 'boolean') d.spots = spots;
     if (typeof corona === 'boolean') d.corona = corona;
     if (typeof starInterior === 'boolean') d.starInterior = starInterior;
     if (finite(probeRadius)) d.probeRadius = Math.max(0, Math.min(1, probeRadius));
     if (finite(cloudAmount)) d.cloudAmount = Math.max(0, Math.min(1, cloudAmount));
+    if (isWeatherKind(weather)) d.weather = weather;
     if (finite(auroraKp)) d.auroraKp = auroraKp < 0 ? -1 : Math.min(9, auroraKp);
     if (finite(meteorBoost)) d.meteorBoost = Math.max(1, Math.min(METEOR_BOOST_MAX, meteorBoost));
     if (isRecord(overlay)) {

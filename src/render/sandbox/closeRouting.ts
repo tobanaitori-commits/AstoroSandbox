@@ -8,7 +8,7 @@
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { GAS_GIANT_TIME_SCALE, type CompactSceneView } from '../compact/compactScene';
 import { AURORA_MODE_CODE, AURORA_PALETTE_CODE } from '../../physics/aurora';
-import { deriveBody, planetRingParams, type BodySpec, type DerivedBody } from '../../world/bodies';
+import { deriveBody, hasRing, planetRingParams, type BodySpec, type DerivedBody } from '../../world/bodies';
 import { EARTH_MASS, EARTH_RADIUS, GM_SUN_SI, KM } from '../../world/units';
 import { AIRLESS_FRACTION, planetClimate, type PlanetClimate, type PlanetRegime } from '../../physics/planetClimate';
 import type { KnownMoon } from './skyBodies';
@@ -89,14 +89,55 @@ export function isGasGiant(spec: BodySpec): boolean {
   return spec.class === 'planet' && spec.mass >= GAS_GIANT_MIN_MASS;
 }
 
+/** 天体の近接描画の見え方（宇宙から・地表に立って）：描き方、岩石の区分、地表の風景の番号 */
+export interface CloseViewKey {
+  view: string;
+  regime: string | null;
+  land: number;
+}
+
+/** 裏で先回りしてコンパイルする 1 つ分（ADR 0053 追記 2・ADR 0054 追記 3） */
+export type PrewarmItem =
+  | { kind: 'rockySpace'; regime: PlanetRegime }
+  | { kind: 'rockyStand'; regime: PlanetRegime; land: number }
+  | { kind: 'compact'; view: CompactSceneView }
+  | { kind: 'sun' };
+
 /**
- * 岩石惑星の地表のシェーダーを裏で先回りしてコンパイルする順（ADR 0053 追記 2）。
- * 地球に似た惑星（実際の地表の画像を貼る）の区分を先に、残りは世界に並ぶ順に。同じ区分は 1 度だけ
+ * 近接描画のシェーダーを裏で先回りしてコンパイルする計画（ADR 0053 追記 2・ADR 0054 追記 3）。
+ * 順は、地球に似た惑星（実際の地表の画像を貼る）→ ほかの岩石惑星 → ガス惑星（宇宙から → 雲の上）→ そのほか（矮星・太陽など）。
+ * 同じ段の中は世界に並ぶ順で、天体ごとに宇宙から → 地表に立って。同じプログラムは 1 度だけ。
+ * ガス惑星を宇宙から見るときはガス惑星のシェーダーなので、岩石の宇宙からの面は作らない
  */
-export function prewarmRegimeOrder(planets: readonly { regime: PlanetRegime; earth: boolean }[]): PlanetRegime[] {
-  const out: PlanetRegime[] = [];
-  for (const p of planets) if (p.earth && !out.includes(p.regime)) out.push(p.regime);
-  for (const p of planets) if (!out.includes(p.regime)) out.push(p.regime);
+export function prewarmPlan(
+  bodies: readonly { cls: string; earth: boolean; space: CloseViewKey | null; stand: CloseViewKey | null }[],
+): PrewarmItem[] {
+  const tier = (b: (typeof bodies)[number]) =>
+    b.space?.view === 'rocky' && b.cls === 'planet' ? (b.earth ? 0 : 1) : b.space?.view === 'gas_giant' ? 2 : 3;
+  const itemOf = (v: CloseViewKey | null, standing: boolean): PrewarmItem | null => {
+    if (!v) return null;
+    if (v.view === 'rocky' && v.regime) {
+      const regime = v.regime as PlanetRegime;
+      return standing ? { kind: 'rockyStand', regime, land: v.land } : { kind: 'rockySpace', regime };
+    }
+    if (v.view === 'gas_giant' || v.view === 'white_dwarf' || v.view === 'brown_dwarf') return { kind: 'compact', view: v.view };
+    if (v.view === 'sun') return { kind: 'sun' };
+    return null;
+  };
+  const out: PrewarmItem[] = [];
+  const seen = new Set<string>();
+  for (let t = 0; t <= 3; t++) {
+    for (const b of bodies) {
+      if (tier(b) !== t) continue;
+      for (const it of [itemOf(b.space, false), itemOf(b.stand, true)]) {
+        if (!it) continue;
+        const key = JSON.stringify(it);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(it);
+      }
+    }
+  }
   return out;
 }
 
@@ -329,7 +370,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     oblate: 1,
     spinRate: 0,
     ringOmega1: 0,
-    ring: spec.class === 'planet' && spec.ring === 1,
+    ring: hasRing(spec),
     ringParams: planetRingParams(spec),
     atmo: atmoCfg && atmoCfg.pressure === 0 && !isGasGiant(spec) ? null : atmoCfg,
     known: knownMoonOf(spec, d),
@@ -405,7 +446,7 @@ export function closeViewParams(spec: BodySpec, d: DerivedBody, worldSeconds: nu
     out.oblate = 1 - spec.flattening;
     out.spinRate = (2 * Math.PI * GAS_GIANT_TIME_SCALE) / periodS;
     out.ringOmega1 = Math.sqrt((GM_SUN_SI * d.mass) / rM ** 3) * GAS_GIANT_TIME_SCALE;
-    out.ring = spec.ring === 1;
+    out.ring = hasRing(spec);
     out.displayTime = worldSeconds / GAS_GIANT_TIME_SCALE;
   }
   return out;
@@ -549,4 +590,14 @@ export function closeCameraRange(dist: number, bound: number, baseNear: number):
   const near = Math.max(baseNear, (dist - bound) * 0.5);
   const far = dist + 2 * bound;
   return { near, far, domeScale: Math.max(1, Math.sqrt(near * far) / CLOSE_DOME_RADIUS) };
+}
+
+/**
+ * 近接描画を「ふだんの描画の上に重ねる」か（ADR 0092、追記 2）。重ねるときは背景の星・天の川・ほかの天体を画面の解像度で描き、
+ * 近接描画の全天のキューブマップ（0.18〜0.35°/画素）を使わない。キューブマップに焼いたほかの天体は画面で数画素の四角に引き伸ばされ、
+ * 光のにじみで四角い光に見えた（ユーザーの指摘 2026-12-19）。地表に立つとき（空のシェーダーが天体を描く）・恒星の近接描画・
+ * 書き出し（撮影の帯に分けた描画）は今までどおりキューブマップの背景
+ */
+export function closeOverlayWanted(o: { standing: boolean; kind: CloseKind | string | null; capture: boolean }): boolean {
+  return !o.standing && !o.capture && o.kind !== null && o.kind !== 'sun';
 }

@@ -1,0 +1,14 @@
+{
+  "format": "astrosandbox-scene",
+  "version": 1,
+  "bodies": [
+    { "id": 1, "name": "Sun", "class": "star", "initialMass": 1, "ageYr": 4600000000.0, "position": [-0.000645838, 0, 0], "velocity": [0, 0, 2.04822e-7] },
+    { "id": 2, "name": "Earth", "class": "planet", "mass": 3.003489e-6, "radius": 0.00915768291, "flattening": 0.00335, "rotationHours": 23.9345, "obliquityDeg": 23.44, "position": [215.032, 0, 0], "velocity": [0, 0, -0.0681952] },
+    { "id": 3, "name": "Ship", "class": "probe", "position": [215.05, 0, 0], "velocity": [0, 0, 0] }
+  ],
+  "gravity": { "onePN": true },
+  "epoch": "2030-01-01T00:00:00Z",
+  "rails": [{ "id": 3, "key": "trip:4.2465:1:1:217.429:-62.679", "parent": 2 }],
+  "time": { "log10Rate": 7 },
+  "view": { "focus": 3, "distance": 0.08, "yawDeg": 20, "elevationDeg": 15, "fovDeg": 50 }
+}

@@ -12,7 +12,8 @@ import {
   type NumberRange,
 } from '../experiments/compact-objects/params';
 import type { TranslateFn } from '../i18n';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -89,7 +90,9 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
 
   return (
     <Panel title={t('experiments.compactObjects.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.compactObjects.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {COMPACT_PRESETS.map((p) => (
@@ -110,6 +113,7 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
       </div>
       <Note>{t(`compactObjects.bodyDesc.${view}`)}</Note>
 
+      <Level min="play">
       {view === 'neutron_star' && (
         <>
           <ValueSlider
@@ -140,6 +144,7 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
             format={(value) => t('compactObjects.spinValue', { value })}
             onChange={(v) => send('spinHz', v)}
           />
+          <Advanced>
           <ValueSlider
             label={t('compactObjects.magneticTilt')}
             range={MAGNETIC_TILT_RANGE}
@@ -153,6 +158,7 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
             <Checkbox checked={grid} onChange={() => send('grid', !grid)} label={t('compactObjects.grid')} />
           </div>
           <Note>{t('compactObjects.gridNote')}</Note>
+          </Advanced>
 
           <SubHeading>{t('compactObjects.sound')}</SubHeading>
           <Checkbox checked={audio} onChange={() => send('audio', !audio)} label={t('compactObjects.pulseSound')} />
@@ -182,7 +188,9 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           <Note>{t('compactObjects.ringNote')}</Note>
         </div>
       )}
+      </Level>
 
+      <Level min="play">
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (
@@ -191,7 +199,9 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </ToggleButton>
         ))}
       </div>
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -200,7 +210,9 @@ export function CompactControls({ tel, t, send }: { tel: EngineTelemetry; t: Tra
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

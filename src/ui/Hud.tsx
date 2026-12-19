@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PresetConfig } from '../core/types';
 import type { SandboxPresetId } from '../experiments/sandbox/params';
 import { EXPERIMENT_LABEL, experimentEntries, presetIcon, type Challenge, type ExperimentId } from './sceneCatalog';
 import { HelpDialog, SceneGallery } from './SceneGallery';
 import { Modal } from './layout/Modal';
 import { QuickToggles, ViewSwitch } from './SandboxQuick';
-import { useUiPrefs } from './uiPrefs';
+import { Advanced, DETAIL_LEVELS, Level, useUiPrefs } from './uiPrefs';
 import type { CoreEngine } from '../core/engine';
 import { formatLoadPercent } from '../core/loadProgress';
 import { buildShareUrl, permalinkFromState } from '../core/permalink';
@@ -24,7 +24,7 @@ import { isCaptureActive, type CaptureController } from '../core/captureControll
 import { CaptureOverlay, CapturePanel, useCaptureState } from './CapturePanel';
 import { BhClocksControls, ClocksSpacetimeDiagram, ClocksTable } from './BhClocksControls';
 import { useClockInteraction } from './clocksMenu';
-import { AxisGizmo, DateDock, SandboxBanners, SandboxBodiesTab, SandboxDisplayTab, SandboxExplorer, SandboxTable, SandboxViewTab, TelescopeBadge } from './SandboxControls';
+import { AxisGizmo, DateDock, SandboxBanners, SandboxBodiesTab, SandboxDisplayTab, SandboxExplorer, SandboxTable, SandboxViewTab, TelescopeBadge, TripCard } from './SandboxControls';
 import { Explorer, useExplorerLayout } from './layout/Explorer';
 import { useSandboxInteraction } from './sandboxMenu';
 import { BODY_CLASSES, MAX_BODIES } from '../world/bodies';
@@ -41,7 +41,7 @@ import { extractDualWatchData, shouldAutoShowWatch } from './dualWatchModel';
 import { formatNumber, formatValue, translateTelemetryString } from './format';
 import { KerrControls } from './KerrControls';
 import { NbodyControls } from './NbodyControls';
-import { Checkbox, Panel, Section, SubHeading, ToggleButton, Note, ActionButton } from './primitives';
+import { Checkbox, Panel, Section, SubHeading, ToggleButton, Note, ActionButton, MoreHint } from './primitives';
 import { StellarControls } from './StellarControls';
 import { SunControls } from './SunControls';
 import { SupernovaControls } from './SupernovaControls';
@@ -95,9 +95,9 @@ export function BadgeChip({ badge, t }: { badge: ConfidenceBadge; t: TranslateFn
 
 function Row({ label, value, emphasize = false }: { label: string; value: string; emphasize?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 text-xs">
+    <div className="flex items-baseline justify-between gap-4 border-b border-white/[0.06] py-1 text-xs last:border-b-0">
       <span className="text-slate-400">{label}</span>
-      <span className={`font-mono-num ${emphasize ? 'text-cyan-200' : 'text-slate-100'}`}>{value}</span>
+      <span className={`font-mono-num font-semibold ${emphasize ? 'text-cyan-200' : 'text-slate-100'}`}>{value}</span>
     </div>
   );
 }
@@ -370,7 +370,9 @@ function BhShowcaseControls({
   const fallView = view === 'infall' || view === 'split';
   return (
     <Panel title={t('experiments.bhShowcase.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.bhShowcase.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {BH_PRESETS.map((p) => (
@@ -393,8 +395,16 @@ function BhShowcaseControls({
 
       {fallView && <FallControls tel={tel} t={t} send={send} />}
       {/* 時計はどの視点でも置ける（ADR 0014）。カメラを時計に乗せる操作は時計視点だけ */}
-      <BhClocksControls tel={tel} t={t} send={send} edit={edit} inClocksView={view === 'clocks'} />
+      {/* 時計の視点では「見る」でも出す。ほかの視点では時計を置く操作は「遊ぶ」から（ADR 0104 追記） */}
+      {view === 'clocks' ? (
+        <BhClocksControls tel={tel} t={t} send={send} edit={edit} inClocksView />
+      ) : (
+        <Level min="play">
+          <BhClocksControls tel={tel} t={t} send={send} edit={edit} inClocksView={false} />
+        </Level>
+      )}
 
+      <Level min="play">
       <SubHeading>{t('hud.blackHoleMass')}</SubHeading>
       <div className="flex flex-col gap-1">
         {BH_MASSES.map((m) => (
@@ -404,7 +414,9 @@ function BhShowcaseControls({
         ))}
       </div>
       {fallView && <Note>{t('bhShowcase.massHintFall')}</Note>}
+      </Level>
 
+      <Level min="play">
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BH_BANDS.map((b) => (
@@ -414,7 +426,9 @@ function BhShowcaseControls({
         ))}
       </div>
       <Note>{t(`bhShowcase.bandDesc.${band}`)}</Note>
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -424,13 +438,19 @@ function BhShowcaseControls({
         ))}
       </div>
       <Note>{t(`bhShowcase.toneMapDesc.${toneMapping}`)}</Note>
+      </Advanced>
 
+      <Level min="play">
       <SubHeading>{`${t('hud.accretionDisk')} / ${t('hud.showGrid')}`}</SubHeading>
       <div className="flex flex-wrap gap-1">
         <Checkbox checked={disk} onChange={() => send('disk', !disk)} label={t('hud.accretionDisk')} />
-        <Checkbox checked={grid} onChange={() => send('showGrid', !grid)} label={t('hud.showGrid')} />
+        <Advanced>
+          <Checkbox checked={grid} onChange={() => send('showGrid', !grid)} label={t('hud.showGrid')} />
+        </Advanced>
       </div>
+      </Level>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }
@@ -770,7 +790,7 @@ export function Hud({
     <div className="flex flex-col gap-2">
       <Panel title={t('ui.detail.label')}>
         <div className="flex flex-wrap gap-1">
-          {(['simple', 'detailed'] as const).map((d) => (
+          {DETAIL_LEVELS.map((d) => (
             <ToggleButton key={d} active={detail === d} onClick={() => setDetail(d)}>
               {t(`ui.detail.${d}`)}
             </ToggleButton>
@@ -800,7 +820,9 @@ export function Hud({
           <Note>{t(`bhShowcase.toneMapDesc.${sandboxTone === 'scientific' ? 'scientific' : 'cinematic'}`)}</Note>
         </Panel>
       )}
-      <PerfPanel tel={tel} t={t} />
+      <Advanced>
+        <PerfPanel tel={tel} t={t} />
+      </Advanced>
     </div>
   );
 
@@ -834,7 +856,7 @@ export function Hud({
                 skyPick={skyPick}
                 onToggleSkyPick={() => setSkyPick((v) => !v)}
               />
-              {!sandboxStanding && <ExperimentValuesPanel tel={tel} t={t} collapsible />}
+              {!sandboxStanding && <Advanced><ExperimentValuesPanel tel={tel} t={t} collapsible /></Advanced>}
             </div>
           ),
         },
@@ -859,7 +881,7 @@ export function Hud({
             <div className="flex flex-col gap-2">
               <SandboxBodiesTab tel={tel} t={t} send={send} />
               {clocksPanels}
-              {sandboxStanding && <ExperimentValuesPanel tel={tel} t={t} collapsible />}
+              {sandboxStanding && <Advanced><ExperimentValuesPanel tel={tel} t={t} collapsible /></Advanced>}
             </div>
           ),
         },
@@ -985,7 +1007,7 @@ export function Hud({
           sceneLabel={sceneLabel}
           sceneIcon={sceneIcon}
           onOpenGallery={() => setDialog('gallery')}
-          viewSwitch={sandboxActive ? <ViewSwitch tel={tel} t={t} send={send} /> : undefined}
+          viewSwitch={sandboxActive ? <ViewSwitch tel={tel} t={t} send={send} skyPick={skyPick} onToggleSkyPick={() => setSkyPick((v) => !v)} /> : undefined}
           edit={sandboxStanding ? null : editState ? { canUndo: editState.canUndo, canRedo: editState.canRedo, run: edit } : null}
           addMenu={sandboxStanding ? null : addMenu}
           onResetCamera={() => engine?.dispatch({ type: 'resetCamera' })}
@@ -1051,9 +1073,10 @@ export function Hud({
         </div>
       )}
 
-      {/* 下：時間制御の帯（画面の左端と右のパネルのあいだの真ん中） */}
+      {/* 下：時間制御の帯（画面の左端と右のパネルのあいだの真ん中）。上に開く速さ・日時の窓が右下のボタンの列より手前に出るよう
+          重なり順を上げる（ユーザーの指摘 2026-12-19「スライダーが後ろになって使いづらい」）。窓（Modal、z-40）よりは下 */}
       {tel.experiment.time && (
-        <div className="pointer-events-none absolute bottom-3 flex justify-center" style={centerStyle}>
+        <div className="pointer-events-none absolute bottom-3 z-20 flex justify-center" style={centerStyle}>
           <TransportDock
             time={tel.experiment.time}
             t={t}
@@ -1137,6 +1160,7 @@ export function Hud({
               )
             ))}
           {sandboxActive && <TelescopeBadge tel={tel} t={t} send={send} floating />}
+          {sandboxActive && <TripCard tel={tel} t={t} />}
         </div>
       )}
 
@@ -1146,37 +1170,16 @@ export function Hud({
         style={{ right: side + 12 }}
       >
         {!shaderPending && shaderCompileActive && shaderCompileTotal > 0 && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="pointer-events-none w-60 rounded-md border border-slate-700/80 bg-slate-950/85 px-3 py-2 shadow-lg backdrop-blur-sm"
-          >
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="truncate text-slate-300">{t('app.shaderPrewarming')}</span>
-              <span className="shrink-0 font-mono-num text-cyan-300">
-                {t('app.shaderProgress', { done: shaderCompileDone, total: shaderCompileTotal })} ({shaderCompilePct}%)
-              </span>
-            </div>
-            <div
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={shaderCompilePct}
-              aria-label={t('app.shaderPrewarming')}
-              className="relative mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
-            >
-              <div className="h-full rounded-full bg-cyan-400" style={{ width: `${shaderCompilePct}%` }} />
-              {shaderCompilePct < 100 && <div className="loading-bar-shimmer pointer-events-none absolute inset-0" aria-hidden="true" />}
-            </div>
+          <PrewarmChip done={shaderCompileDone} total={shaderCompileTotal} pct={shaderCompilePct} t={t}>
             <ShaderCompileWhat state={tel.experiment.state} t={t} className="mt-1.5" />
-          </div>
+          </PrewarmChip>
         )}
         {(tel.contextLost || tel.error) && (
           <div role="alert" className="max-w-[18rem] rounded bg-slate-950/80 px-2 py-1 text-right text-xs leading-snug text-amber-300">
             {tel.contextLost ? t('app.contextLost') : t('app.runtimeError', { message: tel.error ?? '' })}
           </div>
         )}
-        {sandboxActive && <QuickToggles tel={tel} t={t} send={send} skyPick={skyPick} onToggleSkyPick={() => setSkyPick((v) => !v)} />}
+        {sandboxActive && <QuickToggles tel={tel} t={t} send={send} />}
       </div>
 
       {/* 左：天体の一覧（エクスプローラー、sandbox だけ。ADR 0055 追記 3） */}
@@ -1218,6 +1221,46 @@ export function Hud({
             <InfoPanel tel={tel} t={t} i18nBase={i18nBase} />
           </div>
         </Modal>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 裏のシェーダー準備の進捗（ユーザーの指摘 2026-12-19「一番見せたい領域を隠していて邪魔」）：ふだんは 1 行の小さな札（細い棒と件数）。
+ * 押すと「何を」コンパイルしているかを開く
+ */
+function PrewarmChip({ done, total, pct, t, children }: { done: number; total: number; pct: number; t: TranslateFn; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div role="status" aria-live="polite" className={`rounded-md border border-slate-700/60 bg-slate-950/70 shadow backdrop-blur-sm ${open ? 'w-60 px-3 py-2' : 'px-2 py-1'}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        title={t('app.shaderPrewarmingDetail')}
+        className="flex w-full items-center gap-2 text-[10px] text-slate-400 hover:text-slate-200"
+      >
+        <span className={open ? 'truncate text-[11px] text-slate-300' : 'shrink-0'}>{open ? t('app.shaderPrewarming') : t('app.shaderPrewarmingShort')}</span>
+        <span
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          aria-label={t('app.shaderPrewarming')}
+          className={`relative h-1 overflow-hidden rounded-full bg-slate-800 ${open ? 'hidden' : 'w-12'}`}
+        >
+          <span className="block h-full rounded-full bg-cyan-400/80" style={{ width: `${pct}%` }} />
+        </span>
+        <span className="ml-auto shrink-0 font-mono-num text-cyan-300/90">{t('app.shaderProgress', { done, total })}</span>
+      </button>
+      {open && (
+        <>
+          <div className="relative mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800" aria-hidden="true">
+            <div className="h-full rounded-full bg-cyan-400" style={{ width: `${pct}%` }} />
+          </div>
+          {children}
+        </>
       )}
     </div>
   );

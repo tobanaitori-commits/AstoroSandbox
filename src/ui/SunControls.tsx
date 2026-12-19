@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { EngineTelemetry } from '../core/types';
 import { PROBE_RANGE, SUN_PRESETS, SUN_VIEWS, type SunViewMode } from '../experiments/sun-showcase/params';
 import type { TranslateFn } from '../i18n';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, ActionButton, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const BANDS = ['visible', 'h-alpha', 'uv', 'xray', 'ir'] as const;
 const TONE_MAPS = ['cinematic', 'scientific'] as const;
@@ -34,7 +35,9 @@ export function SunControls({
 
   return (
     <Panel title={t('experiments.sunShowcase.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.sunShowcase.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {SUN_PRESETS.map((p) => (
@@ -57,6 +60,7 @@ export function SunControls({
 
       {view === 'interior' ? (
         <>
+          <Level min="play">
           <label className="mt-2 block text-[11px] text-slate-400">
             <span className="flex justify-between gap-2">
               <span>{t('sunShowcase.probe')}</span>
@@ -80,6 +84,7 @@ export function SunControls({
               onBlur={release}
             />
           </label>
+          </Level>
           <div className="flex flex-wrap gap-1">
             {PROBE_MARKS.map((m) => (
               <ToggleButton key={m} active={Math.abs(probe - m) < 5e-4} onClick={() => send('probeRadius', m)}>
@@ -96,6 +101,7 @@ export function SunControls({
         </>
       ) : (
         <>
+          <Level min="play">
           <SubHeading>{t('hud.band')}</SubHeading>
           <div className="flex flex-wrap gap-1">
             {BANDS.map((b) => (
@@ -105,9 +111,11 @@ export function SunControls({
             ))}
           </div>
           <Note>{t(`sunShowcase.bandDesc.${band}`)}</Note>
+          </Level>
         </>
       )}
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -116,14 +124,18 @@ export function SunControls({
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
 
+      <Level min="play">
       <div className="mt-2 flex flex-wrap gap-1">
         <Checkbox checked={spots} onChange={() => send('spots', !spots)} label={t('sunShowcase.spots')} />
         {view === 'overview' && (
           <Checkbox checked={corona} onChange={() => send('corona', !corona)} label={t('sunShowcase.corona')} />
         )}
       </div>
+      </Level>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

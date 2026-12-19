@@ -223,8 +223,11 @@ vec3 au_paletteColor(vec4 em, float stormRed) {
   return (cPri * em.r + cUp * (em.g + stormRed) + cLo * em.b + cPk * em.a) * ${f(AURORA_PER_KR)};
 }
 // 高さ h [km]・体固定の向き u の体積発光 [表示の単位 / km]
+// 色の合成（au_paletteColor）は最後の 1 か所で（FXC は呼ぶ場所ごとに複製する。2026-12-19）
 vec3 au_volume(vec3 u, float h, vec3 sunB, float kp) {
   float t = uTime * 0.004;
+  vec4 emOut = vec4(0.0);
+  float redOut = 0.0;
   // ── 形態 3：夜側拡散オーロラ・外気圏（金星・エウロパ・イオ） ──
   if (uAuroraMode > 2.5) {
     float I = ${f(PEAK_KR_K0)} * pow(10.0, kp / ${f(PEAK_KR_DECADE)});
@@ -242,18 +245,16 @@ vec3 au_volume(vec3 u, float h, vec3 sunB, float kp) {
     float nightW = (uBand == 2 ? 0.52 : 0.08) + 0.92 * smoothstep(0.18, -0.32, dot(u, sunB));
     float patchN = 0.45 + 0.85 * p1FbmRot(u * 2.6 + uSeed + vec3(t * 0.6, 0.0, 0.0), 2);
     float qDiff = nightW * patchN * 0.35;
-    return au_paletteColor(em * (I * qDiff), 0.0);
-  }
-  // ── 形態 2：地殻の残留磁気パッチ（火星） ──
-  if (uAuroraMode > 1.5) {
+    emOut = em * (I * qDiff);
+  } else if (uAuroraMode > 1.5) {
+    // ── 形態 2：地殻の残留磁気パッチ（火星） ──
     float southBias = 0.22 + 0.78 * smoothstep(0.28, -0.55, u.y);
     float pockets = smoothstep(0.45, 0.74, p1FbmRot(u * 4.2 + uSeed, 3));
     float streaks = 0.5 + 0.8 * p1FbmRot(vec3(u.x * 6.0, u.y * 3.0, t * 1.4) + uSeed.yzx, 2);
     float protonGlow = 0.16 * exp(-pow((h - 140.0) / 55.0, 2.0)) * (uBand == 2 ? 1.8 : 0.35);
     float I = ${f(PEAK_KR_K0)} * pow(10.0, kp / ${f(PEAK_KR_DECADE)});
-    vec4 em = au_table(3.0, h) * (I * (southBias * pockets * streaks * 0.85 + protonGlow));
-    return au_paletteColor(em, 0.0);
-  }
+    emOut = au_table(3.0, h) * (I * (southBias * pockets * streaks * 0.85 + protonGlow));
+  } else {
   // ── 形態 0・1：双極子オーバル / オフセット双極子（地球・木星・土星・天王星・海王星・ガニメデ） ──
   vec2 mc = au_magCoords(u, sunB);
   float w = 0.5 * (1.0 + cos(mc.x + 3.14159265));
@@ -338,7 +339,10 @@ vec3 au_volume(vec3 u, float h, vec3 sunB, float kp) {
   float eMean = qSum > 0.0 ? exp(qLn / qSum) : 8.0;
   vec4 em = (qSum > 0.0 ? au_table(eMean, h) * (I * qSum) : vec4(0.0)) + au_table(8.0, h) * (I * spotQ);
   float stormRed = (x >= -0.8 && x <= 1.5) ? I * ${f(STORM_RED_RATIO)} * smoothstep(4.5, 8.0, kp) * exp(-((x + 0.15) / 0.35) * ((x + 0.15) / 0.35)) * au_red(h) : 0.0;
-  return au_paletteColor(em, stormRed);
+  emOut = em;
+  redOut = stormRed;
+  }
+  return au_paletteColor(emOut, redOut);
 }
 // 視線 ro + t rd（惑星の座標、半径 1）の [tA, tB] の間を N 点で積分した放射輝度（表示の単位）。jit は 0〜1 のずらし。
 // space = 1 かつ可視光のときだけ昼側を切る。紫外線（uBand == 2）は昼側でもオーロラが見える
@@ -378,7 +382,9 @@ float au_ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 // 地表に立つ視点の視線（auroraViewSegments と同じ式）：層の下端より下なら緑の層と上の層を分けて（薄い弧を細かく拾う）、
-// 上なら層の区間を半分ずつ。tMax は地面までの距離（空は大きな値）。au_integrate を呼ぶ場所は 2 つのまま（FXC は呼ぶ場所ごとに複製する）
+// 上なら層の区間を半分ずつ。tMax は地面までの距離（空は大きな値）。
+// 2 つの区間を 1 本のループで歩く：FXC は呼ぶ場所ごとに au_volume（全形態の枝）を複製するので、呼ぶ場所を 1 つにする
+// （地表の空のコンパイルが重くなった分の切り分け 2026-12-19。2 回 au_integrate を呼ぶのと同じ標本・同じ重み）
 vec3 au_groundIntegrate(vec3 ro, vec3 rd, float jit, float tMax) {
   float hScale = max(uAuroraHScale, 1.0);
   float rB = 1.0 + (${f(AURORA_BOTTOM_KM)} * hScale) / uAuroraRkm;
@@ -404,9 +410,26 @@ vec3 au_groundIntegrate(vec3 ro, vec3 rd, float jit, float tMax) {
     na = ${AURORA_STEPS_ABOVE};
     nb = ${AURORA_STEPS_ABOVE};
   }
+  // 空の区間は歩数 0（2 回呼ぶ版の if (s.x < s.y) と同じ）
+  if (!(sa.x < sa.y)) na = 0;
+  if (!(sb.x < sb.y)) nb = 0;
+  vec3 sunB = rotY(uSunDir, -uSpin);
+  float kp = uAuroraKp;
+  float dtA = (sa.y - sa.x) / float(max(na, 1));
+  float dtB = (sb.y - sb.x) / float(max(nb, 1));
+  int n = na + nb;
   vec3 acc = vec3(0.0);
-  if (sa.x < sa.y) acc += au_integrate(ro, rd, sa.x, sa.y, na, jit, 0.0);
-  if (sb.x < sb.y) acc += au_integrate(ro, rd, sb.x, sb.y, nb, jit, 0.0);
-  return acc;
+  for (int i = 0; i < 64; i++) {
+    if (i >= n) break;
+    bool inA = i < na;
+    float dt = inA ? dtA : dtB;
+    float t = inA ? sa.x + (float(i) + jit) * dtA : sb.x + (float(i - na) + jit) * dtB;
+    vec3 p = ro + rd * t;
+    float r = length(p);
+    float h = (r - 1.0) * uAuroraRkm / hScale;
+    if (h < ${f(AURORA_BOTTOM_KM)} || h > ${f(AURORA_TOP_KM)}) continue;
+    acc += au_volume(rotY(p / r, -uSpin), h, sunB, kp) * dt;
+  }
+  return acc * (uAuroraRkm / hScale);
 }
 `;

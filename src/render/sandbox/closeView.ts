@@ -33,7 +33,9 @@ function observerSunDir(sunDir: readonly [number, number, number], distR: number
 import { EYE_HEIGHT } from '../sun/sunLayout';
 import { generatePhotonWalk } from '../../physics/photonRandomWalk';
 import { WALK_BASE_SEED, WALK_MAX_STEPS, WALK_STEP_R, type SunQuality } from '../../experiments/sun-showcase/params';
-import { closeCameraRange, type CloseViewParams } from './closeRouting';
+import { closeCameraRange, type CloseViewParams, type PrewarmItem } from './closeRouting';
+import { withRingAid } from '../../physics/ringSystems';
+import type { WeatherKind } from '../rocky/weather';
 
 /** 地表から見上げる空の近い天体（ADR 0036）：中心の位置・半径（立っている天体の半径の単位、慣性系の向き）、自転軸・自転角、見え方 */
 export interface CloseSkyBody {
@@ -154,7 +156,6 @@ export class CloseView {
       sunDir: readonly [number, number, number];
       /** 照らす恒星までの距離（天体の半径の単位、日食の視差、ADR 0029 追記 2026-12-16）。省略・0 は無限遠 */
       sunDistR?: number;
-      earthCompare: boolean;
       jitter: { x: number; y: number } | null;
       viewport?: { width: number; height: number };
       strip?: { y: number; height: number } | null;
@@ -162,10 +163,12 @@ export class CloseView {
       sun?: SunCloseOptions;
       /** TAA のフレーム番号（SunScene の粒状斑のゆらぎ） */
       frame?: number;
+      /** 「見やすく」の環の補助（細い環を太らせ、淡い環を濃くする、ADR 0095）[ILLUSTRATIVE] */
+      ringAid?: boolean;
       /** 撮影：シェーダーのコンパイルを待って必ず描く（ADR 0053）。ふだんは裏でコンパイルし、できるまで描かない */
       blocking?: boolean;
       /** 岩石惑星のとき：模様の種（天体の ID）と大気の行進の歩数、地表に立つときの目の高さ（半径の単位） */
-      rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null; cloudAmount?: number; site?: readonly [number, number, number]; radiusKm?: number; landscape?: number; auroraKp?: number | null; sunFilter?: number; pointBoost?: boolean };
+      rocky?: { seed: number; atmoSteps: number; eyeHeight?: number | null; cloudAmount?: number; weather?: WeatherKind; rainClock?: number; site?: readonly [number, number, number]; radiusKm?: number; landscape?: number; auroraKp?: number | null; sunFilter?: number; pointBoost?: boolean };
       /** 日食の遮蔽天体（ADR 0029）：中心（天体から、赤道半径の単位。回す前の向き）と半径 */
       occluders?: readonly { pos: readonly [number, number, number]; radius: number }[];
       /** 空の近い天体（ADR 0036） */
@@ -256,6 +259,8 @@ export class CloseView {
         atmoSteps: o.rocky?.atmoSteps ?? 12,
         eyeHeight: o.rocky?.eyeHeight ?? null,
         cloudAmount: o.rocky?.cloudAmount ?? 0.5,
+        weather: o.rocky?.weather,
+        rainClock: o.rocky?.rainClock,
         site: o.rocky?.site,
         radiusKm: o.rocky?.radiusKm,
         landscape: o.rocky?.landscape,
@@ -275,7 +280,7 @@ export class CloseView {
         look: p.look,
         selfRing: p.ring,
         selfOblate: p.oblate,
-        selfRingParams: p.ringParams,
+        selfRingParams: withRingAid(p.ringParams, o.ringAid === true),
         sunFilter: o.rocky?.sunFilter ?? 0,
         pointBoost: o.rocky?.pointBoost ?? false,
         occluders: occBody,
@@ -314,7 +319,7 @@ export class CloseView {
             albedo: c.albedo,
             oblate: c.oblate,
             ring: c.ring,
-            ringParams: c.ringParams,
+            ringParams: c.ringParams ? withRingAid(c.ringParams, o.ringAid === true) : undefined,
             sunDir: sd ? ([sd.x, sd.y, sd.z] as const) : undefined,
           };
         }),
@@ -328,7 +333,8 @@ export class CloseView {
     } else {
       const c = this.compact;
       c.setView(p.view === 'sun' || p.view === 'rocky' ? 'white_dwarf' : p.view);
-      c.setOptions({ earthCompare: o.earthCompare, ringParticles: true });
+      // 地球の大きさの線の球（compact-objects）は出さない：sandbox は重ね描きの物差しで比べる（ADR 0108）
+      c.setOptions({ earthCompare: false, ringParticles: true });
       c.skyDome.quaternion.copy(toBody);
       c.setBody({
         tempK: p.tempK,
@@ -337,7 +343,7 @@ export class CloseView {
         spinRate: p.spinRate,
         ringOmega1: p.ringOmega1,
         ring: p.ring,
-        ringParams: p.ringParams,
+        ringParams: withRingAid(p.ringParams, o.ringAid === true),
         sunDir,
         map: p.map,
         ice: p.ice,
@@ -396,38 +402,56 @@ export class CloseView {
   }
 
   /**
-   * 岩石惑星の地表の空・宇宙から見た面のシェーダーを、近づく前から裏でコンパイルする（ADR 0053 追記 2）。
-   * regimes は優先する順（先頭が地球の区分）。区分ごとに待機列の後ろへ積むので、地球の区分を済ませてから次の区分へ順に進む。
+   * 近接描画のシェーダーを、近づく前から裏でコンパイルする（ADR 0053 追記 2・ADR 0054 追記 3）。
+   * items は優先する順（prewarmPlan：地球の区分 → ほかの岩石惑星 → ガス惑星 → 矮星・太陽）。1 つずつ待機列の後ろへ積むので、前から順に進む。
    * 同時に走らせる本数は compileMeshEntries の上限に従い、近づいた天体の材質（'front'）はいつでも前へ割り込む。
-   * 描く先（target）は本番と同じもの（出力の色空間でプログラムが分かれる）。並列コンパイル拡張が無い環境では実行しない
+   * 描く先（target）は本番と同じもの（出力の色空間でプログラムが分かれる）。並列コンパイル拡張が無い環境では実行しない。
+   * 地表の空は区分と風景ごとのプログラム（ADR 0054 追記 2）。風景を替えたら、新しい風景の分を呼び直してよい（作った・積んだ材質は積み直さない）
    */
-  prewarm(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, regimes: readonly PlanetRegime[]): void {
-    if (this.prewarmed || regimes.length === 0 || !hasParallelShaderCompile(renderer)) return;
+  prewarm(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, items: readonly PrewarmItem[]): void {
+    if (items.length === 0 || !hasParallelShaderCompile(renderer)) return;
     this.prewarmed = true;
-    if (!this.rocky) this.rocky = new RockyScene(this.noise, this.blackbody, new THREE.CubeTexture(), this.encodeLdr, this.encodeLdr);
     const cam = new THREE.PerspectiveCamera();
-    for (const g of regimes) {
-      this.rocky.prepare(g);
-      // 既に積んだ・済んだ材質は除くので、この区分で新しく作られた材質だけが積まれる
-      const entries = this.collectEntries(this.rocky.scene, false, true);
-      this.compileMeshEntries(renderer, this.rocky.scene, cam, target, entries, 'back');
+    for (const it of items) {
+      let scene: THREE.Scene;
+      let root: THREE.Object3D;
+      if (it.kind === 'rockySpace' || it.kind === 'rockyStand') {
+        if (!this.rocky) this.rocky = new RockyScene(this.noise, this.blackbody, new THREE.CubeTexture(), this.encodeLdr, this.encodeLdr);
+        if (it.kind === 'rockySpace') this.rocky.prepareSpace(it.regime);
+        else this.rocky.prepareStand(it.regime, it.land);
+        scene = this.rocky.scene;
+        root = scene;
+      } else if (it.kind === 'compact') {
+        scene = this.compact.scene;
+        root = this.compact.viewRoot(it.view);
+        this.tagScene(root, it.view);
+      } else {
+        const sun = this.sunScene();
+        scene = sun.scene;
+        root = sun.overviewRoot;
+        this.tagScene(root, 'sun');
+      }
+      // 既に積んだ・済んだ材質は除くので、新しく作られた材質だけが積まれる。
+      // 自分が隠れているメッシュ（輪の粒子を切ったときなど）は、コンパイルされないまま済んだことになるので積まない
+      const entries = this.collectEntries(root, false, true).filter((e) => e.item.visible);
+      this.compileMeshEntries(renderer, scene, cam, target, entries, 'back');
     }
   }
   private prewarmed = false;
 
   /**
    * 天体の近接描画のシェーダーの準備の状態（ユーザーの要望 2026-12-19「コンパイルが未完了の天体と完了している天体の見分け」）。
-   * view は closeViewParams の view、regime は岩石惑星の気候の区分、surface は地表に立つときの空
+   * view は closeViewParams の view、regime は岩石惑星の気候の区分、surface は地表に立つときの空、land はその風景の番号
    */
-  shaderStatus(view: string, regime: PlanetRegime | null, surface: boolean): DrawableStatus {
-    return combineLayerStatus(this.layerStatus(view, regime, surface));
+  shaderStatus(view: string, regime: PlanetRegime | null, surface: boolean, land = 0): DrawableStatus {
+    return combineLayerStatus(this.layerStatus(view, regime, surface, land));
   }
   get prewarmDone(): boolean {
     return this.prewarmed;
   }
 
   private collectEntries(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     visibleOnly: boolean,
     onlyUncompiled: boolean,
   ): { item: THREE.Object3D; mat: THREE.Material }[] {
@@ -505,7 +529,7 @@ export class CloseView {
   private readonly fader = new LayerFader<THREE.Material>();
 
   /** 札のない材質に描き方の名前で札をつける（コンパクト天体・太陽は 1 層） */
-  private tagScene(scene: THREE.Scene, kind: string): void {
+  private tagScene(scene: THREE.Object3D, kind: string): void {
     scene.traverse((obj) => {
       const m = (obj as THREE.Mesh).material;
       if (!m) return;
@@ -526,8 +550,8 @@ export class CloseView {
   }
 
   /** 層ごとの準備（天体の印の「地面 ● 大気 ● 雲 ○」） */
-  layerStatus(view: string, regime: PlanetRegime | null, surface: boolean): { layer: string; optional: boolean; status: 'ready' | 'compiling' | 'none' }[] {
-    const mats = this.materialsFor(view, regime, surface);
+  layerStatus(view: string, regime: PlanetRegime | null, surface: boolean, land = 0): { layer: string; optional: boolean; status: 'ready' | 'compiling' | 'none' }[] {
+    const mats = this.materialsFor(view, regime, surface, land);
     const byLayer = new Map<string, THREE.Material[]>();
     const optional = new Map<string, boolean>();
     for (const m of mats) {
@@ -540,8 +564,8 @@ export class CloseView {
     return [...byLayer].map(([layer, ms]) => ({ layer, optional: optional.get(layer)!, status: this.shaderTracker.statusOf(ms) }));
   }
 
-  private materialsFor(view: string, regime: PlanetRegime | null, surface: boolean): THREE.Material[] {
-    if (view === 'rocky') return regime && this.rocky ? this.rocky.materialsOf(regime, surface) : [];
+  private materialsFor(view: string, regime: PlanetRegime | null, surface: boolean, land: number): THREE.Material[] {
+    if (view === 'rocky') return regime && this.rocky ? this.rocky.materialsOf(regime, surface, land) : [];
     if (view === 'sun') return this.sun ? this.sun.overviewMaterials() : [];
     if (view === 'white_dwarf' || view === 'brown_dwarf' || view === 'gas_giant') return this.compact.materialsOf(view);
     return [];

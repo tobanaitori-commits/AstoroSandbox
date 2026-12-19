@@ -47,7 +47,8 @@ interface PlanetDef {
   flattening: number;
   /** 恒星時の自転周期 [h]（逆行も正の値） */
   rotationHours: number;
-  ring: 0 | 1;
+  /** 環の種類（ADR 0095）：0 なし・1 土星型・2 木星型・3 天王星型・4 海王星型 */
+  ring: 0 | 1 | 2 | 3 | 4;
   retrograde?: boolean;
 }
 
@@ -58,14 +59,14 @@ const PLANETS: Record<Exclude<SolarBodyKey, 'sun'>, PlanetDef> = {
   earth: { name: 'Earth', body: A.Body.Earth, gm: 398600.435507, radiusKm: 6371, flattening: 0, rotationHours: 23.9345, ring: 0 },
   moon: { name: 'Moon', body: A.Body.Moon, gm: 4902.800118, radiusKm: 1737.4, flattening: 0, rotationHours: 655.72, ring: 0 },
   mars: { name: 'Mars', body: A.Body.Mars, gm: 42828.375214, radiusKm: 3389.5, flattening: 0, rotationHours: 24.6229, ring: 0 },
-  jupiter: { name: 'Jupiter', body: A.Body.Jupiter, gm: 126686531.9, radiusKm: 71492, flattening: 0.06487, rotationHours: 9.925, ring: 0 },
+  jupiter: { name: 'Jupiter', body: A.Body.Jupiter, gm: 126686531.9, radiusKm: 71492, flattening: 0.06487, rotationHours: 9.925, ring: 2 },
   io: { name: 'Io', gm: 5959.9155, radiusKm: 1821.5, flattening: 0, rotationHours: 42.4561, ring: 0 },
   europa: { name: 'Europa', gm: 3202.7121, radiusKm: 1560.8, flattening: 0, rotationHours: 85.2288, ring: 0 },
   ganymede: { name: 'Ganymede', gm: 9887.8328, radiusKm: 2631.2, flattening: 0, rotationHours: 171.7092, ring: 0 },
   callisto: { name: 'Callisto', gm: 7179.2834, radiusKm: 2410.3, flattening: 0, rotationHours: 400.5364, ring: 0 },
   saturn: { name: 'Saturn', body: A.Body.Saturn, gm: 37940584.8418, radiusKm: 60268, flattening: 0.09796, rotationHours: 10.6562, ring: 1 },
-  uranus: { name: 'Uranus', body: A.Body.Uranus, gm: 5794556.4, radiusKm: 25559, flattening: 0.02293, rotationHours: 17.24, ring: 0, retrograde: true },
-  neptune: { name: 'Neptune', body: A.Body.Neptune, gm: 6836527.10058, radiusKm: 24764, flattening: 0.01708, rotationHours: 16.11, ring: 0 },
+  uranus: { name: 'Uranus', body: A.Body.Uranus, gm: 5794556.4, radiusKm: 25559, flattening: 0.02293, rotationHours: 17.24, ring: 3, retrograde: true },
+  neptune: { name: 'Neptune', body: A.Body.Neptune, gm: 6836527.10058, radiusKm: 24764, flattening: 0.01708, rotationHours: 16.11, ring: 4 },
   pluto: { name: 'Pluto', body: A.Body.Pluto, gm: 975.5, radiusKm: 1188.3, flattening: 0, rotationHours: 153.2928, ring: 0, retrograde: true },
 };
 

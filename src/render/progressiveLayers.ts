@@ -72,12 +72,14 @@ export interface CompileTag {
   scene: string;
   regime?: string | null;
   surface?: boolean;
+  /** 地表に立つ空の風景の番号（ADR 0054 追記 2：風景ごとに別のプログラム） */
+  land?: number;
   layer: string;
   optional: boolean;
 }
 
-/** 任意の層（コンパイルが済むまで隠して描き始められる）：宇宙から見る大気の縁と雲、地表に立つ空の星と雲 */
-export const OPTIONAL_LAYERS: ReadonlySet<string> = new Set(['atmo', 'clouds', 'stars']);
+/** 任意の層（コンパイルが済むまで隠して描き始められる）：宇宙から見る大気の縁と雲、地表に立つ空の星・雲・オーロラ（ADR 0054 追記 2） */
+export const OPTIONAL_LAYERS: ReadonlySet<string> = new Set(['atmo', 'clouds', 'stars', 'aurora']);
 export function isOptionalLayer(layer: string): boolean {
   return OPTIONAL_LAYERS.has(layer);
 }

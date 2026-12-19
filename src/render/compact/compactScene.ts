@@ -115,6 +115,8 @@ export class CompactScene {
   private readonly earthBaseScale = EARTH_RADIUS_KM / WHITE_DWARF.radiusKm;
   private ringOn = true;
   private particlesOn = true;
+  /** 環が土星型か（環の粒を出すのは土星型だけ） */
+  private particlesKind = true;
   /** 全天背景の uniform（sandbox は自分のキューブマップに差し替える） */
   readonly sky: { uSkyCube: THREE.IUniform; uSkyCubeLdr: THREE.IUniform; uSkyGain: THREE.IUniform };
   /** 全天背景の球（回転させると表示の向きだけ回る：sandbox の傾いた惑星、ADR 0027 V4） */
@@ -251,6 +253,11 @@ export class CompactScene {
     return out;
   }
 
+  /** 見え方の根（裏の先回りコンパイル、ADR 0054 追記 3） */
+  viewRoot(view: CompactSceneView): THREE.Object3D {
+    return this.groups[view];
+  }
+
   setView(view: CompactSceneView): void {
     for (const key of Object.keys(this.groups) as CompactSceneView[]) this.groups[key].visible = key === view;
   }
@@ -258,7 +265,7 @@ export class CompactScene {
   setOptions(o: { earthCompare: boolean; ringParticles: boolean }): void {
     this.earth.visible = o.earthCompare;
     this.particlesOn = o.ringParticles;
-    this.particles.visible = this.ringOn && this.particlesOn;
+    this.particles.visible = this.ringOn && this.particlesOn && this.particlesKind;
   }
 
   /**
@@ -307,9 +314,11 @@ export class CompactScene {
     const sp = p.aurora?.spot ?? [0, 0, 1, 0];
     this.body.auroraSpot.value.set(sp[0], sp[1], sp[2], sp[3]);
     requestPlanetMap(p.map);
+    // 環の粒は土星型の分布で並べた氷の粒なので、土星型の環（4 つ目の値の種類 0）だけ（ADR 0095）
     this.ringOn = p.ring;
     this.ring.visible = p.ring;
-    this.particles.visible = this.ringOn && this.particlesOn;
+    this.particlesKind = Math.floor(rp[3] * 0.5) === 0;
+    this.particles.visible = this.ringOn && this.particlesOn && this.particlesKind;
   }
 
   dispose(): void {

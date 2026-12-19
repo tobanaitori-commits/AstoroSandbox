@@ -85,3 +85,48 @@ export function choosePrimaries(bodies: readonly { mass: number; pos: V3 }[]): n
   }
   return parent;
 }
+
+/**
+ * 軌跡の基準の天体（ADR 0100）：親（choosePrimaries）が中心の天体（親のない天体）でなければその親、ほかは −1（慣性系）。
+ * 衛星の軌跡を親に対する位置で記録すると、親の公転で引き伸ばされたらせんにならず、親のまわりの輪になる。
+ * 惑星・連星の相手（中心の天体の子）は慣性系のまま（連星が重心のまわりを回る形を残す）
+ */
+export function trailAnchors(parents: readonly number[]): number[] {
+  return parents.map((p) => (p >= 0 && parents[p] >= 0 ? p : -1));
+}
+
+/**
+ * 軌跡のどの点から残すか（ADR 0100 追記）：点の列 tr（x, y, z の並び、基準の天体に対する位置）を新しい方からたどり、
+ * となりの点のあいだの角度（基準の天体から見た角度）を足して maxAngle を超える手前の点の番号を返す。超えなければ 0。
+ * 衛星の軌跡を親に対して記録すると何十周もの輪が同じ所に重なるので、1 周（2π）までにする。原点の点は角度 0 として飛ばす
+ */
+export function trailKeepFrom(tr: readonly number[], maxAngle: number): number {
+  const n = Math.floor(tr.length / 3);
+  let sum = 0;
+  for (let i = n - 1; i > 0; i--) {
+    const ax = tr[3 * i], ay = tr[3 * i + 1], az = tr[3 * i + 2];
+    const bx = tr[3 * i - 3], by = tr[3 * i - 2], bz = tr[3 * i - 1];
+    const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+    const d = ax * bx + ay * by + az * bz;
+    const ang = Math.atan2(Math.hypot(cx, cy, cz), d);
+    if (Number.isFinite(ang)) sum += ang;
+    if (sum > maxAngle) return i;
+  }
+  return 0;
+}
+
+/** 近づいたら軌跡を消す比 R / D の範囲（R：軌跡の広がり、D：カメラからいちばん近い点まで）[ILLUSTRATIVE] */
+export const TRAIL_FADE_FROM = 0.4;
+export const TRAIL_FADE_TO = 1.2;
+
+/**
+ * 軌跡の明るさの倍率（ADR 0100 追記、ユーザーの指摘 2026-12-19「近づいた時に一緒に拡大する必要は無い」）：
+ * R / D（およその見かけの大きさ [rad]）が TRAIL_FADE_FROM までは 1、TRAIL_FADE_TO で 0。
+ * 天体に寄ると、その天体や衛星の軌跡が画面より大きな輪・線になってカメラのそばを通り、太く明るく見えた
+ */
+export function trailNearFade(extent: number, nearest: number): number {
+  if (!(extent > 0)) return 1;
+  if (!(nearest > 0)) return 0;
+  const x = Math.min(1, Math.max(0, (extent / nearest - TRAIL_FADE_FROM) / (TRAIL_FADE_TO - TRAIL_FADE_FROM)));
+  return 1 - x * x * (3 - 2 * x);
+}

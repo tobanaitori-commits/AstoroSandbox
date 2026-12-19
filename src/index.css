@@ -1,5 +1,106 @@
 @import "tailwindcss";
 
+/*
+ * 見た目の決まり（ADR 0103）：
+ * - 地の色は slate を少し紺に寄せた段階（暗い段ほど紺）。真っ黒ではなく夜空の紺の上に面を重ねる
+ * - アクセントは水色（cyan）1 色。sky は cyan と同じ値にして、混ざっていた 2 つの青を 1 つにする
+ * 色の名前はそのままなので、各部品のクラスは書き換えずに全体に効く
+ */
+@theme {
+  --color-slate-50: oklch(98.4% 0.004 250);
+  --color-slate-100: oklch(96.6% 0.009 250);
+  --color-slate-200: oklch(92.6% 0.016 252);
+  --color-slate-300: oklch(86.4% 0.026 252);
+  --color-slate-400: oklch(71% 0.042 254);
+  --color-slate-500: oklch(56% 0.05 256);
+  --color-slate-600: oklch(45% 0.055 258);
+  --color-slate-700: oklch(37% 0.058 260);
+  --color-slate-800: oklch(28% 0.058 262);
+  --color-slate-900: oklch(21.5% 0.056 264);
+  --color-slate-950: oklch(15.5% 0.05 264);
+
+  --color-sky-50: var(--color-cyan-50);
+  --color-sky-100: var(--color-cyan-100);
+  --color-sky-200: var(--color-cyan-200);
+  --color-sky-300: var(--color-cyan-300);
+  --color-sky-400: var(--color-cyan-400);
+  --color-sky-500: var(--color-cyan-500);
+  --color-sky-600: var(--color-cyan-600);
+  --color-sky-700: var(--color-cyan-700);
+  --color-sky-800: var(--color-cyan-800);
+  --color-sky-900: var(--color-cyan-900);
+  --color-sky-950: var(--color-cyan-950);
+}
+
+/*
+ * 浮いた面（ADR 0103）：紺の半透明・上から下へわずかに暗く・細い水色がかった枠・上の縁の光。
+ * ぼかしは 10px まで（iGPU で 3D の画面の上に重ねるため、大きいぼかしは避ける）
+ */
+@utility glass {
+  background: linear-gradient(180deg, oklch(22% 0.055 262 / 0.8), oklch(15% 0.05 264 / 0.84));
+  border: 1px solid oklch(85% 0.08 220 / 0.14);
+  box-shadow:
+    0 10px 30px rgb(0 0 0 / 0.45),
+    inset 0 1px 0 rgb(255 255 255 / 0.06);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+}
+
+/*
+ * ボタン（ADR 0103 追記）：半透明のガラスに上の縁の光と下の縁の影で立体感。
+ * 選ばれたものは塗りつぶさず、水色を薄く透かして縁と字を光らせる
+ */
+@utility btn-glass {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.04) 48%, rgb(0 0 0 / 0.08) 52%, rgb(0 0 0 / 0.2));
+  border-color: rgb(255 255 255 / 0.16);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 -1px 0 rgb(0 0 0 / 0.4),
+    0 2px 4px rgb(0 0 0 / 0.4);
+}
+@utility btn-glass-on {
+  background: linear-gradient(180deg, oklch(84% 0.11 210 / 0.38), oklch(64% 0.12 215 / 0.2) 48%, oklch(48% 0.11 218 / 0.18) 52%, oklch(38% 0.09 222 / 0.3));
+  border-color: oklch(86% 0.1 205 / 0.7);
+  color: oklch(97% 0.03 200);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    inset 0 -1px 0 rgb(0 0 0 / 0.4),
+    0 0 14px oklch(80% 0.13 210 / 0.3);
+  text-shadow: 0 0 8px oklch(85% 0.13 205 / 0.6);
+}
+
+/*
+ * 計器の表示窓（ADR 0103 追記 2）：日時の時計。面より一段へこませ（内側の影）、数字をほのかに光らせる
+ */
+@utility readout {
+  background: linear-gradient(180deg, oklch(10% 0.04 262 / 0.85), oklch(16% 0.05 262 / 0.75));
+  border-color: oklch(85% 0.08 210 / 0.22);
+  box-shadow:
+    inset 0 2px 6px rgb(0 0 0 / 0.55),
+    inset 0 -1px 0 rgb(255 255 255 / 0.06),
+    0 0 12px oklch(80% 0.12 210 / 0.08);
+  text-shadow: 0 0 10px oklch(85% 0.12 205 / 0.35);
+}
+
+/* 項目名と値の一覧（ADR 0103）：左に項目名、右に値、行の間に細い線 */
+.kv {
+  column-gap: 0 !important;
+  row-gap: 0 !important;
+}
+.kv > dt,
+.kv > dd {
+  padding: 3px 0;
+  border-bottom: 1px solid oklch(85% 0.03 250 / 0.08);
+}
+.kv > dd {
+  padding-left: 12px;
+  font-weight: 600;
+}
+.kv > dt:nth-last-child(2),
+.kv > dd:last-child {
+  border-bottom: 0;
+}
+
 :root {
   color-scheme: dark;
 }
@@ -11,7 +112,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: #020617;
+  background-color: #050b1d;
   color: #e2e8f0;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
@@ -29,11 +130,11 @@ body,
   max-height: calc(100vh - 20px);
   overflow-y: auto;
   padding: 5px;
-  background: rgba(22, 27, 34, 0.94);
+  background: rgba(11, 20, 44, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 9px;
+  border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.4);
   z-index: 2000;
   scrollbar-width: thin;
@@ -66,7 +167,7 @@ body,
 }
 .context-menu .cm-check {
   overflow: hidden;
-  color: #38bdf8;
+  color: #22d3ee;
   font-weight: 700;
 }
 .context-menu .cm-label {
@@ -93,7 +194,7 @@ body,
 .context-menu button:not(:disabled):hover,
 .context-menu button.active,
 .context-menu button:focus-visible {
-  background: rgba(56, 189, 248, 0.18);
+  background: rgba(34, 211, 238, 0.18);
   color: #ffffff;
   outline: none;
 }
@@ -104,7 +205,7 @@ body,
 .context-menu button.has-submenu .submenu-arrow {
   font-size: 9px;
   opacity: 0.75;
-  color: #38bdf8;
+  color: #22d3ee;
 }
 .context-menu button.danger {
   color: #f87171;
@@ -142,7 +243,7 @@ body,
   outline: none;
 }
 .context-menu .cm-search:focus {
-  border-color: #3987e5;
+  border-color: #22d3ee;
 }
 
 /* 起動・実験切り替え・シェーダー準備の進捗バー用（合成スレッドのみで動き、CPU 負荷中も止まって見えない） */

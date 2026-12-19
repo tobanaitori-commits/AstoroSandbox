@@ -240,7 +240,7 @@ void main() {
         vec3 p = vObj * uShape;
         if (abs(S.y) > 1e-3) {
           float sR = -p.y / S.y;
-          if (sR > 0.0) l *= exp(-ringTauScaled(length(p.xz + sR * S.xz), 0.0, uRingParams) / abs(S.y));
+          if (sR > 0.0) l *= exp(-ringTauScaled(length(p.xz + sR * S.xz), -0.02, uRingParams) / abs(S.y));
         }
       }
       lit += uLightColor[k] * l;
@@ -305,8 +305,7 @@ float sbPlanetShadow(vec3 p, vec3 l, float b) {
 }
 void main() {
   float r = length(vObj.xz);
-  float detail = 1.0 - smoothstep(0.0, 0.02, fwidth(r));
-  float tau = ringTauScaled(r, detail, uRingParams);
+  float tau = ringTauScaled(r, fwidth(r), uRingParams);
   if (tau <= 0.0) discard;
   vec3 d = normalize(uToBody * vView);
   vec3 S = normalize(uToBody * uLightDir0);
@@ -315,8 +314,11 @@ void main() {
   float alpha = clamp(1.0 - exp(-tau / max(mu, 0.08)), 0.0, 0.97);
   bool litSide = d.y * S.y > 0.0;
   float k = litSide ? (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0))) * mu0 / (mu + mu0) : tau * exp(-tau / mu) * 0.6;
+  // 環の種類ごとの粒の反射率と塵の前方散乱（ADR 0095）：土星型の同じ向きの値との比を掛ける（土星型は 1）
+  float cosTh = dot(d, S);
+  float rel = ringKindOf(uRingParams) == 0 ? 1.0 : ringAlbedoPhase(tau, cosTh, uRingParams) / ringAlbedoPhase(tau, cosTh, vec4(uRingParams.xyz, ringIceOf(uRingParams)));
   vec3 tint = ringTint(r, uRingParams);
-  vec3 c = tint * 1.6 * k * uAlbGain * sbPlanetShadow(vObj, S, uOblate) * uLightColor0 + tint * 0.01;
+  vec3 c = tint * 1.6 * k * rel * uAlbGain * sbPlanetShadow(vObj, S, uOblate) * uLightColor0 + tint * 0.01 * ringAmbientScale(uRingParams);
   fragColor = sbOutput(c, alpha);
 }
 `;

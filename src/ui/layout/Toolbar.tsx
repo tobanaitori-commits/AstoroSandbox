@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import type { TranslateFn } from '../../i18n';
 import { sharedContextMenu, type MenuItem } from '../contextMenu';
+import { choiceStateClass } from '../primitives';
+import { DETAIL_LEVELS, useUiPrefs } from '../uiPrefs';
 
 /**
  * 3D の画面の上の真ん中のツールバー（ADR 0015、電磁界シミュレータの .toolbar と同じ置き方）。
@@ -10,13 +12,8 @@ import { sharedContextMenu, type MenuItem } from '../contextMenu';
  */
 
 const BUTTON =
-  'flex h-8 items-center gap-1 whitespace-nowrap rounded border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40';
-export const toolbarButtonClass = (active = false) =>
-  `${BUTTON} ${
-    active
-      ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100'
-      : 'border-slate-700 bg-slate-950/80 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-  }`;
+  'flex h-8 items-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-40';
+export const toolbarButtonClass = (active = false) => `${BUTTON} ${choiceStateClass(active)}`;
 
 /** ボタンの真下にメニューを開く */
 export function openMenuBelow(button: HTMLElement, items: MenuItem[], notFoundLabel: string): void {
@@ -28,7 +25,7 @@ export function openMenuBelow(button: HTMLElement, items: MenuItem[], notFoundLa
 
 export function ToolbarGroup({ children, label }: { children: ReactNode; label?: string }) {
   return (
-    <div role="group" aria-label={label} className="pointer-events-auto flex items-center gap-1 rounded-md bg-slate-950/40 p-0.5 shadow-lg">
+    <div role="group" aria-label={label} className="glass pointer-events-auto flex items-center gap-1 rounded-lg p-1">
       {children}
     </div>
   );
@@ -115,6 +112,7 @@ export function Toolbar({
         </ToolbarGroup>
       )}
       {viewSwitch && <ToolbarGroup label={t('ui.view.label')}>{viewSwitch}</ToolbarGroup>}
+      <DetailSwitch t={t} />
       <ToolbarGroup>
         <button type="button" className={toolbarButtonClass()} title={t('hud.resetCamera')} aria-label={t('hud.resetCamera')} onClick={onResetCamera}>
           ↺
@@ -137,5 +135,29 @@ export function Toolbar({
         </button>
       </ToolbarGroup>
     </div>
+  );
+}
+
+/**
+ * 出す設定の量の切り替え（ADR 0104）：見る・遊ぶ・調べる をツールバーにいつも出す
+ * （前は ⚙ 設定の窓の中だけで、切り替えたことに気づきにくかった）
+ */
+function DetailSwitch({ t }: { t: TranslateFn }) {
+  const { detail, setDetail } = useUiPrefs();
+  return (
+    <ToolbarGroup label={t('ui.detail.label')}>
+      {DETAIL_LEVELS.map((d) => (
+        <button
+          key={d}
+          type="button"
+          aria-pressed={detail === d}
+          className={toolbarButtonClass(detail === d)}
+          title={t(`ui.detail.${d}Hint`)}
+          onClick={() => setDetail(d)}
+        >
+          {t(`ui.detail.${d}`)}
+        </button>
+      ))}
+    </ToolbarGroup>
   );
 }

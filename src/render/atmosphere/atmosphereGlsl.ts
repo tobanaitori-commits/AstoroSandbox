@@ -224,11 +224,11 @@ float at_sunVisible(float r, float mu) {
   return clamp(0.5 + 0.5 * delta / a, 0.0, 1.0);
 }
 
-// 点 p から太陽への透過率（惑星に遮られた円盤の部分を除く）
-vec3 at_sunTransmittance(vec3 p, vec3 sunDir) {
+// 点 p から太陽への透過率（惑星に遮られた円盤の部分を除く）。eclVis は日食で見えている円盤の割合（at_eclipseVis）
+vec3 at_sunTransmittanceE(vec3 p, vec3 sunDir, float eclVis) {
   float r = max(length(p), 1.0);
   float mu = dot(p, sunDir) / length(p);
-  float vis = at_sunVisible(r, mu) * at_eclipseVis(p, sunDir);
+  float vis = at_sunVisible(r, mu) * eclVis;
   if (vis <= 0.0) return vec3(0.0);
   if (r > AT_TOP) {
     // 大気の外：大気に入る点から
@@ -241,6 +241,9 @@ vec3 at_sunTransmittance(vec3 p, vec3 sunDir) {
   // 円盤の一部が沈みかけているときは、見えている部分の透過率を地平線のすぐ上の値で代表させる
   float muH = -sqrt(max(1.0 - 1.0 / (r * r), 0.0));
   return at_transLut(r, max(mu, muH + 1e-3)) * vis;
+}
+vec3 at_sunTransmittance(vec3 p, vec3 sunDir) {
+  return at_sunTransmittanceE(p, sunDir, at_eclipseVis(p, sunDir));
 }
 
 // 多重散乱 Ψ_ms（高さの比 (r − 1)/(上端 − 1)・太陽の天頂角の余弦）
@@ -285,10 +288,12 @@ vec3 at_scatter(vec3 ro, vec3 rd, float tA, float tB, vec3 sunDir, int n, int wa
     vec3 d = at_density(max(r - 1.0, 0.0));
     vec3 ext = at_extinction(d) * dt;
     vec3 tView = exp(-(od + 0.5 * ext));
-    vec3 tSun = at_sunTransmittance(p, sunDir);
+    // 日食の見え方は標本ごとに 1 回だけ（FXC は呼ぶ場所ごとに遮蔽天体のループを複製する。湖面のプログラムの切り分け 2026-12-19）
+    float eclVis = at_eclipseVis(p, sunDir);
+    vec3 tSun = at_sunTransmittanceE(p, sunDir, eclVis);
     vec3 scat = AT_BR * d.x + vec3(AT_BM_S * d.y);
-    // 多重散乱は標本の点の日食の見え方で弱める
-    float msVis = at_skyVis(p, sunDir);
+    // 多重散乱は標本の点の日食の見え方で弱める（at_skyVis と同じ：遮蔽天体がなければ eclVis = 1）
+    float msVis = max(eclVis, 0.003);
     sum += tView * (tSun * (AT_BR * d.x * pR + vec3(AT_BM_S * d.y * pM)) + at_ms(r, dot(p, sunDir) / r) * scat * msVis) * dt;
     od += ext;
   }

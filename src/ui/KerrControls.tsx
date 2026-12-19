@@ -4,7 +4,8 @@ import { logSliderToRadius, radiusToLogSlider } from '../experiments/bh-showcase
 import { KERR_OBSERVER_MODES, KERR_PRESETS, TILT_RANGE, orbitRadiusRange } from '../experiments/kerr-bh/params';
 import type { TranslateFn } from '../i18n';
 import { KERR_SPIN_MAX } from '../physics/kerr';
-import { Checkbox, Panel, SubHeading, ToggleButton, Note } from './primitives';
+import { Checkbox, Panel, SubHeading, ToggleButton, Note, MoreHint } from './primitives';
+import { Advanced, Level } from './uiPrefs';
 
 const SLIDER_STEPS = 1000;
 const MASSES = ['stellar', 'sgrA', 'supermassive'] as const;
@@ -82,7 +83,9 @@ export function KerrControls({
   const preset = KERR_PRESETS.find((p) => p.id === s.preset);
   return (
     <Panel title={t('experiments.kerrBh.title')}>
+      <Advanced>
       <p className="mb-2 text-[10px] text-slate-500 font-mono-num">{t('experiments.kerrBh.units')}</p>
+      </Advanced>
       <SubHeading>{t('hud.presets')}</SubHeading>
       <div className="flex flex-col gap-1">
         {KERR_PRESETS.map((p) => (
@@ -102,6 +105,7 @@ export function KerrControls({
         ))}
       </div>
       <Note>{t(`kerrBh.observerDesc.${mode}`)}</Note>
+      <Level min="play">
       {mode === 'prograde' && (
         <Slider
           label={t('kerrBh.orbitRadius')}
@@ -123,6 +127,7 @@ export function KerrControls({
         format={(v) => v.toFixed(3)}
         onInput={(v) => send('spin', v)}
       />
+      <Advanced>
       <Slider
         label={t('kerrBh.tilt')}
         value={tilt}
@@ -132,6 +137,7 @@ export function KerrControls({
         format={(v) => `${v.toFixed(1)}°`}
         onInput={(v) => send('tiltDeg', v)}
       />
+      </Advanced>
 
       <div className="mt-2 flex flex-wrap gap-1">
         <Checkbox checked={disk} onChange={() => send('disk', !disk)} label={t('hud.accretionDisk')} />
@@ -147,7 +153,9 @@ export function KerrControls({
           </ToggleButton>
         ))}
       </div>
+      </Level>
 
+      <Level min="play">
       <SubHeading>{t('hud.band')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {BANDS.map((b) => (
@@ -156,7 +164,9 @@ export function KerrControls({
           </ToggleButton>
         ))}
       </div>
+      </Level>
 
+      <Advanced>
       <SubHeading>{t('hud.toneMapping')}</SubHeading>
       <div className="flex flex-wrap gap-1">
         {TONE_MAPS.map((m) => (
@@ -165,7 +175,9 @@ export function KerrControls({
           </ToggleButton>
         ))}
       </div>
+      </Advanced>
       {s.floatTargets === false && <p className="mt-2 text-[11px] leading-snug text-amber-300">{t('hud.hdrFallback')}</p>}
+      <MoreHint min="play" textKey="ui.detail.more.experiment" />
     </Panel>
   );
 }

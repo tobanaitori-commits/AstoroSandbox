@@ -425,7 +425,8 @@ describe('compact-objects の白色矮星・褐色矮星・ガス惑星を sandb
       expect(cam.fovDeg).toBe(40);
       expect(doc.display?.band ?? 'visible').toBe(c.band);
       expect(doc.display?.toneMapping ?? 'cinematic').toBe(c.toneMapping);
-      expect(doc.display?.earthCompare ?? false).toBe(c.earthCompare);
+      // 地球の大きさの比較は大きさの物差し（地球）に置き換えた（ADR 0108）
+      expect(doc.display?.sizeRuler?.ref === 'earth').toBe(c.earthCompare);
       const rig = new OrbitCameraRig();
       rig.yaw = (cam.yawDeg * Math.PI) / 180;
       rig.pitch = (cam.elevationDeg * Math.PI) / 180;

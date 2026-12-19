@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Float64Vec3 } from '../../core/floatingOrigin';
 import { blackbodyLinearRgb } from '../../physics/blackbody';
 import { SOLAR_TEFF_K } from '../../physics/stellarEvolution';
+import { trailNearFade } from '../../physics/orbitPath';
 import { MAX_BODIES, type BodyClass } from '../../world/bodies';
 import { AU } from '../../world/units';
 import { MAX_LENSES, lensSkyFragment, lensSkyVertex } from '../nbody/nbodyShaders';
@@ -58,6 +59,8 @@ export interface SandboxRenderBody {
   teffK: number | null;
   /** 軌跡（ワールド座標の xyz を古い順に） */
   trail: readonly number[];
+  /** 軌跡の点に足す位置（衛星は親の見える位置、ADR 0100）。無ければ点はそのまま */
+  trailOrigin?: readonly [number, number, number] | null;
   /** 軌道の線（親の天体のまわりの接触軌道、ワールド座標の xyz。ユーザーの要望 2026-12-12）。なければ空 */
   orbit?: readonly number[];
   /** カーソルの下（一覧・画面）：黄色の輪と 3 倍明るい軌道（ユーザーの要望 2026-12-12） */
@@ -112,6 +115,11 @@ export interface SandboxFrame {
   grid: { center: Float64Vec3; normal: Float64Vec3; step: number } | null;
   band: number;
   bandTheta: number;
+  /**
+   * 動く観測者（ADR 0102 追記）：星の静止系に対するカメラの速度の向き（ワールド、単位）・β・γ・1 − β。
+   * 全天の背景に光行差とドップラー効果を画素ごとに入れる。省略・null なら止まった観測者
+   */
+  observerBoost?: { dir: readonly [number, number, number]; beta: number; gamma: number; oneMinusBeta: number } | null;
   /** 彗星のコマと尾（ADR 0032）。核の位置・照らす恒星・形と明るさ */
   comets?: readonly CometRenderInput[];
   /** 潮汐破壊の破片（ADR 0044 §4）：ワールド座標の xyz を並べた配列と個数、BH の位置と近点距離（近いほど熱く描く） */
@@ -154,6 +162,7 @@ const GAS_CAPACITY = 2 * 4500;
 export const MAX_SLOTS = MAX_BODIES;
 const INITIAL_SLOTS = 32;
 const TRAIL_CAPACITY = 1024;
+const trailPt: [number, number, number] = [0, 0, 0];
 /** 軌道の線の点の数の上限（輪は 256 区間 + 閉じる 1 点） */
 export const ORBIT_CAPACITY = 257;
 const COMPRESS_FROM = 1e3;
@@ -247,6 +256,9 @@ export class SandboxScene {
   private readonly pixelAngle = { value: 0.001 };
   private readonly bandTheta = { value: 26000 };
   private readonly lenses = Array.from({ length: MAX_LENSES }, () => new THREE.Vector4());
+  /** 動く観測者の全天の背景（ADR 0102 追記）：(向き, β)・(γ, 1 − β) */
+  private readonly obsBoost = { value: new THREE.Vector4(1, 0, 0, 0) };
+  private readonly obsBoost2 = { value: new THREE.Vector2(1, 1) };
   private readonly slots: Slot[] = [];
   private sphere!: THREE.SphereGeometry;
   private quad!: THREE.PlaneGeometry;
@@ -306,6 +318,8 @@ export class SandboxScene {
           uSkyGain: { value: 0.4 },
           uBh: { value: this.lenses },
           uRimGain: { value: 0.35 },
+          uObsBoost: this.obsBoost,
+          uObsBoost2: this.obsBoost2,
         },
         { side: THREE.BackSide, depthTest: false, depthWrite: false },
       ),
@@ -728,6 +742,14 @@ export class SandboxScene {
     this.updateStellarActivity(s);
     this.pixelAngle.value = s.pixelAngle;
     this.bandTheta.value = s.bandTheta;
+    const ob = s.cubePass ? null : (s.observerBoost ?? null);
+    if (ob && ob.beta > 0) {
+      this.obsBoost.value.set(ob.dir[0], ob.dir[1], ob.dir[2], ob.beta);
+      this.obsBoost2.value.set(ob.gamma, ob.oneMinusBeta);
+    } else {
+      this.obsBoost.value.set(1, 0, 0, 0);
+      this.obsBoost2.value.set(1, 1);
+    }
     this.shared.uBand.value = s.band;
     this.shared.uCubePass.value = s.cubePass ? 1 : 0;
     const tmp = new THREE.Vector3();
@@ -957,8 +979,20 @@ export class SandboxScene {
       const start = Math.floor(b.trail.length / 3) - n;
       const pos = slot.trailPos.array as Float32Array;
       const fade = slot.trailFade.array as Float32Array;
+      const to = b.trailOrigin;
+      // 近づいたら消す（ADR 0100 追記）：広がり R（最新の点からいちばん遠い点まで）と、カメラからいちばん近い点までの距離 D
+      const kl = 3 * (start + n - 1);
+      const lx = b.trail[kl] + (to ? to[0] : 0), ly = b.trail[kl + 1] + (to ? to[1] : 0), lz = b.trail[kl + 2] + (to ? to[2] : 0);
+      let extent = 0;
+      let nearest = Infinity;
       for (let q = 0; q < n; q++) {
-        this.toView(b.trail, s.camPos, s.scale, tmp, 3 * (start + q));
+        const k = 3 * (start + q);
+        trailPt[0] = b.trail[k] + (to ? to[0] : 0);
+        trailPt[1] = b.trail[k + 1] + (to ? to[1] : 0);
+        trailPt[2] = b.trail[k + 2] + (to ? to[2] : 0);
+        extent = Math.max(extent, Math.hypot(trailPt[0] - lx, trailPt[1] - ly, trailPt[2] - lz));
+        nearest = Math.min(nearest, Math.hypot(trailPt[0] - s.camPos[0], trailPt[1] - s.camPos[1], trailPt[2] - s.camPos[2]));
+        this.toView(trailPt, s.camPos, s.scale, tmp);
         pos[3 * q] = tmp.x;
         pos[3 * q + 1] = tmp.y;
         pos[3 * q + 2] = tmp.z;
@@ -966,10 +1000,11 @@ export class SandboxScene {
       }
       slot.trailPos.needsUpdate = true;
       slot.trailFade.needsUpdate = true;
-      slot.trail.geometry.setDrawRange(0, n);
+      const near = n > 1 ? trailNearFade(extent, nearest) : 1;
+      slot.trail.geometry.setDrawRange(0, near > 0 ? n : 0);
       const tc = slot.trailU.uColor.value as THREE.Color;
-      if (b.teffK !== null) tc.copy(chroma(b.teffK)).multiplyScalar(0.35);
-      else tc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!).multiplyScalar(0.35);
+      if (b.teffK !== null) tc.copy(chroma(b.teffK)).multiplyScalar(0.35 * near);
+      else tc.copy(CLASS_COLOR[b.cls] ?? CLASS_COLOR.planet!).multiplyScalar(0.35 * near);
     });
 
     this.comets.update(s.comets ?? [], s.camPos, s.pixelAngle);

@@ -5,6 +5,10 @@
  * - 帯状の風のずれ：経度を緯度 φ の関数 ZONAL_SHEAR·sin(6φ) だけ回す（貿易風・偏西風の帯で模様が東西に引き伸ばされる）[ILLUSTRATIVE]
  * - 温帯低気圧：経度 40° ごとの区画に 1 つ（25% は無し）、緯度 ±(50 ± 8)°。中心のまわりで座標をねじって渦巻きの腕を作る。
  *   北半球で反時計回り・南半球で時計回り（上から見て、コリオリの力による低気圧の向き）[ESTABLISHED の向き、配置と大きさは ILLUSTRATIVE]
+ * - 渦巻きの腕（ADR 0105）：中心ほど大きく回す差動のねじれ（1/(1+(x/x₀)²)）と、対数らせん cos(m(α + hemi·b·ln x)) の雲の帯。
+ *   x は中心からの角距離 / 半径、α は外向きの軸のまわりの方位角（上から見て反時計回り）。腕は中へ向かうほど風の向きに巻く
+ *   （北で反時計回り）[ESTABLISHED の向き、腕の数・ピッチ・濃さは ILLUSTRATIVE]
+ * - 台風（熱帯低気圧）は作り物に見えたので入れない（ADR 0105 追記）
  * - 雲頂の擬似法線：雲の高さ h の画面の微分 (∂h/∂x, ∂h/∂y) と法線の微分 (∂n/∂x, ∂n/∂y) から、接平面の勾配を 2×2 の連立で解く
  */
 export type V3 = [number, number, number];
@@ -14,8 +18,15 @@ export const CYCLONE_CELL_RAD = (40 * Math.PI) / 180;
 export const CYCLONE_LAT_RAD = (50 * Math.PI) / 180;
 export const CYCLONE_LAT_JITTER_RAD = (8 * Math.PI) / 180;
 export const CYCLONE_RADIUS_RAD = (11 * Math.PI) / 180;
-/** 中心でのねじれの角 [rad]（強さ 1 のとき） */
-export const CYCLONE_TWIST = 2.4;
+/** 中心でのねじれの角 [rad]（強さ 1 のとき）。2.4 では腕が見えにくかった（ADR 0105） */
+export const CYCLONE_TWIST = 4.5;
+/** ねじれの差動の尺度 x₀（中心の x₀ 倍の内側ほど大きく回る） */
+export const CYCLONE_TWIST_CORE = 0.35;
+/** 温帯低気圧の腕：本数とらせんの係数 b（コンマ形の雲の帯） */
+export const CYCLONE_ARMS = 1;
+export const CYCLONE_SPIRAL_B = 1.2;
+export const CYCLONE_ARM_GAIN = 0.1;
+
 /** 低気圧のない区画の割合 */
 export const CYCLONE_EMPTY = 0.25;
 
@@ -84,7 +95,50 @@ export function cycloneTwist(p: V3, seed: number): { p: V3; core: number } {
     }
   }
   if (best <= 0) return { p, core: 0 };
-  return { p: rotateAbout(p, bestC, -hemi * CYCLONE_TWIST * bestS), core: bestS };
+  return { p: rotateAbout(p, bestC, -hemi * CYCLONE_TWIST * twistProfile(bestS, CYCLONE_TWIST_CORE)), core: bestS };
+}
+
+/**
+ * 差動のねじれ：w = s·exp(−x²) から x を戻し、s/(1+(x/x₀)²)·exp(−x²) を返す（中心ほど急に大きく回るので腕ができる）
+ */
+function twistProfile(w: number, x0: number): number {
+  return w / (1 + (Math.sqrt(Math.max(0, -Math.log(Math.max(w, 1e-12)))) / x0) ** 2);
+}
+
+/** 中心 c のまわりの方位角（外向きの軸のまわりに右ねじ = 上から見て反時計回り） */
+export function azimuthAbout(p: V3, c: V3): number {
+  let e1 = cross([0, 1, 0], c);
+  const l = Math.hypot(e1[0], e1[1], e1[2]) || 1;
+  e1 = [e1[0] / l, e1[1] / l, e1[2] / l];
+  const e2 = cross(c, e1);
+  return Math.atan2(dot(p, e2), dot(p, e1));
+}
+
+/** 対数らせんの腕（−1〜1）。m 本、係数 b。頂は α = −hemi·b·ln x（+2πk/m） */
+export function spiralArm(alpha: number, x: number, hemi: number, m: number, b: number): number {
+  return Math.cos(m * (alpha + hemi * b * Math.log(Math.max(x, 1e-3))));
+}
+
+/**
+ * 嵐の場（ADR 0105）：温帯低気圧のねじれをかけた読む位置 p と、中心の近さ core、模様に足す boost
+ */
+export function stormField(p0: V3, seed: number): { p: V3; core: number; boost: number } {
+  const ex = cycloneTwist(p0, seed);
+  let p = ex.p;
+  let boost = 0.05 * ex.core;
+  const { lon, lat } = lonLat(p0);
+  const hemi = lat >= 0 ? 1 : -1;
+  // 温帯低気圧のコンマ形の帯
+  if (ex.core > 0) {
+    const k0 = Math.floor(lon / CYCLONE_CELL_RAD);
+    for (let i = -1; i <= 1; i++) {
+      const cy = cycloneCenter(k0 + i, hemi, seed);
+      if (cy.strength <= 0) continue;
+      const x = Math.acos(Math.max(-1, Math.min(1, dot(p0, cy.center)))) / cy.radius;
+      boost += CYCLONE_ARM_GAIN * cy.strength * spiralArm(azimuthAbout(p0, cy.center), x, hemi, CYCLONE_ARMS, CYCLONE_SPIRAL_B) * Math.exp(-((x / 1.3) ** 2));
+    }
+  }
+  return { p, core: ex.core, boost };
 }
 
 /**
@@ -137,7 +191,42 @@ vec3 cwCycloneTwist(vec3 p, float seed, out float core) {
     if (w > best) { best = w; bestC = c; }
   }
   core = best;
-  return best > 0.0 ? cwRotAbout(p, bestC, -hemi * ${g(CYCLONE_TWIST)} * best) : p;
+  if (best <= 0.0) return p;
+  float bx = sqrt(max(0.0, -log(max(best, 1e-12)))) / ${g(CYCLONE_TWIST_CORE)};
+  return cwRotAbout(p, bestC, -hemi * ${g(CYCLONE_TWIST)} * best / (1.0 + bx * bx));
+}
+float cwAzimuth(vec3 p, vec3 c) {
+  vec3 e1 = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+  vec3 e2 = cross(c, e1);
+  return atan(dot(p, e2), dot(p, e1));
+}
+float cwSpiral(float alpha, float x, float hemi, float m, float b) {
+  return cos(m * (alpha + hemi * b * log(max(x, 1e-3))));
+}
+// 嵐の場（ADR 0105）：温帯低気圧のねじれとコンマ形の帯。boost は模様の値に足す
+vec3 cwStorms(vec3 p0, float seed, out float core, out float boost) {
+  vec3 p = cwCycloneTwist(p0, seed, core);
+  boost = 0.05 * core;
+  float lat = asin(clamp(p0.y, -1.0, 1.0));
+  float hemi = lat >= 0.0 ? 1.0 : -1.0;
+  float lon = atan(p0.x, p0.z);
+  if (core > 0.0) {
+    float k0 = floor(lon / ${g(CYCLONE_CELL_RAD)});
+    for (int i = -1; i <= 1; i++) {
+      float k = k0 + float(i);
+      float h0 = cwHash(k * 12.9898 + hemi * 78.233 + seed * 3.17);
+      float h1 = cwHash(k * 39.3468 + hemi * 11.135 + seed * 1.91);
+      float h2 = cwHash(k * 73.156 + hemi * 52.235 + seed * 2.53);
+      if (h0 < ${g(CYCLONE_EMPTY)}) continue;
+      float s = 0.55 + 0.45 * ((h0 - ${g(CYCLONE_EMPTY)}) / ${g(1 - CYCLONE_EMPTY)});
+      float clat = hemi * (${g(CYCLONE_LAT_RAD)} + ${g(CYCLONE_LAT_JITTER_RAD)} * (2.0 * h1 - 1.0));
+      float clon = (k + 0.5 + 0.6 * (h2 - 0.5)) * ${g(CYCLONE_CELL_RAD)};
+      vec3 c = vec3(cos(clat) * sin(clon), sin(clat), cos(clat) * cos(clon));
+      float x = acos(clamp(dot(p0, c), -1.0, 1.0)) / (${g(CYCLONE_RADIUS_RAD)} * (0.8 + 0.4 * h2));
+      boost += ${g(CYCLONE_ARM_GAIN)} * s * cwSpiral(cwAzimuth(p0, c), x, hemi, ${g(CYCLONE_ARMS)}, ${g(CYCLONE_SPIRAL_B)}) * exp(-(x / 1.3) * (x / 1.3));
+    }
+  }
+  return p;
 }
 vec3 cwTangentGradient(vec3 dnx, vec3 dny, float dhx, float dhy) {
   float a11 = dot(dnx, dnx), a12 = dot(dnx, dny), a22 = dot(dny, dny);

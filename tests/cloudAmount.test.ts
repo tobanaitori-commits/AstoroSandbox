@@ -72,16 +72,23 @@ describe('雲の量のスライダーは観測地のまわりだけ（天気は�
   });
 });
 
-describe('緯度ごとの雲の多さ（ISCCP・MODIS の帯状平均の目安）', () => {
+describe('緯度ごとの雲の多さ（ISCCP・MODIS の帯状平均の目安、ADR 0106）', () => {
+  const b = (deg: number) => cloudLatitudeBias((deg * Math.PI) / 180);
   it('熱帯収束帯（北緯 6°）と中緯度（55°）で多く、亜熱帯（24°）で少ない', () => {
-    const b = (deg: number) => cloudLatitudeBias((deg * Math.PI) / 180);
-    expect(b(6)).toBeGreaterThan(b(24) + 0.15);
-    expect(b(55)).toBeGreaterThan(b(24) + 0.15);
+    expect(b(6)).toBeGreaterThan(b(24) + 0.05);
+    expect(b(55)).toBeGreaterThan(b(24) + 0.06);
     expect(b(-55)).toBeCloseTo(b(55), 2);
-    // 熱帯収束帯は北半球に寄るので南北は少しだけ違う
     expect(b(-24)).toBeCloseTo(b(24), 2);
-    // 亜熱帯の高気圧の帯は南北とも少ない
     expect(b(-24)).toBeLessThan(0);
+  });
+  it('差は緩やか：亜熱帯の海も雲が消えない（観測の雲量は亜熱帯でも約 50%。前は −0.12 で真っ青だった）', () => {
+    expect(b(24)).toBeGreaterThan(-0.06);
+    expect(b(6) - b(24)).toBeLessThan(0.12);
+  });
+  it('雲が最も多いのは中緯度の嵐の通り道（50〜65°）で、中緯度（35〜45°）も亜熱帯より多い', () => {
+    expect(b(58)).toBeGreaterThan(b(6));
+    expect(b(40)).toBeGreaterThan(b(24) + 0.03);
+    expect(b(40)).toBeGreaterThan(0);
   });
 });
 

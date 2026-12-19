@@ -4,7 +4,8 @@
  * 単位系：太陽単位（units.ts、G = 1、c ≈ 686.4）。座標系：慣性系のデカルト座標（y が上）。
  *
  * - 重力：N 体（DormandPrince45Integrator）＋ 1PN（EIH 方程式、PostNewtonianGravity、既定で ON）。時計（質量 0）も同じ配列に入れる。
- * - 時計の固有時間：dτ/dt = 1 − U/c² − v²/(2c²)、U = Σ_j G m_j / r_j（弱い重力の 1PN、Will §4）[ESTABLISHED（弱場）]。台形則で積分。
+ * - 時計の固有時間：dτ/dt = (1 − U/c²)√(1 − v²/c²)、U = Σ_j G m_j / r_j（弱い重力は 1PN、Will §4 と同じ次数、速さは特殊相対論の 1/γ、
+ *   ADR 0102）[ESTABLISHED（弱場）]。台形則で積分。宇宙船の往復（rails の trip）は親の固有時間から解析解の遅れを引く。
  *   どの天体にも同じ式で固有時間を持たせる（質量のある天体は自分自身の場を除く）。
  * - 接触（ADR 0044）：2 天体の距離が半径の和より小さくなったら、その時刻へ二分法で詰め、相互作用の規則表（physics/interactionRules.ts）を当てはめる。
  *   吸い込み（swallow）は小さい方を消して大きい方へ質量・運動量を足し、続きを積分する。表にない組（uncomputed）と、まだ適用しない結果は
@@ -30,7 +31,8 @@ import { DormandPrince45Integrator, createState, type ForceModel, type Kinematic
 import { SPLIT_NEAR_AU, aimAtPlanet, splitPlan, splitsAtApproach } from '../physics/cometSplitting';
 import { PostNewtonianGravity } from '../physics/postNewtonian';
 import { BODY_RANGES, MAX_BODIES, clampSpec, deriveBody, type BodySpec, type DerivedBody, type NewBodySpec } from './bodies';
-import { J2000_MS, railInRange, railSource, railStateClamped, type RailSource } from './rails';
+import { J2000_MS, isTripKey, railInRange, railSource, railStateClamped, tripRailFromKey, type RailSource, type TripRail } from './rails';
+import { tripState, type TripPlan, type TripState } from '../physics/relativisticTrip';
 import { emptyScene, parseEpoch, type SceneDoc, type Vec3 } from './scene';
 import { AU, C, EARTH_MASS, GM_SUN_SI, KM, KM_PER_S_PER_UNIT, R_SUN_M, T0_SECONDS } from './units';
 import { insolationEarth, planetClimate, type PlanetRegime } from '../physics/planetClimate';
@@ -205,6 +207,8 @@ export class World {
   private tau = new Float64Array(0);
   private railRefs: (RailRef | undefined)[] = [];
   private active: ActiveRail[] = [];
+  /** active のうち宇宙船の往復（ADR 0102） */
+  private trips: (ActiveRail & { src: TripRail })[] = [];
   /** 時刻 0 の日時 [ms UTC]（rails の日時 = epochMs + 時刻） */
   epochMs = J2000_MS;
   /** 時間を戻しているときの rails の時計：日時の時刻 = railT0 + railSign (s.time − railT0)、速度は railSign 倍 */
@@ -360,7 +364,19 @@ export class World {
     return i < 0 ? Number.NaN : this.rateMinus1At(i);
   }
 
+  /**
+   * dτ/dt − 1 = (1 − U/c²) √(1 − v²/c²) − 1（ADR 0102）。弱い重力の 1PN の −U/c² − v²/(2c²) と同じ次数で、
+   * 速さの項は光速に近くても正しい特殊相対論の 1/γ。v ≥ c（ニュートン力学の積分で光速を超えた天体）は時計が止まる扱い（−1）。
+   * 宇宙船の往復（rails の trip）は親の時計の進みに、親に対する速さの 1/γ を掛ける（親の静止系の特殊相対論）
+   */
   private rateMinus1At(i: number): number {
+    const trip = this.trips.length > 0 ? this.tripOf(i) : undefined;
+    if (trip) {
+      const st = tripState(trip.src.plan, this.tripSeconds(trip.src));
+      const parent = this.rateMinus1At(trip.parent);
+      const self = 1 / st.gamma - 1;
+      return parent + self + parent * self;
+    }
     const s = this.s;
     let U = 0;
     for (let j = 0; j < s.count; j++) {
@@ -368,8 +384,48 @@ export class World {
       const r = Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i], s.z[j] - s.z[i]);
       if (r > 0) U += s.mass[j] / r;
     }
-    const v2 = s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i] + s.vz[i] * s.vz[i];
-    return -U / (C * C) - v2 / (2 * C * C);
+    const b2 = (s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i] + s.vz[i] * s.vz[i]) / (C * C);
+    // √(1 − β²) − 1 = −β² / (1 + √(1 − β²))（遅いときに桁落ちしない）
+    const root = Math.sqrt(Math.max(0, 1 - b2));
+    const sr = b2 >= 1 ? -1 : -b2 / (1 + root);
+    const g = -U / (C * C);
+    return g + sr + g * sr;
+  }
+
+  /** 宇宙船の往復（rails の trip）で動いている天体なら、その rails（ADR 0102） */
+  private tripOf(i: number): (ActiveRail & { src: TripRail }) | undefined {
+    return this.trips.find((a) => a.i === i);
+  }
+
+  /** 往復の出発からの地球の時間 [s] */
+  private tripSeconds(src: TripRail): number {
+    return (this.dateMsAt(this.s.time) - src.launchMs) / 1000;
+  }
+
+  /**
+   * 往復の宇宙船の固有時間を、親の固有時間から特殊相対論の遅れ（地球の時間 − 船の時間）を引いて書く（ADR 0102）。
+   * 刻みの台形則では、光速に近い速さの急な変化を追えないため解析解を使う [APPROXIMATION：親の時計の進みとの積の項（~10⁻⁸ の相対）を省く]
+   */
+  private writeTripTau(): void {
+    for (const a of this.trips) {
+      const st = tripState(a.src.plan, this.tripSeconds(a.src));
+      this.tau[a.i] = this.tau[a.parent] - st.lag / T0_SECONDS;
+    }
+  }
+
+  /** 往復の宇宙船の今の状態（往復でない天体は null、ADR 0102） */
+  tripInfo(id: number): { state: TripState; plan: TripPlan; raDeg: number; decDeg: number; parent: number; dir: Vec3 } | null {
+    const i = this.indexOf(id);
+    const a = i < 0 ? undefined : this.tripOf(i);
+    if (!a) return null;
+    return {
+      state: tripState(a.src.plan, this.tripSeconds(a.src)),
+      plan: a.src.plan,
+      raDeg: a.src.raDeg,
+      decDeg: a.src.decDeg,
+      parent: this.specs[a.parent].id,
+      dir: [...a.src.dir] as Vec3,
+    };
   }
 
   private rateAt(i: number): number {
@@ -505,11 +561,14 @@ export class World {
     this.active = [];
     const railIds = new Set(list.filter((b) => b.rail).map((b) => b.spec.id));
     list.forEach((b, i) => {
-      const src = b.rail ? railSource(b.rail.key) : undefined;
+      // 往復（trip）はキーから作り、出発はシーンの時刻 0（ADR 0102）
+      const src = b.rail ? (isTripKey(b.rail.key) ? (tripRailFromKey(b.rail.key, this.epochMs) ?? undefined) : railSource(b.rail.key)) : undefined;
       const parent = b.rail ? this.specs.findIndex((sp) => sp.id === b.rail!.parent) : -1;
       if (src && parent >= 0 && parent !== i && !railIds.has(b.rail!.parent)) this.active.push({ i, parent, src });
     });
+    this.trips = this.active.filter((a): a is ActiveRail & { src: TripRail } => a.src.kind === 'trip');
     this.writeRails();
+    this.writeTripTau();
     this.integrator.reset();
     this.contact = null;
     this.version++;
@@ -890,6 +949,7 @@ export class World {
     this.s.time = t0 - elapsed;
     for (let i = 0; i < this.tau.length; i++) this.tau[i] = tau0[i] - (this.tau[i] - tau0[i]);
     this.writeRails();
+    this.writeTripTau();
     const hit = r.contact;
     if (hit) this.contact = { ...hit, time: this.s.time };
     return { contact: this.contact, maxCompactness: r.maxCompactness };
@@ -1042,6 +1102,7 @@ export class World {
       this.contact = { a: this.specs[a].id, b: this.specs[b].id, time: this.s.time };
     }
     if (subset) this.integrator.reset();
+    this.writeTripTau();
     return { contact: this.contact, maxCompactness: this.maxCompactness() };
   }
 

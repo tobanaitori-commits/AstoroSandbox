@@ -120,12 +120,11 @@ describe('光害（ADR 0067）', () => {
   it('風景の初期値：都市は 0.8、水平線・高原と湖畔・森林は 0〜0.15（風景と空の明るさは別の値、ADR 0068）', () => {
     expect(defaultLightPollution('city')).toBe(LIGHT_POLLUTION_CITY);
     expect(LIGHT_POLLUTION_CITY).toBe(0.8);
-    for (const l of ['horizon', 'ocean', 'lake', 'forest', 'observatory', undefined] as const) {
+    for (const l of ['horizon', 'ocean', 'lake', 'forest', undefined] as const) {
       expect(defaultLightPollution(l)).toBeGreaterThanOrEqual(0);
       expect(defaultLightPollution(l)).toBeLessThanOrEqual(0.15);
     }
     expect(defaultLightPollution('ocean')).toBe(0);
-    expect(defaultLightPollution('observatory')).toBe(0);
   });
   it('空の明るさ（自然の夜空の何倍を足すか）：0 で 0、単調に増え、都市の初期値で約 18 倍（都市の郊外〜市街、Bortle 7）', () => {
     expect(lightPollutionSkyFactor(0)).toBe(0);

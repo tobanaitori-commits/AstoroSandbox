@@ -12,10 +12,10 @@ export interface StandSite {
 
 /**
  * 地上の風景（ADR 0034、ADR 0068 で再編）：地平線（遮るもののない平らな陸地）・水平線（360° の大海原）・
- * 高原と湖畔（3D 山並みと湖面の映り込み）・森林（3D 針葉樹林と開けた草地）・高地天文台（3D 天体観測ドーム・電波望遠鏡）・
- * 都市（3D ビル群・窓明かり・電波塔）。シェーダーの uLandscape 番号は LANDSCAPE_SHADER_INDEX で固定
+ * 高原と湖畔（3D 山並みと湖面の映り込み）・森林（3D 針葉樹林と開けた草地）・都市（3D ビル群・窓明かり・電波塔）。
+ * 高地天文台（番号 4）は削った（ADR 0097：風景ごとのシェーダーのコンパイルを減らす）。シェーダーの番号は LANDSCAPE_SHADER_INDEX で固定
  */
-export const LANDSCAPES = ['horizon', 'ocean', 'lake', 'forest', 'observatory', 'city'] as const;
+export const LANDSCAPES = ['horizon', 'ocean', 'lake', 'forest', 'city'] as const;
 export type Landscape = (typeof LANDSCAPES)[number];
 
 const LANDSCAPE_SHADER_INDEX: Record<Landscape, number> = {
@@ -23,7 +23,6 @@ const LANDSCAPE_SHADER_INDEX: Record<Landscape, number> = {
   lake: 1,
   forest: 2,
   city: 3,
-  observatory: 4,
   ocean: 5,
 };
 
@@ -38,8 +37,8 @@ export function withLandscape(s: StandSite, l: Landscape): StandSite {
   return { ...rest, landscape: l };
 }
 
-/** 古い風景の名前（ADR 0034）の読み替え：平原→地平線（書かない）・海→水平線・山頂→高原と湖畔・町→都市 */
-const LEGACY_LANDSCAPE: Record<string, Landscape> = { plain: 'horizon', sea: 'ocean', mountain: 'lake', town: 'city' };
+/** 古い風景の名前（ADR 0034）の読み替え：平原→地平線（書かない）・海→水平線・山頂→高原と湖畔・町→都市・高地天文台→地平線（ADR 0097） */
+const LEGACY_LANDSCAPE: Record<string, Landscape> = { plain: 'horizon', sea: 'ocean', mountain: 'lake', town: 'city', observatory: 'horizon' };
 
 function readLandscape(x: unknown): Landscape | undefined {
   if (typeof x !== 'string') return undefined;
@@ -59,6 +58,18 @@ export const STAND_SITE_RANGES = {
 } as const;
 
 export const DEFAULT_STAND_SITE: StandSite = { latDeg: 35, lonDeg: 0, altitudeM: 50 };
+
+/**
+ * 都市の風景ではビルの屋上に立つ（ユーザーの指摘 2026-12-19「手前に違和感、ビルの屋上みたいに」、ADR 0099）：屋上の高さ [m] と、
+ * その上の目の高さ [m]。シェーダーの CITY_ROOF（rockyShaders.ts）はこの値から作る
+ */
+export const CITY_ROOF_M = 90;
+export const CITY_EYE_ABOVE_ROOF_M = 1.7;
+
+/** 風景ごとの目の高さ [m]：都市は屋上の上より下にならない。ほかは高度のまま */
+export function landscapeEyeAltitudeM(altitudeM: number, landscape: Landscape | undefined): number {
+  return landscape === 'city' ? Math.max(altitudeM, CITY_ROOF_M + CITY_EYE_ABOVE_ROOF_M) : altitudeM;
+}
 
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 

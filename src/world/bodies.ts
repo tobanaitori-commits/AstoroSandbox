@@ -4,6 +4,7 @@
  * 単位系：太陽単位（units.ts）。静的なパラメータ（BodySpec）だけを持ち、半径・温度などの導出量は deriveBody でそのつど計算する。
  * 運動の状態（位置・速度）は World が SoA で持つ。
  */
+import { RING_KIND_MAX, packRingShaderParams, ringDefaults } from '../physics/ringSystems';
 import { STAR_MASS_RANGE, TRACK_MASSES, stellarStateAt, trackForMass, type StellarTrack } from '../physics/stellarEvolution';
 export { STAR_MASS_RANGE };
 import { EARTH_MASS, EARTH_RADIUS, GM_SUN_SI, JUPITER_MASS, JUPITER_RADIUS, KM, schwarzschildRadius } from './units';
@@ -54,11 +55,12 @@ export type BodySpec =
       radius: number;
       flattening: number;
       rotationHours: number;
+      /** 環の種類（ADR 0095）：0 なし・1 土星型・2 木星型・3 天王星型・4 海王星型 */
       ring: number;
       obliquityDeg: number;
       spinPhaseDeg: number;
       poleLonDeg: number;
-      /** 環の一般化パラメータ（ring === 1 かつ既定と違うときだけ保持）：内径比・外径比 [R_p]・光学的厚さの倍率・氷の割合 0〜1 */
+      /** 環の一般化パラメータ（環があり、環の種類の既定値（ringDefaults）と違うときだけ保持）：内径比・外径比 [R_p]・光学的厚さの倍率・氷の割合 0〜1 */
       ringInner?: number;
       ringOuter?: number;
       ringOpacity?: number;
@@ -257,7 +259,9 @@ export function clampSpec(s: BodySpec): BodySpec {
     }
     case 'planet': {
       const r = BODY_RANGES.planet;
-      const ring = flag(s.ring);
+      // 環の種類（ADR 0095）：0 なし・1 土星型・2 木星型・3 天王星型・4 海王星型（前の版の 0/1 の印はそのまま なし/土星型）
+      const ring = Number.isFinite(s.ring) ? Math.min(RING_KIND_MAX, Math.max(0, Math.round(s.ring))) : 0;
+      const rd = ringDefaults(ring);
       const out: BodySpec = {
         ...s,
         mass: clamp(s.mass, r.mass),
@@ -275,18 +279,19 @@ export function clampSpec(s: BodySpec): BodySpec {
         delete out.ringOpacity;
         delete out.ringIce;
       } else {
-        const inner = s.ringInner !== undefined && Number.isFinite(s.ringInner) ? clamp(s.ringInner, r.ringInner) : r.ringInner.default;
-        const outerRaw = s.ringOuter !== undefined && Number.isFinite(s.ringOuter) ? clamp(s.ringOuter, r.ringOuter) : r.ringOuter.default;
+        // 既定値は環の種類ごと（ringDefaults：実際の環の広がり）
+        const inner = s.ringInner !== undefined && Number.isFinite(s.ringInner) ? clamp(s.ringInner, r.ringInner) : rd.inner;
+        const outerRaw = s.ringOuter !== undefined && Number.isFinite(s.ringOuter) ? clamp(s.ringOuter, r.ringOuter) : rd.outer;
         const outer = Math.min(r.ringOuter.max, Math.max(inner + 0.08, outerRaw));
-        const opacity = s.ringOpacity !== undefined && Number.isFinite(s.ringOpacity) ? clamp(s.ringOpacity, r.ringOpacity) : r.ringOpacity.default;
-        const ice = s.ringIce !== undefined && Number.isFinite(s.ringIce) ? clamp(s.ringIce, r.ringIce) : r.ringIce.default;
-        if (Math.abs(inner - r.ringInner.default) > 1e-6) out.ringInner = inner;
+        const opacity = s.ringOpacity !== undefined && Number.isFinite(s.ringOpacity) ? clamp(s.ringOpacity, r.ringOpacity) : rd.opacity;
+        const ice = s.ringIce !== undefined && Number.isFinite(s.ringIce) ? clamp(s.ringIce, r.ringIce) : rd.ice;
+        if (Math.abs(inner - rd.inner) > 1e-6) out.ringInner = inner;
         else delete out.ringInner;
-        if (Math.abs(outer - r.ringOuter.default) > 1e-6) out.ringOuter = outer;
+        if (Math.abs(outer - rd.outer) > 1e-6) out.ringOuter = outer;
         else delete out.ringOuter;
-        if (Math.abs(opacity - r.ringOpacity.default) > 1e-6) out.ringOpacity = opacity;
+        if (Math.abs(opacity - rd.opacity) > 1e-6) out.ringOpacity = opacity;
         else delete out.ringOpacity;
-        if (Math.abs(ice - r.ringIce.default) > 1e-6) out.ringIce = ice;
+        if (Math.abs(ice - rd.ice) > 1e-6) out.ringIce = ice;
         else delete out.ringIce;
       }
       if (s.atmoPressure !== undefined && Number.isFinite(s.atmoPressure)) {
@@ -333,12 +338,22 @@ export function clampSpec(s: BodySpec): BodySpec {
   }
 }
 
-/** 惑星の環パラメータ [内径比, 外径比, 光学的厚さ倍率, 氷の割合] */
+/**
+ * シェーダーへ渡す惑星の環の 4 つの値 [内径比, 外径比, 光学的厚さ倍率, 氷の割合 + 2 × (種類 − 1)]（ADR 0095）。
+ * 書いていない値は環の種類の既定値（ringDefaults）。環のない惑星・惑星でない天体は土星型の既定値
+ */
 export function planetRingParams(s: BodySpec): [number, number, number, number] {
-  if (s.class !== 'planet') return [RING_DEFAULTS.inner, RING_DEFAULTS.outer, RING_DEFAULTS.opacity, RING_DEFAULTS.ice];
-  const inner = s.ringInner ?? RING_DEFAULTS.inner;
-  const outer = Math.max(inner + 0.08, s.ringOuter ?? RING_DEFAULTS.outer);
-  return [inner, outer, s.ringOpacity ?? RING_DEFAULTS.opacity, s.ringIce ?? RING_DEFAULTS.ice];
+  const kind = s.class === 'planet' && s.ring > 0 ? s.ring : 1;
+  const d = ringDefaults(kind);
+  if (s.class !== 'planet') return packRingShaderParams(kind, d.inner, d.outer, d.opacity, d.ice);
+  const inner = s.ringInner ?? d.inner;
+  const outer = Math.max(inner + 0.08, s.ringOuter ?? d.outer);
+  return packRingShaderParams(kind, inner, outer, s.ringOpacity ?? d.opacity, s.ringIce ?? d.ice);
+}
+
+/** 惑星に環があるか（ring は環の種類、0 はなし、ADR 0095） */
+export function hasRing(s: BodySpec): boolean {
+  return s.class === 'planet' && s.ring > 0;
 }
 
 /** 種類の既定のパラメータ */

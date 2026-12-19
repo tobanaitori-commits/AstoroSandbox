@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   altAzOf,
   jogRaDec,
+  jogCurve,
   jogSpanDeg,
   raDecFieldStep,
   decDegToDms,
@@ -140,9 +141,17 @@ describe('赤経・赤緯をホイールとスライダーで合わせる（ADR 
     expect(jogRaDec({ raDeg: 10, decDeg: 89.9 }, 1, 0).raDeg).toBeCloseTo(20, 9);
   });
 
-  it('jogSpanDeg: half range is five fields of view, bounded to [1′, 30°]', () => {
-    expect(jogSpanDeg(1.9)).toBeCloseTo((5 * 1.9) / 60, 12);
-    expect(jogSpanDeg(0.05)).toBeCloseTo(1 / 60, 12);
+  it('jogSpanDeg: half range is two fields of view, bounded to [10″, 30°]', () => {
+    expect(jogSpanDeg(1.9)).toBeCloseTo((2 * 1.9) / 60, 12);
+    expect(jogSpanDeg(0.05)).toBeCloseTo(10 / 3600, 12);
     expect(jogSpanDeg(60 * 20)).toBe(30);
+  });
+
+  it('jogCurve: cubic, odd, fine near the centre and full span at the ends', () => {
+    expect(jogCurve(0)).toBe(0);
+    expect(jogCurve(1)).toBe(1);
+    expect(jogCurve(-1)).toBe(-1);
+    expect(jogCurve(0.5)).toBeCloseTo(0.125, 12);
+    expect(jogCurve(-0.1)).toBeCloseTo(-0.001, 12);
   });
 });

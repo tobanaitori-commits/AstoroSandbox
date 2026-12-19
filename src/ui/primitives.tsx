@@ -2,8 +2,19 @@ import { useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { splitNote } from './note';
 import { isSectionOpen, parseSectionPrefs, SECTION_PREFS_KEY, withSection, type SectionPrefs } from './sectionPrefs';
+import { levelAtLeast, useUiPrefs, type DetailLevel } from './uiPrefs';
 
 /** HUD 共通の小さな UI 部品（Hud.tsx・CapturePanel.tsx で共有） */
+
+/**
+ * 選ばれているかの見た目（ADR 0103 追記）：どちらも半透明のガラス（btn-glass）。選ばれたものは水色を薄く透かして縁と字を光らせる。
+ * ツールバー・時間の帯・ToggleButton で同じものを使う
+ */
+export function choiceStateClass(active: boolean): string {
+  return active
+    ? 'btn-glass-on font-semibold'
+    : 'btn-glass text-slate-300 hover:border-cyan-200/30 hover:text-white hover:brightness-125';
+}
 
 export function Panel({
   title,
@@ -18,10 +29,10 @@ export function Panel({
 }) {
   return (
     <section
-      className={`pointer-events-auto rounded-md border border-slate-700/70 bg-slate-950/80 p-3 shadow-lg backdrop-blur-sm ${className}`}
+      className={`glass pointer-events-auto rounded-lg p-3 ${className}`}
     >
       <div className="mb-2 flex items-start justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">{title}</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-200">{title}</h2>
         {action}
       </div>
       {children}
@@ -45,11 +56,7 @@ export function ToggleButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`rounded border px-2 py-1 text-left text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-        active
-          ? 'border-cyan-400/80 bg-cyan-900/50 text-cyan-100'
-          : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-      }`}
+      className={`rounded-md border px-2 py-1 text-left text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${choiceStateClass(active)}`}
     >
       {children}
     </button>
@@ -77,7 +84,7 @@ export function ActionButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="rounded-full border border-slate-600 bg-slate-800/90 px-3 py-1 text-xs text-slate-100 transition-colors hover:border-sky-400/70 hover:bg-slate-700 active:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+      className="btn-glass rounded-md border px-3 py-1 text-xs text-slate-100 transition hover:border-cyan-200/40 hover:text-white hover:brightness-125 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40"
     >
       {children}
     </button>
@@ -92,7 +99,7 @@ export function DangerButton({ onClick, children, title, disabled = false }: { o
       onClick={onClick}
       title={title}
       disabled={disabled}
-      className="ml-auto rounded-full disabled:cursor-not-allowed disabled:opacity-40 border border-rose-500/60 bg-rose-950/40 px-3 py-1 text-xs text-rose-200 transition-colors hover:border-rose-400 hover:bg-rose-900/60"
+      className="ml-auto rounded-md disabled:cursor-not-allowed disabled:opacity-40 border border-rose-500/60 bg-rose-950/40 px-3 py-1 text-xs text-rose-200 transition-colors hover:border-rose-400 hover:bg-rose-900/60"
     >
       {children}
     </button>
@@ -240,18 +247,18 @@ export function Section({
     saveSectionPrefs(withSection(loadSectionPrefs(), id, next));
   };
   return (
-    <section className={`mt-2 rounded-md border border-l-4 border-slate-800 bg-slate-900/40 first:mt-0 ${sectionTone(id)}`}>
+    <section className={`mt-2 rounded-lg border border-l-4 border-white/[0.07] bg-slate-900/45 first:mt-0 ${sectionTone(id)}`}>
       <button
         type="button"
         aria-expanded={open}
         onClick={toggle}
-        className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-semibold text-slate-200 hover:bg-slate-800/60"
+        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-slate-100 hover:bg-slate-800/60"
       >
         <span className={`inline-block w-3 text-[10px] text-slate-500 transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
         <span className="flex-1">{title}</span>
         {summary !== undefined && <span className="truncate text-[11px] font-normal text-slate-400">{summary}</span>}
       </button>
-      {open && <div className="border-t border-slate-800/80 px-2 pb-2 pt-1">{children}</div>}
+      {open && <div className="border-t border-white/[0.06] px-2 pb-2 pt-1">{children}</div>}
     </section>
   );
 }
@@ -294,5 +301,31 @@ export function PresetSelect({
         ))}
       </select>
     </label>
+  );
+}
+
+/**
+ * 隠している設定の案内（ADR 0104 追記 2、ユーザーの指摘 2026-12-20「最小設定にしていると『これだけしか出来ないのか』と離脱されるかも」）：
+ * いまの段が min より下のとき、隠した場所に「ここで何ができるか」と、その段へ切り替えるボタンを出す
+ */
+export function MoreHint({ min, textKey }: { min: DetailLevel; textKey: string }) {
+  const { t } = useI18n();
+  const { detail, setDetail } = useUiPrefs();
+  if (levelAtLeast(detail, min)) return null;
+  return (
+    <div className="mt-2 flex items-center gap-2 rounded-lg border border-dashed border-cyan-300/30 bg-cyan-400/5 px-2.5 py-2">
+      <p className="min-w-0 flex-1 text-[11px] leading-snug text-slate-300">
+        <span aria-hidden="true">✨ </span>
+        {t(textKey)}
+      </p>
+      <button
+        type="button"
+        onClick={() => setDetail(min)}
+        title={t(`ui.detail.${min}Hint`)}
+        className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] transition ${choiceStateClass(false)}`}
+      >
+        {t('ui.detail.switchTo', { level: t(`ui.detail.${min}`) })}
+      </button>
+    </div>
   );
 }

@@ -115,7 +115,7 @@ export function SidePanel({ layout, tabs, t }: { layout: SideLayout; tabs: reado
         onClick={() => layout.setCollapsed(false)}
         title={t('hud.side.expand')}
         aria-label={t('hud.side.expand')}
-        className="pointer-events-auto absolute right-0 top-0 h-9 rounded-bl-md border-b border-l border-slate-600 bg-slate-900/90 text-sm text-slate-200 hover:border-cyan-400/70 hover:text-white"
+        className="glass pointer-events-auto absolute right-0 top-0 h-9 rounded-bl-lg text-sm text-slate-200 hover:border-cyan-300/60 hover:text-white"
         style={{ width: SIDE_COLLAPSED_WIDTH }}
       >
         ◂ {t('hud.side.expandShort')}
@@ -126,7 +126,7 @@ export function SidePanel({ layout, tabs, t }: { layout: SideLayout; tabs: reado
   return (
     <aside
       aria-label={t('hud.side.label')}
-      className="pointer-events-auto absolute bottom-0 right-0 top-0 flex flex-col border-l border-slate-700/70 bg-slate-950/85 shadow-lg backdrop-blur-sm"
+      className="glass pointer-events-auto absolute bottom-0 right-0 top-0 flex flex-col !border-y-0 !border-r-0"
       style={{ width: layout.width }}
     >
       {/* 左の端の取っ手：ドラッグで幅を変える、ダブルクリックで既定の幅 */}
@@ -158,7 +158,7 @@ export function SidePanel({ layout, tabs, t }: { layout: SideLayout; tabs: reado
         }}
         onDoubleClick={() => layout.setWidth(SIDE_WIDTH_DEFAULT, true)}
       />
-      <div className="flex shrink-0 border-b border-slate-700/70 bg-slate-900/80">
+      <div className="flex shrink-0 border-b border-white/10 bg-slate-950/30">
         <div role="tablist" className="flex min-w-0 flex-1">
           {tabs.map((tab) => (
             <button
@@ -167,10 +167,10 @@ export function SidePanel({ layout, tabs, t }: { layout: SideLayout; tabs: reado
               role="tab"
               aria-selected={tab.id === active?.id}
               onClick={() => selectTab(tab.id)}
-              className={`h-9 min-w-0 flex-1 whitespace-nowrap border-b-2 border-r border-r-slate-800 px-0.5 text-xs transition-colors last:border-r-0 ${
+              className={`h-9 min-w-0 flex-1 whitespace-nowrap border-b-2 px-0.5 text-xs transition-colors ${
                 tab.id === active?.id
-                  ? 'border-cyan-400 bg-cyan-950/30 text-slate-100'
-                  : 'border-transparent text-slate-400 hover:bg-slate-800/50 hover:text-slate-100'
+                  ? 'border-cyan-300 bg-cyan-400/10 font-semibold text-white'
+                  : 'border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-100'
               }`}
             >
               {tab.label}
@@ -182,7 +182,7 @@ export function SidePanel({ layout, tabs, t }: { layout: SideLayout; tabs: reado
           onClick={() => layout.setCollapsed(true)}
           title={t('hud.side.collapse')}
           aria-label={t('hud.side.collapse')}
-          className="h-9 w-8 shrink-0 border-l border-slate-700/70 text-xs text-slate-400 hover:text-slate-100"
+          className="h-9 w-8 shrink-0 border-l border-white/10 text-xs text-slate-400 hover:text-slate-100"
         >
           ▸
         </button>

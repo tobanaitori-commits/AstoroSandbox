@@ -6,11 +6,12 @@ import { periodDays } from '../../physics/binaryEvolution';
 import { fastForwardTransfer, transferForecast, type TransferPlan } from '../../world/transferEvolution';
 import { GwChirpAudio } from '../../audio/gwChirpAudio';
 import { BH_MERGE_SEPARATION_GM, circularStrain, petersMergeTime } from '../../physics/bhMerger';
-import { choosePrimaries, orbitPolyline } from '../../physics/orbitPath';
+import { choosePrimaries, orbitPolyline, trailAnchors, trailKeepFrom } from '../../physics/orbitPath';
 import { ORBIT_MAX_E, orbitalElementsToState, stateToOrbitalElements, wrapDeg360 } from '../../physics/keplerOrbit';
 import { CLOUD_AMOUNT_DEFAULT, standSiteBody } from '../../render/rocky/cloudAmount';
-import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
-import { DEFAULT_OVERLAY, SkyOverlay, type OverlayFrame, type OverlayOptions } from '../../render/sandbox/skyOverlay';
+import { WEATHER_DEFAULT, isWeatherKind, weatherParams, type WeatherKind } from '../../render/rocky/weather';
+import { DEFAULT_STAND_SITE, clampStandSite, type StandSite, LANDSCAPES, landscapeEyeAltitudeM, landscapeIndex, withLandscape, type Landscape } from '../../world/standSite';
+import { DEFAULT_OVERLAY, SkyOverlay, type OverlayFrame, type OverlayOptions, type RulerFrame } from '../../render/sandbox/skyOverlay';
 import { NeutrinoView, gwColor, type NeutrinoFrame, type NeutrinoSource } from '../../render/sandbox/neutrinoView';
 import { ALL_SKY_NAMES, loadAllSky, sampleAllSky, type AllSkyMap, type AllSkyName } from '../../render/sandbox/allSkyMaps';
 import { gwDetectorBand, gwDisplayLevel, gwFrequencyHz, gwPairs, gwStrainAmplitude, gwWavelength } from '../../physics/gravitationalWaveSky';
@@ -126,8 +127,10 @@ import { FWHM_PER_SIGMA, clampScopeExposureEv, clampTelescope, defaultTelescope,
 import { airyRings, scopePsfPost, seeingJitter, spiderSpikes, tiltSigmaArcsec, tiltTimeS } from '../../physics/telescopePsf';
 import { AU_KM } from '../../physics/cometImpact';
 import { entrySummary } from '../../physics/atmosphericEntry';
+import { withRingAid } from '../../physics/ringSystems';
 import { BODY_CLASSES, PLANET_ATMO_KEYS, PLANET_MAG_KEYS, PLANET_RING_KEYS, clampSpec, defaultSpec, replacementSpec, starAgeRange, type BodyClass, type BodySpec, type NewBodySpec } from '../../world/bodies';
 import { DEFAULT_BH_WATCH_RADIUS_RS, bodySurfaceClockRate, type BodyClockResult } from '../../world/bodyClock';
+import { G0, JULIAN_YEAR_S, LIGHT_YEAR_M, apparentDirection, observerBoost, type ObserverBoost } from '../../physics/relativisticTrip';
 import { METEOR_BOOST_MAX, VIEW_FOV_RANGE, parseEpoch, parseScene, serializeScene, type SceneDisplay, type SceneImpact, type SceneDoc, type Vec3 } from '../../world/scene';
 import { SOLAR_GROUP_KEYS, solarSystemScene, type SolarGroups } from '../../world/solarSystem';
 import { mergeCustomEditsIntoSolarDoc, type CustomBodySnapshot, type SolarCustomEdits } from '../../world/solarPreserve';
@@ -151,13 +154,14 @@ import {
 import { buildClockSet, clockRowsState, clocksAutoRate, clocksNow, type ClockNow, type ClockSet, type SceneClock } from '../../world/sceneClocks';
 import { nextProbeTick } from '../../render/raytracer/clockBeacons';
 import { CloseView } from '../../render/sandbox/closeView';
-import { GAS_FLOAT_M, chooseCloseBody, closeKindOf, inViewCone, scopeCloseZoom, defaultPlanetAurora, isGasGiant, isSunLike, closeViewParams, knownMoonOf, prewarmRegimeOrder, rockyEyeHeight, rockyStandPose, siteFromDirection, spinAxisOf, planetMapOf, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight, type PlanetMap } from '../../render/sandbox/closeRouting';
+import { GAS_FLOAT_M, chooseCloseBody, closeKindOf, closeOverlayWanted, inViewCone, scopeCloseZoom, defaultPlanetAurora, isGasGiant, isSunLike, closeViewParams, knownMoonOf, prewarmPlan, type PrewarmItem, rockyEyeHeight, rockyStandPose, siteFromDirection, spinAxisOf, planetMapOf, standKindOf, sunCloseBand, sunCloseMode, type PlanetLight, type PlanetMap } from '../../render/sandbox/closeRouting';
 import { encodeCompileWhat, type CompileWhat, type DrawableStatus } from '../../render/progressiveLayers';
 import { aberrationCameraForward, lightTimePosition } from '../../core/retardedTime';
 import { ATMOSPHERE_STEPS } from '../../render/atmosphere/atmosphereGlsl';
 import { eclipseOccluders, eclipseVisibility } from '../../physics/eclipse';
 import { DEFAULT_PROBE_STD_MAG, SATELLITE_STD_MAG, absoluteMagnitude, hgPhase, lambertPhase, reflectedMagnitude, satelliteMagnitude, type PhaseLaw } from '../../physics/apparentMagnitude';
-import { EYE_HEIGHT } from '../../render/sun/sunLayout';
+import { EYE_HEIGHT, GLOBAL_SPOTS, SURFACE_CATALOG } from '../../render/sun/sunLayout';
+import { GRS_WIDTH_KM, RULER_REF_IDS, chooseRulerRef, formatRulerKm, formatRulerRatio, offsetFromPosition, grsBodyDir, refById, rulerRatio, spotBodyDir, type RulerRefId } from '../../render/sandbox/sizeRuler';
 import {
   BAND_EXPOSURE as SUN_BAND_EXPOSURE,
   OFFLINE_QUALITY as SUN_OFFLINE_QUALITY,
@@ -187,6 +191,14 @@ import { DragSession } from './drag';
 /** 風景（海・山並み・町・天文台）を置かない区分：ガス惑星・氷惑星の雲頂だけ（大気なし・岩石天体でも風景を選べる） */
 function noLandscape(regime: PlanetRegime | undefined): boolean {
   return regime === 'gas' || regime === 'ice';
+}
+
+/**
+ * 地表に立つときの風景のシェーダーの番号（ADR 0054 追記 2：風景ごとに別のプログラム）。
+ * 彗星の核・ガス惑星と氷惑星の雲頂には風景を置かないので 0（地平線）
+ */
+function standLandIndex(regime: PlanetRegime | undefined, nucleus: boolean, landscape: Landscape | undefined): number {
+  return nucleus || noLandscape(regime) ? 0 : landscapeIndex(landscape);
 }
 
 const PROBE_LOCAL = {
@@ -304,6 +316,7 @@ interface RealtimeBackup {
   lastAdvance: FrameAdvance;
   compactness: number;
   trails: Map<number, number[]>;
+  trailAnchor: Map<number, number>;
   trailClock: number;
   trailsCurrent: boolean;
   selectedId: number | null;
@@ -368,6 +381,8 @@ class SandboxExperiment implements ExperimentModule {
   private circularApprox = false;
 
   private readonly trails = new Map<number, number[]>();
+  /** 軌跡の基準の天体（ADR 0100）：衛星は親に対する位置で記録する（−1 または無しは慣性系） */
+  private readonly trailAnchor = new Map<number, number>();
   private trailClock = 0;
   private trailVersion = -1;
 
@@ -382,9 +397,25 @@ class SandboxExperiment implements ExperimentModule {
   private close: CloseView | null = null;
   /** 裏の先回りコンパイルを始めるまでに描いたフレーム数（ADR 0053 追記 2） */
   private prewarmFrames = 0;
+  /** 先回りでコンパイルした地表の空の風景 */
+  private prewarmLand: Landscape | null = null;
   private closeId: number | null = null;
-  /** 白色矮星の近接描画に地球の大きさを重ねる（display.earthCompare） */
-  private earthCompare = false;
+  /**
+   * 大きさの物差し（ADR 0108、display.sizeRuler）：null は切。ref は物差し（auto は天体・模様の大きさから選ぶ）、
+   * at は天体全体（body）か模様（feature：黒点・大赤斑・プロミネンス）か
+   */
+  private sizeRuler: { ref: 'auto' | RulerRefId; at: 'body' | 'feature' } | null = null;
+  /**
+   * ドラッグで動かした物差しの位置（ADR 0108 追記）：比べる相手（key = 天体の id と、天体全体か模様の種類）ごと。
+   * u, v は天体・模様の画面の半径を単位にした中心からのずれ。比べる相手が替われば自動の置き方に戻る
+   */
+  private rulerOffset: { key: string; u: number; v: number } | null = null;
+  /** 今のフレームの物差しの比べる相手（rulerFrame が書く） */
+  private rulerKey: string | null = null;
+  /** 物差しをつかんでいるとき：つかんだ点から物差しの中心へのずれ [device px] */
+  private rulerDrag: { dx: number; dy: number; key: string } | null = null;
+  /** 近接描画の模様の位置を物差しで拾うための、最後に描いた近接描画の値（renderClose が書く） */
+  private closeLook: { id: number; view: string; map: string | null; spinAxis: readonly number[]; gasAngle: number; oblate: number; sunRotation: number; spots: boolean } | null = null;
   /** 近接描画の表面の演出の時計 [s]（compact-objects と同じく step の dt を足す。撮影でも決定的） */
   private closeClock = 0;
   /** 太陽の近接描画（ADR 0025）：黒点・コロナ・断面・探針の半径 r/R・光子の酔歩を始めた時計・光球に立つ恒星 */
@@ -394,6 +425,8 @@ class SandboxExperiment implements ExperimentModule {
   private probeRadius = 0.5;
   /** 岩石惑星の雲の量（0〜1、既定 0.5 = 気候のまま） */
   private cloudAmount = CLOUD_AMOUNT_DEFAULT;
+  /** 天気の選択（ADR 0094） */
+  private weather: WeatherKind = WEATHER_DEFAULT;
   /**
    * 太陽のフィルター：日食グラス（ADR 0060、白色光を 10⁻⁵ に）と Hα（ADR 0089、線の中心だけ）。地表に立つときだけ効く
    * （宇宙で Hα を選ぶと、近くで描く太陽を Hα の帯域で描く）。保存しない（目を守る道具なので、開くたびに外した状態から）
@@ -649,12 +682,13 @@ class SandboxExperiment implements ExperimentModule {
     this.spacetimeSheet = doc.display?.spacetimeSheet ?? false;
     this.spacetimeRays = doc.display?.spacetimeRays ?? true;
     this.spacetimeVisualTime = 0;
-    this.earthCompare = doc.display?.earthCompare ?? false;
+    this.sizeRuler = doc.display?.sizeRuler ? { ...doc.display.sizeRuler } : doc.display?.earthCompare ? { ref: 'earth', at: 'body' } : null;
     this.spots = doc.display?.spots ?? true;
     this.corona = doc.display?.corona ?? true;
     this.starInterior = doc.display?.starInterior ?? false;
     this.probeRadius = doc.display?.probeRadius ?? 0.5;
     this.cloudAmount = doc.display?.cloudAmount ?? CLOUD_AMOUNT_DEFAULT;
+    this.weather = doc.display?.weather ?? WEATHER_DEFAULT;
     this.cme = doc.cme ? { ...doc.cme } : null;
     this.stormCache = null;
     const ak = doc.display?.auroraKp;
@@ -967,8 +1001,23 @@ class SandboxExperiment implements ExperimentModule {
       const r = [this.camPos[0] - bp[0], this.camPos[1] - bp[1], this.camPos[2] - bp[2]];
       return [v[0] + w * (axis[1] * r[2] - axis[2] * r[1]), v[1] + w * (axis[2] * r[0] - axis[0] * r[2]), v[2] + w * (axis[0] * r[1] - axis[1] * r[0])];
     }
-    if (this.focusId !== null && this.world.indexOf(this.focusId) >= 0) return [...this.world.velocity(this.focusId)] as Vec3;
+    // 往復の宇宙船を追っているときは、光行差を画素ごとの厳密な式で全天の背景に入れる（relativisticBoost）。1 次のカメラの傾きは使わない
+    if (this.focusId !== null && this.world.indexOf(this.focusId) >= 0) {
+      if (this.relativisticBoost()) return [0, 0, 0];
+      return [...this.world.velocity(this.focusId)] as Vec3;
+    }
     return [0, 0, 0];
+  }
+
+  /**
+   * 動く観測者の全天の背景（ADR 0102 追記）：往復の宇宙船を追っているとき、親（地球）に対する速さの光行差とドップラー効果。
+   * 星は太陽の静止系で止まっているとみなし、地球の公転（10⁻⁴ c）は省く [APPROXIMATION]。動いていなければ null
+   */
+  private relativisticBoost(): ObserverBoost | null {
+    if (this.focusId === null || this.standBody() || this.observer) return null;
+    const info = this.world.tripInfo(this.focusId);
+    if (!info || info.state.beta === 0) return null;
+    return observerBoost(info.dir, info.state.beta, info.state.gamma);
   }
 
   private target(): Float64Vec3 {
@@ -1432,9 +1481,17 @@ class SandboxExperiment implements ExperimentModule {
         if (typeof v === 'boolean') this.spacetimeRays = v;
         this.resetMotion();
         return;
-      case 'earthCompare':
-        if (typeof v === 'boolean') this.earthCompare = v;
-        this.post?.resetHistory();
+      case 'sizeRuler':
+        if (typeof v === 'boolean') this.sizeRuler = v ? (this.sizeRuler ?? { ref: 'auto', at: 'body' }) : null;
+        return;
+      case 'sizeRulerRef':
+        if (this.sizeRuler && (v === 'auto' || (typeof v === 'string' && (RULER_REF_IDS as readonly string[]).includes(v)))) this.sizeRuler = { ...this.sizeRuler, ref: v as 'auto' | RulerRefId };
+        return;
+      case 'sizeRulerAt':
+        if (this.sizeRuler && (v === 'body' || v === 'feature')) this.sizeRuler = { ...this.sizeRuler, at: v };
+        return;
+      case 'sizeRulerReset':
+        this.rulerOffset = null;
         return;
       case 'spots':
         if (typeof v === 'boolean') this.spots = v;
@@ -1542,6 +1599,14 @@ class SandboxExperiment implements ExperimentModule {
         return;
       case 'cloudAmount':
         if (typeof v === 'number' && Number.isFinite(v)) this.cloudAmount = Math.max(0, Math.min(1, v));
+        this.post?.resetHistory();
+        return;
+      case 'weather':
+        // 天気を選ぶと雲の量のスライダーもその天気の値に（あとからスライダーで調整できる）
+        if (isWeatherKind(v)) {
+          this.weather = v;
+          this.cloudAmount = weatherParams(v).cloudAmount;
+        }
         this.post?.resetHistory();
         return;
       case 'probeRadius':
@@ -2262,7 +2327,9 @@ class SandboxExperiment implements ExperimentModule {
   /** 立つ高度 [m]：ガス惑星・氷惑星では雲頂の上に GAS_FLOAT_M 浮かぶ（ADR 0058、雲の海を見渡す高さ） */
   private standAltitudeM(): number {
     const b = this.standOn !== null ? this.world.body(this.standOn) : undefined;
-    return this.site.altitudeM + (b && isGasGiant(b.spec) ? GAS_FLOAT_M : 0);
+    if (b && isGasGiant(b.spec)) return this.site.altitudeM + GAS_FLOAT_M;
+    // 都市はビルの屋上に立つ（ADR 0099）
+    return landscapeEyeAltitudeM(this.site.altitudeM, this.site.landscape);
   }
 
   private stepDescent(ctx: EngineContext, dt: number): void {
@@ -2787,6 +2854,14 @@ class SandboxExperiment implements ExperimentModule {
     this.hasPrev = true;
   }
 
+  /** 軌跡を付ける位置（ADR 0100）：衛星は親の見える位置、ほかは原点（null） */
+  private trailOriginOf(id: number): [number, number, number] | null {
+    const a = this.trailAnchor.get(id) ?? -1;
+    if (a < 0 || !this.world.body(a)) return null;
+    const c = this.seenPos(a);
+    return [c[0], c[1], c[2]];
+  }
+
   private sampleTrails(dT: number, T: number): void {
     if (this.trailVersion !== this.world.version) {
       // 配置が変わったら軌跡を描き直す（元に戻す・置き直しで線が飛ばないように）
@@ -2797,14 +2872,27 @@ class SandboxExperiment implements ExperimentModule {
     this.trailClock += dT;
     if (this.trailClock < every && this.trails.size > 0) return;
     this.trailClock = 0;
-    for (const b of this.world.bodies) {
+    // 衛星は親に対する位置で（ADR 0100）：太陽の基準では親の公転で引き伸ばされたらせんになり、衛星のそばで乱れた線に見えた
+    const bodies = this.world.bodies;
+    const anchors = trailAnchors(choosePrimaries(bodies.map((b) => ({ mass: b.derived.mass, pos: this.world.position(b.spec.id) as [number, number, number] }))));
+    bodies.forEach((b, i) => {
       const id = b.spec.id;
       const p = this.world.position(id);
+      const anchor = anchors[i] >= 0 ? bodies[anchors[i]].spec.id : -1;
       let tr = this.trails.get(id);
+      // 基準が変わったら（影響圏を出入りした）描き直す
+      if (tr && (this.trailAnchor.get(id) ?? -1) !== anchor) tr = undefined;
       if (!tr) this.trails.set(id, (tr = []));
-      tr.push(p[0], p[1], p[2]);
+      this.trailAnchor.set(id, anchor);
+      const o = anchor >= 0 ? this.world.position(anchor) : null;
+      tr.push(p[0] - (o ? o[0] : 0), p[1] - (o ? o[1] : 0), p[2] - (o ? o[2] : 0));
       if (tr.length > 3 * TRAIL_POINTS) tr.splice(0, tr.length - 3 * TRAIL_POINTS);
-    }
+      // 衛星は親のまわり 1 周まで（ADR 0100 追記）：何十周もの輪が重なると足し合わせで白く飽和し、太い帯に見えた
+      if (o) {
+        const k = trailKeepFrom(tr, 2 * Math.PI);
+        if (k > 0) tr.splice(0, 3 * k);
+      }
+    });
   }
 
   // ── カメラの操作（ADR 0031）────────────────────────────────
@@ -2978,6 +3066,7 @@ class SandboxExperiment implements ExperimentModule {
         radius: b.derived.radius * (act ? act.pulseRadiusFactor : 1),
         teffK: b.derived.teffK,
         trail: this.trails.get(b.spec.id) ?? [],
+        trailOrigin: this.trailOriginOf(b.spec.id),
         orbit: orbits?.[i] ?? [],
         highlight: !capture && b.spec.id === this.hoverId,
         look: b.spec.class === 'planet' && b.derived.teffK === null ? this.spaceLook(b.spec.id) : undefined,
@@ -3098,7 +3187,7 @@ class SandboxExperiment implements ExperimentModule {
       this.spaceLookCache.map.set(id, c);
     }
     const t = this.world.time * T0_SECONDS;
-    return { look: c.look, axis: c.axis, ring: c.ring, ringParams: c.ringParams, spin: ((2 * Math.PI * t) / c.periodS + c.phase0) % (2 * Math.PI), seed: id };
+    return { look: c.look, axis: c.axis, ring: c.ring, ringParams: withRingAid(c.ringParams, this.spaceExaggerate()), spin: ((2 * Math.PI * t) / c.periodS + c.phase0) % (2 * Math.PI), seed: id };
   }
 
   /**
@@ -3154,8 +3243,36 @@ class SandboxExperiment implements ExperimentModule {
     this.configurePost(post);
     // 最初の読み込みのあと、岩石惑星の地表のシェーダーを地球の区分から順に裏でコンパイルする（ADR 0053 追記 2）。
     // 読み込みの完了は最初の描画のあとに出るので、数フレーム描いて画面が出てから始める
-    if (this.close && !ctx.capture && !this.close.prewarmDone && ++this.prewarmFrames >= PREWARM_AFTER_FRAMES) {
-      this.close.prewarm(ctx.renderer, post.sceneTarget, this.rockyRegimes());
+    // 風景ごとに別のプログラムなので（ADR 0054 追記 2）、風景を替えたらその風景の分を先回りし直す
+    const prewarmLand = this.site.landscape ?? 'horizon';
+    if (this.close && !ctx.capture && (this.close.prewarmDone ? this.prewarmLand !== prewarmLand : ++this.prewarmFrames >= PREWARM_AFTER_FRAMES)) {
+      // 最初は世界の全部の天体（岩石惑星 → ガス惑星 → 矮星・太陽、ADR 0054 追記 3）、
+      // 風景を替えたときは立っている天体（なければ計画の先頭の地表）の地表の空だけ（ほかの区分は近づいたときに）
+      const first = !this.close.prewarmDone;
+      this.prewarmLand = prewarmLand;
+      const plan = this.prewarmPlan();
+      let items: PrewarmItem[] = plan;
+      if (!first) {
+        const standId = this.standBody()?.id;
+        const stand = standId !== undefined ? this.closeViewOf(standId).stand : null;
+        const own = stand?.view === 'rocky' && stand.regime ? ({ kind: 'rockyStand', regime: stand.regime, land: stand.land } as const) : null;
+        const firstStand = plan.find((p) => p.kind === 'rockyStand');
+        items = own ? [own] : firstStand ? [firstStand] : [];
+      }
+      // ほかの風景も、今の風景の分の後ろに順に積む（ユーザーの要望 2026-12-19「アイコンは緑なのに風景は選ばれるまで行わないのは無駄」、ADR 0054 追記 3）。
+      // 区分の順（地球が先）に、その区分のほかの風景を LANDSCAPES の順で。既に積んだ・済んだ材質は closeView が除く
+      const seen = new Set(items.map((it) => JSON.stringify(it)));
+      for (const p of plan) {
+        if (p.kind !== 'rockyStand') continue;
+        for (const l of LANDSCAPES) {
+          const it: PrewarmItem = { kind: 'rockyStand', regime: p.regime, land: standLandIndex(p.regime, false, l) };
+          const key = JSON.stringify(it);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          items = [...items, it];
+        }
+      }
+      this.close.prewarm(ctx.renderer, post.sceneTarget, items);
     }
     // 望遠鏡で見る暗い星の星表（Tycho-2、約 12 MB、ADR 0091）は初めてのぞいたときに読む（2 回目からは読み済みの約束を返すだけ）
     if (this.scopeOn) void loadDeepStars();
@@ -3196,7 +3313,7 @@ class SandboxExperiment implements ExperimentModule {
       this.drawOverlay();
       return;
     }
-    if (this.close && this.closeId !== null && this.scopeCloseOverlay()) {
+    if (this.close && this.closeId !== null && this.closeOverlay(!!ctx.capture)) {
       this.renderScopeClose(ctx, raster, w, h, j);
       post.render(ctx.renderer, this.motion);
       this.drawOverlay();
@@ -3398,6 +3515,7 @@ class SandboxExperiment implements ExperimentModule {
             };
           })
       : [];
+    const boost = this.relativisticBoost();
     this.overlay.draw({
       camera: this.camera,
       local: this.standBody()?.kind === 'probe' ? null : this.standLocal,
@@ -3408,7 +3526,121 @@ class SandboxExperiment implements ExperimentModule {
       fieldLines: this.overlayOpts.magneticField ? this.fieldLineFrame() : undefined,
       // 望遠鏡の倒立像（後処理で 180° 回す）に名前の位置を合わせる（ユーザーの指摘 2026-12-19：ガリレオ衛星の名前がずれた）
       flip: this.scopeOn && !this.scopeErect,
+      skyDir: boost ? (d) => apparentDirection(d, boost) : undefined,
+      ruler: this.rulerFrame(lang),
     });
+  }
+
+  /**
+   * 大きさの物差し（ADR 0108）：近接描画の天体（なければ追っている天体）の横に、同じ距離に置いた物差しを描く。
+   * 模様と比べるとき（光球に立つときはいつも）は、見えている黒点・大赤斑・プロミネンスのうち大きく正面に近いものの横に置く。
+   * 宇宙から見るとき（と光球に立つとき）だけ。地表に立つときは出さない
+   */
+  private rulerFrame(lang: Language): RulerFrame | undefined {
+    this.rulerKey = null;
+    const sr = this.sizeRuler;
+    if (!sr) return undefined;
+    const id = this.closeId ?? this.focusId;
+    if (id === null || this.hidden.has(id)) return undefined;
+    const b = this.world.body(id);
+    if (!b) return undefined;
+    const stand = this.standBody();
+    const onSun = stand?.id === id && stand.kind === 'sun';
+    if (stand && !onSun) return undefined;
+    const t = (key: string, vars?: Record<string, string | number>) => translate(lang, `sandbox.ruler.${key}`, vars);
+    const cam = this.camPos;
+    const pa = this.pixelAngle();
+    const R = b.derived.radius;
+    const name = b.spec.name ? displayBodyName(b.spec.name, lang) : translate(lang, `sandbox.classes.${b.spec.class}`);
+    const lines: string[] = [];
+    let target: { pos: readonly number[]; circleKm: number; lengthKm: number; what: string; label?: string; key?: string } | null = null;
+    if (sr.at === 'feature' || onSun) {
+      const f = this.rulerFeature(id, onSun);
+      if (f && 'pos' in f) target = { pos: f.pos, circleKm: f.circleKm, lengthKm: f.lengthKm, what: t(`feature.${f.key}.what`), label: t(`feature.${f.key}.label`), key: f.key };
+      else if (onSun) return undefined;
+      else lines.push(f ? t('featureHidden', { feature: t(`feature.${f.hidden}.name`) }) : t('noFeature'));
+    }
+    target ??= { pos: this.seenPos(id), circleKm: R / KM, lengthKm: (2 * R) / KM, what: t('bodyDiameter', { name }) };
+    const v = [target.pos[0] - cam[0], target.pos[1] - cam[1], target.pos[2] - cam[2]];
+    const d = Math.hypot(v[0], v[1], v[2]);
+    if (!(d > 0)) return undefined;
+    const ref = sr.ref === 'auto' ? chooseRulerRef(target.lengthKm / 2) : refById(sr.ref);
+    const x = rulerRatio(target.lengthKm, ref);
+    const key = `${id}:${target.key ?? 'body'}`;
+    this.rulerKey = key;
+    const off = this.rulerOffset && this.rulerOffset.key === key ? { u: this.rulerOffset.u, v: this.rulerOffset.v } : null;
+    lines.unshift(t(`ref.${ref.id}`), t('compare', { what: target.what, len: formatRulerKm(target.lengthKm, lang), ref: t(`short.${ref.id}`), x: formatRulerRatio(x, lang) }));
+    return {
+      target: { dir: v, radiusPx: Math.asin(Math.min(1, (target.circleKm * KM) / d)) / pa },
+      feature: target.label ? { label: target.label } : undefined,
+      ref,
+      pxPerKm: KM / (d * pa),
+      lines,
+      tooBig: t('tooBig', { ref: t(`short.${ref.id}`) }),
+      offset: off,
+    };
+  }
+
+  /**
+   * 物差しで比べる模様（ADR 0108）：太陽に似た恒星の黒点（俯瞰、sunLayout の GLOBAL_SPOTS を模様の自転で回した位置）、
+   * 木星の大赤斑（地図の位置を自転で回した位置）、光球に立つときのプロミネンス（太陽の表面の目録）。
+   * 見えている（カメラの側を向き、画面の中にある）もののうち、大きさ × 正面への近さが最大のもの。位置はワールド座標。
+   * 模様はあるがどれも見えていなければ { hidden: 模様の種類 }、この天体に比べる模様がなければ null
+   */
+  private rulerFeature(id: number, onSun: boolean): { pos: number[]; circleKm: number; lengthKm: number; key: string } | { hidden: string } | null {
+    const b = this.world.body(id);
+    const look = this.closeLook;
+    if (!b || this.closeId !== id || !look || look.id !== id) return null;
+    const C = this.seenPos(id);
+    const R = b.derived.radius;
+    const cam = this.camPos;
+    const tilt = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(look.spinAxis[0], look.spinAxis[1], look.spinAxis[2]).normalize());
+    const toWorld = (q: readonly number[]) => {
+      const w = new THREE.Vector3(q[0], q[1], q[2]).applyQuaternion(tilt);
+      return [w.x, w.y, w.z];
+    };
+    const cands: { pos: number[]; normal: number[]; circleKm: number; lengthKm: number; key: string }[] = [];
+    const add = (normal: number[], lift: number, circleKm: number, lengthKm: number, key: string) => {
+      const l = Math.hypot(normal[0], normal[1], normal[2]) || 1;
+      const n = [normal[0] / l, normal[1] / l, normal[2] / l];
+      cands.push({ pos: [C[0] + R * lift * normal[0], C[1] + R * lift * normal[1], C[2] + R * lift * normal[2]], normal: n, circleKm, lengthKm, key });
+    };
+    const rKm = R / KM;
+    if (onSun) {
+      // 光球に立つ：目録のプロミネンスは日面の向きのまま（closeView の setSite：足元の系への回転が toBody なので、ワールドの向きと同じ）
+      for (const a of SURFACE_CATALOG.arches) {
+        if (a.kind === 'crown') continue;
+        add([...a.dir], 1 + a.height / 2, Math.max(a.halfSpan, a.height / 2) * rKm, a.height * rKm, 'prominence');
+      }
+    } else if (look.view === 'sun' && look.spots) {
+      for (const sp of GLOBAL_SPOTS) add(toWorld(spotBodyDir(sp, look.sunRotation)), 1, sp[3] * rKm, 2 * sp[3] * rKm, 'sunspot');
+    } else if (look.view === 'gas_giant' && look.map === 'jupiter') {
+      add(toWorld(grsBodyDir(look.gasAngle, look.oblate)), 1, GRS_WIDTH_KM / 2, GRS_WIDTH_KM, 'grs');
+    }
+    const inv = this.camera.quaternion.clone().invert();
+    const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    const tanH = tanV * this.camera.aspect;
+    let best: (typeof cands)[number] | null = null;
+    let bestScore = 0;
+    for (const c of cands) {
+      const v = [c.pos[0] - cam[0], c.pos[1] - cam[1], c.pos[2] - cam[2]];
+      const d = Math.hypot(v[0], v[1], v[2]);
+      if (!(d > 0)) continue;
+      // カメラの側を向く（光球に立つときのプロミネンスは表面より上なので、向きの代わりに地平線の上か）
+      const mu = -(c.normal[0] * v[0] + c.normal[1] * v[1] + c.normal[2] * v[2]) / d;
+      if (!onSun && mu < 0.15) continue;
+      const s = new THREE.Vector3(v[0], v[1], v[2]).applyQuaternion(inv);
+      if (s.z >= 0 || Math.abs(s.x / -s.z) > tanH * 0.9 || Math.abs(s.y / -s.z) > tanV * 0.9) continue;
+      // 光球に立つとき：近い（画面で大きい）ものほど。宇宙から：大きく正面に近いもの
+      const score = onSun ? c.lengthKm / d : c.lengthKm * mu;
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    if (best) return { pos: best.pos, circleKm: best.circleKm, lengthKm: best.lengthKm, key: best.key };
+    // 模様はあるが、どれも裏側か画面の外
+    return cands.length > 0 ? { hidden: cands[0].key } : null;
   }
 
   /**
@@ -3638,7 +3870,8 @@ class SandboxExperiment implements ExperimentModule {
     if (t) {
       const name = this.gotoName(t, lang);
       lines.push(translate(lang, `sandbox.goto.state.${this.gotoState ?? 'slewing'}`, { name }));
-      const d = this.gotoDir(t);
+      // 指定座標（微動・座標の入力）を追っている間は、視野の真ん中に座標を書いた印を出さない（向きはパネルと左上の読みにある。2026-12-19）
+      const d = t.kind === 'radec' && this.gotoState === 'tracking' ? null : this.gotoDir(t);
       if (d) target = { dir: d, label: name };
     }
     return { lines, place: this.placeReadout(lang), target };
@@ -3900,15 +4133,14 @@ class SandboxExperiment implements ExperimentModule {
     return { rockyEarth: r.earth, rockyRegime: c.regime, rockyInsolation: c.insolation, rockyTeqK: c.equilibriumK, rockySubstellarK: c.substellarK, rockyEscapeKms: c.escapeKms, rockyLava: c.lava };
   }
 
-  /** 世界にある岩石惑星の気候の区分を、裏で先回りしてコンパイルする順に（地球が先、ADR 0053 追記 2） */
-  private rockyRegimes(): PlanetRegime[] {
-    const planets: { regime: PlanetRegime; earth: boolean }[] = [];
-    for (const b of this.world.bodies) {
-      if (closeKindOf(b.spec) !== 'rocky' || b.spec.class !== 'planet') continue;
-      const r = closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky;
-      if (r) planets.push({ regime: r.climate.regime, earth: r.earth });
-    }
-    return prewarmRegimeOrder(planets);
+  /** 世界にある天体の近接描画のシェーダーを、裏で先回りしてコンパイルする計画（地球が先、ADR 0053 追記 2・ADR 0054 追記 3） */
+  private prewarmPlan(): PrewarmItem[] {
+    const bodies = this.world.bodies.map((b) => {
+      const c = this.closeViewOf(b.spec.id);
+      const earth = c.space?.view === 'rocky' && closeViewParams(b.spec, b.derived, 0, this.planetLight(b.spec.id)).rocky?.earth === true;
+      return { cls: b.spec.class, earth, space: c.space, stand: c.stand };
+    });
+    return prewarmPlan(bodies);
   }
 
   /** 岩石惑星を照らす光（ADR 0027 V4）：恒星ごとの L / d² の和（地球 = 1）と、いちばん強く照らす恒星の有効温度 */
@@ -3971,6 +4203,16 @@ class SandboxExperiment implements ExperimentModule {
     // 立つ緯度で黒点・プロミネンス・コロナホールの現れ方を変える（ADR 0083）。帯の緯度は太陽のものなので太陽に似た恒星だけ
     const sitePose = isSun && mode === 'photosphere' ? rockyStandPose(0, 0, this.site.latDeg, 1, 0, this.site.lonDeg) : null;
     if (sitePose) params.spinAxis = sitePose.up;
+    this.closeLook = {
+      id,
+      view: params.view,
+      map: params.map ?? null,
+      spinAxis: [...params.spinAxis],
+      gasAngle: params.spinRate * (params.displayTime ?? this.closeClock),
+      oblate: params.oblate,
+      sunRotation: (this.closeClock * SUN_ROTATION_RATE) % (2 * Math.PI),
+      spots: this.spots && teffK <= 7500,
+    };
     const band = this.closeBand();
     const shower = params.view === 'rocky' && this.standBody()?.id === id && params.rocky?.earth ? this.closeMeteors(id) : [];
     const impact = params.view === 'rocky' && this.standBody()?.id === id ? this.closeImpact(id) : null;
@@ -4019,14 +4261,17 @@ class SandboxExperiment implements ExperimentModule {
       sunDir: this.closeLightDir(id),
       sunDistR: this.closeLightDistR(id),
       auroraSpot: params.map === 'jupiter' ? this.jupiterIoSpot(id) : null,
-      earthCompare: this.earthCompare,
       jitter,
       strip,
+      // 見やすく：淡い環・細い環も見えるように（望遠鏡では実際の見え方、ADR 0095）
+      ringAid: this.groundExaggerate(),
       rocky: {
         seed: id,
         atmoSteps: ATMOSPHERE_STEPS[ctx.capture || strip ? 'offline' : ctx.quality],
         eyeHeight: this.standBody()?.id === id && params.view === 'rocky' ? rockyEyeHeight(b.derived, this.eyeAltitudeM()) : null,
         cloudAmount: this.cloudAmount,
+        weather: this.weather,
+        rainClock: this.closeClock,
         sunFilter: this.standBody()?.id === id ? (this.sunFilter === 'ha' ? 2 : this.sunFilter === 'glasses' ? 1 : 0) : 0,
         pointBoost: this.groundExaggerate(),
         auroraKp: auKp,
@@ -4034,7 +4279,7 @@ class SandboxExperiment implements ExperimentModule {
         radiusKm: b.derived.radius / KM,
         // 彗星の核・大気のない天体（月など）には風景（海・山並み・町）を置かない（ADR 0037、ADR 0034 追記）
         // ガス惑星・氷惑星の雲頂（ADR 0058）も風景なし（丘はシェーダーが消す）
-        landscape: params.rocky?.nucleus || noLandscape(params.rocky?.climate.regime) ? 0 : landscapeIndex(this.site.landscape),
+        landscape: standLandIndex(params.rocky?.climate.regime, params.rocky?.nucleus === true, this.site.landscape),
       },
       occluders: params.view === 'rocky' ? this.closeOccluders(id).occ : [],
       skyBodies: params.view === 'rocky' && this.standBody()?.id === id ? this.closeSkyBodies(id) : [],
@@ -4706,6 +4951,41 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** フレアのテレメトリ（ADR 0049） */
+  /**
+   * 宇宙船の往復（ウラシマ効果、ADR 0102）：最初の往復の宇宙船の地球と船の時計（出発からの経過 [s]）・速さ・地球からの距離・予定。
+   * 地球の時計は World の固有時間（公転と重力の遅れ込み）の出発からの差、船の時計はそれから特殊相対論の遅れを引いたもの
+   */
+  private tripValues(): Record<string, TelemetryValue> {
+    const w = this.world;
+    for (const b of w.bodies) {
+      const info = w.tripInfo(b.spec.id);
+      if (!info) continue;
+      const st = info.state;
+      // 地球の固有時間はシーンの時刻 0（出発）に 0 から数える
+      const earthS = w.properTime(info.parent) * T0_SECONDS;
+      const p = info.plan.profile;
+      return {
+        sbTripId: b.spec.id,
+        sbTripPhase: st.phase === 'before' || st.phase === 'home' ? st.phase : `${st.leg}-${st.phase}`,
+        sbTripEarthS: earthS,
+        sbTripShipS: earthS - st.lag,
+        sbTripLagS: st.lag,
+        sbTripBeta: Math.abs(st.beta),
+        sbTripGamma: st.gamma,
+        // 前方・後方のドップラー因子 D = γ(1 ± β)（星空の色温度・周波数の倍率、ADR 0102 追記）
+        sbTripDFront: st.gamma * (1 + Math.abs(st.beta)),
+        sbTripDBack: 1 / (st.gamma * (1 + Math.abs(st.beta))),
+        sbTripDistLy: st.x / LIGHT_YEAR_M,
+        sbTripTargetLy: p.distanceM / LIGHT_YEAR_M,
+        sbTripAccelG: p.accel / G0,
+        sbTripBetaMax: p.betaMax,
+        sbTripPlanEarthYr: info.plan.totalT / JULIAN_YEAR_S,
+        sbTripPlanShipYr: info.plan.totalTau / JULIAN_YEAR_S,
+      };
+    }
+    return {};
+  }
+
   private flareValues(): Record<string, TelemetryValue> {
     const fl = this.flareNow();
     if (!fl) return {};
@@ -4862,8 +5142,12 @@ class SandboxExperiment implements ExperimentModule {
    * その上に近接描画の惑星（雲・大気・オーロラ）を重ねる。キューブマップの背景（0.18〜0.35°/画素）は望遠鏡の倍率では粗い。
    * 近接描画のシェーダーがまだなら、遠くの描き方の惑星をそのまま描く（黒く抜けない）
    */
-  private scopeCloseOverlay(): boolean {
-    return this.scopeOn && this.closeId !== null && this.standBody() === null && this.closeKind() !== 'sun';
+  /**
+   * 近接描画をふだんの描画の上に重ねるか（ADR 0092、追記 2）：宇宙から見るときはいつも（前は望遠鏡のときだけ）。
+   * キューブマップの背景に焼いたほかの天体が四角く引き伸ばされた（ユーザーの指摘 2026-12-19）
+   */
+  private closeOverlay(capture = false): boolean {
+    return this.closeId !== null && closeOverlayWanted({ standing: this.standBody() !== null, kind: this.closeKind(), capture });
   }
 
   private renderScopeClose(ctx: EngineContext, raster: SandboxScene, w: number, h: number, j: { x: number; y: number }): void {
@@ -4886,17 +5170,20 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   /** 天体ごとの近接描画の見え方（世界の版ごと）：view と気候の区分。宇宙から（space）と地表・雲の上に立つとき（stand） */
-  private closeViewCache = { version: -1, map: new Map<number, { space: { view: string; regime: PlanetRegime | null } | null; stand: { view: string; regime: PlanetRegime | null } | null }>() };
+  private closeViewCache = { version: -1, land: '' as string, map: new Map<number, { space: { view: string; regime: PlanetRegime | null; land: number } | null; stand: { view: string; regime: PlanetRegime | null; land: number } | null }>() };
 
-  private closeViewOf(id: number): { space: { view: string; regime: PlanetRegime | null } | null; stand: { view: string; regime: PlanetRegime | null } | null } {
-    if (this.closeViewCache.version !== this.world.version) this.closeViewCache = { version: this.world.version, map: new Map() };
+  private closeViewOf(id: number): { space: { view: string; regime: PlanetRegime | null; land: number } | null; stand: { view: string; regime: PlanetRegime | null; land: number } | null } {
+    // 風景を替えると地表の空のプログラムが替わる（ADR 0054 追記 2）
+    const land = this.site.landscape ?? 'horizon';
+    if (this.closeViewCache.version !== this.world.version || this.closeViewCache.land !== land) this.closeViewCache = { version: this.world.version, land, map: new Map() };
     let c = this.closeViewCache.map.get(id);
     if (!c) {
       const b = this.world.body(id);
       const pick = (standing: boolean) => {
         if (!b || closeKindOf(b.spec, standing) === null) return null;
         const prm = closeViewParams(b.spec, b.derived, 0, this.planetLight(id), standing);
-        return { view: prm.view, regime: prm.rocky?.climate.regime ?? null };
+        const regime = prm.rocky?.climate.regime ?? null;
+        return { view: prm.view, regime, land: standing ? standLandIndex(regime ?? undefined, prm.rocky?.nucleus === true, this.site.landscape) : 0 };
       };
       c = { space: pick(false), stand: b && standKindOf(b.spec) === 'rocky' ? pick(true) : null };
       this.closeViewCache.map.set(id, c);
@@ -4911,14 +5198,14 @@ class SandboxExperiment implements ExperimentModule {
   private closeShaderStatus(id: number, stand: boolean): DrawableStatus | '' {
     const v = stand ? this.closeViewOf(id).stand : this.closeViewOf(id).space;
     if (!v || !this.close) return '';
-    return this.close.shaderStatus(v.view, v.regime, stand);
+    return this.close.shaderStatus(v.view, v.regime, stand, v.land);
   }
 
   /** 層ごとの準備（"layer=status,…"、ADR 0093）。1 層だけの描き方・近接描画のない天体は '' */
   private closeLayerStatus(id: number, stand: boolean): string {
     const v = stand ? this.closeViewOf(id).stand : this.closeViewOf(id).space;
     if (!v || !this.close) return '';
-    const layers = this.close.layerStatus(v.view, v.regime, stand);
+    const layers = this.close.layerStatus(v.view, v.regime, stand, v.land);
     return layers.length > 1 ? layers.map((l) => `${l.layer}=${l.status}`).join(',') : '';
   }
 
@@ -4938,7 +5225,7 @@ class SandboxExperiment implements ExperimentModule {
       const users = ids.filter((id) => {
         const v = surface ? this.closeViewOf(id).stand : this.closeViewOf(id).space;
         if (!v) return false;
-        return t.scene === 'rocky' ? v.view === 'rocky' && v.regime === t.regime : v.view === t.scene;
+        return t.scene === 'rocky' ? v.view === 'rocky' && v.regime === t.regime && (!surface || v.land === (t.land ?? 0)) : v.view === t.scene;
       });
       return { ids: users.slice(0, 3), scene: t.scene, surface, layer: t.layer };
     });
@@ -4965,6 +5252,7 @@ class SandboxExperiment implements ExperimentModule {
       transferDisks: this.transferDiskList,
       band: BAND_INDEX[this.band],
       bandTheta: BAND_THETA[this.band],
+      observerBoost: this.relativisticBoost(),
     });
   }
 
@@ -4993,6 +5281,7 @@ class SandboxExperiment implements ExperimentModule {
       lastAdvance: this.lastAdvance,
       compactness: this.compactness,
       trails: new Map([...this.trails].map(([id, tr]) => [id, [...tr]])),
+      trailAnchor: new Map(this.trailAnchor),
       trailClock: this.trailClock,
       trailsCurrent: this.trailVersion === this.world.version,
       selectedId: this.selectedId,
@@ -5025,6 +5314,8 @@ class SandboxExperiment implements ExperimentModule {
       this.compactness = b.compactness;
       this.trails.clear();
       for (const [id, tr] of b.trails) this.trails.set(id, tr);
+      this.trailAnchor.clear();
+      for (const [id, a] of b.trailAnchor) this.trailAnchor.set(id, a);
       this.trailClock = b.trailClock;
       this.trailVersion = b.trailsCurrent ? this.world.version : -1;
       this.selectedId = b.selectedId;
@@ -5280,6 +5571,12 @@ class SandboxExperiment implements ExperimentModule {
   // ── ドラッグ（ADR 0017 §2.2）────────────────────────────────
 
   dragStart(ndcX: number, ndcY: number): boolean {
+    // 大きさの物差しをつかむ（ADR 0108 追記）：天体より先に。動かした位置は比べる相手ごとに覚える
+    const rh = this.overlay?.rulerAt(ndcX, ndcY);
+    if (rh && this.rulerKey) {
+      this.rulerDrag = { dx: rh.hit.cx - rh.px, dy: rh.hit.cy - rh.py, key: this.rulerKey };
+      return true;
+    }
     const id = this.selectedId;
     if (id === null || this.world.indexOf(id) < 0) return false;
     const info = this.pick(ndcX, ndcY);
@@ -5300,6 +5597,13 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   dragMove(ndcX: number, ndcY: number, mods: DragModifiers): void {
+    if (this.rulerDrag) {
+      const h = this.overlay?.lastRuler();
+      if (!h || !this.overlay || this.rulerKey !== this.rulerDrag.key) return;
+      const [px, py] = this.overlay.ndcToPx(ndcX, ndcY);
+      this.rulerOffset = { key: this.rulerDrag.key, ...offsetFromPosition({ x: h.tx, y: h.ty, r: h.tr }, px + this.rulerDrag.dx, py + this.rulerDrag.dy) };
+      return;
+    }
     const d = this.drag;
     if (!d || this.world.indexOf(d.id) < 0) return;
     const snap = mods.ctrl ? this.scale * GRID_STEP_FRACTION * SNAP_FRACTION : 0;
@@ -5314,6 +5618,7 @@ class SandboxExperiment implements ExperimentModule {
   }
 
   dragEnd(): void {
+    this.rulerDrag = null;
     if (!this.drag) return;
     this.drag = null;
     this.lastIssue = null;
@@ -5334,13 +5639,14 @@ class SandboxExperiment implements ExperimentModule {
     if (this.observer) doc.observer = { ...this.observer };
     if (this.clocks) doc.clocks = this.clocks.map((c) => ({ ...c }));
     const sunDisplay = !this.spots || !this.corona || this.starInterior || this.probeRadius !== 0.5;
-    if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid || this.earthCompare || sunDisplay) {
+    if (this.band !== 'visible' || this.toneMapping !== 'cinematic' || this.grid || this.sizeRuler || sunDisplay) {
       doc.display = { band: this.band, toneMapping: this.toneMapping, grid: this.grid };
-      if (this.earthCompare) doc.display.earthCompare = true;
+      if (this.sizeRuler) doc.display.sizeRuler = { ...this.sizeRuler };
       if (sunDisplay) Object.assign(doc.display, { spots: this.spots, corona: this.corona, starInterior: this.starInterior, probeRadius: this.probeRadius });
     }
     // 雲の量・空の重ね書きは、ほかの表示が既定のままでも保存する（以前は雲の量だけ変えたシーンで消えていた）
     if (this.cloudAmount !== CLOUD_AMOUNT_DEFAULT) (doc.display ??= {}).cloudAmount = this.cloudAmount;
+    if (this.weather !== WEATHER_DEFAULT) (doc.display ??= {}).weather = this.weather;
     if (this.spacetimeSheet) (doc.display ??= {}).spacetimeSheet = true;
     if (!this.spacetimeRays) (doc.display ??= {}).spacetimeRays = false;
     if (this.auroraKp !== KP_RANGE.default) (doc.display ??= {}).auroraKp = this.auroraKp ?? -1;
@@ -5444,6 +5750,8 @@ class SandboxExperiment implements ExperimentModule {
     if (bodies.some((b) => b.spec.class === 'neutron_star' && (b.derived.radius < 1.5 * schwarzschildRadius(b.derived.mass) || b.spec.radiusKm < 10))) {
       badges.push({ elementKey: 'badges.nsUltraCompact', badge: 'THEORETICAL' });
     }
+    // 大きさの物差し（ADR 0108）：物差しの大きさは実寸、並べ方は図示
+    if (this.sizeRuler) badges.push({ elementKey: 'badges.sizeRuler', badge: 'ILLUSTRATIVE' });
     if (this.closeId !== null && this.closeKind() === 'sun') {
       // 太陽の近接描画（ADR 0025）：sun-showcase と同じ模型
       badges.push({ elementKey: 'badges.sbSunModel', badge: 'ESTABLISHED' });
@@ -5569,7 +5877,7 @@ class SandboxExperiment implements ExperimentModule {
       sceneError: this.sceneError,
       // シェーダーを裏でコンパイル中（ADR 0053）。HUD が画面の中央や右下に知らせる
       // 望遠鏡で重ねる惑星は、準備の間は遠くの描き方で描くので画面は黒くならない
-      shaderPending: this.closeId !== null && this.close?.shaderPending === true && this.observeMode === 'light' && !this.scopeCloseOverlay(),
+      shaderPending: this.closeId !== null && this.close?.shaderPending === true && this.observeMode === 'light' && !this.closeOverlay(),
       // ニュートリノで見るあいだは光の絵を描かない（コンパイルも進まない）ので、待ちの表示は出さない（ADR 0089）
       shaderCompileActive: sp?.active === true && this.observeMode === 'light',
       shaderCompileDone: sp?.done ?? 0,
@@ -5584,12 +5892,16 @@ class SandboxExperiment implements ExperimentModule {
       band: this.band,
       toneMapping: this.toneMapping,
       grid: this.grid,
-      earthCompare: this.earthCompare,
+      sizeRuler: this.sizeRuler !== null,
+      sizeRulerRef: this.sizeRuler?.ref ?? 'auto',
+      sizeRulerAt: this.sizeRuler?.at ?? 'body',
+      sizeRulerMoved: this.rulerOffset !== null && this.rulerOffset.key === this.rulerKey,
       spots: this.spots,
       corona: this.corona,
       starInterior: this.starInterior,
       probeRadius: this.probeRadius,
       cloudAmount: this.cloudAmount,
+      weather: this.weather,
       sunFilter: this.sunFilter === 'glasses',
       sunFilterKind: this.sunFilter,
       observeMode: this.observeMode,
@@ -5729,6 +6041,7 @@ class SandboxExperiment implements ExperimentModule {
         ...this.auroraValues(),
         ...this.spaceWeatherValues(),
         ...this.flareValues(),
+        ...this.tripValues(),
       },
       badges,
       state,

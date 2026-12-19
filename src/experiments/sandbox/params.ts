@@ -37,6 +37,8 @@ import cometGreat from '../../data/scenes/comet-great-fictional.json';
 import cometFragmentImpact from '../../data/scenes/comet-fragment-impact.json';
 import binaryTransferDisk from '../../data/scenes/binary-transfer-disk.json';
 import binaryTransferDirect from '../../data/scenes/binary-transfer-direct.json';
+import urashimaProxima from '../../data/scenes/urashima-proxima.json';
+import urashimaVega from '../../data/scenes/urashima-vega.json';
 import { VIEW_FOV_RANGE, parseScene, type SceneDoc, type SceneView } from '../../world/scene';
 import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem';
 
@@ -104,6 +106,10 @@ import { solarSystemScene, type SolarSystemExtra } from '../../world/solarSystem
  *     Astronomy Engine の太陽系の重心に対する値、自転軸と自転角は IAU WGCCRE 2015（src/world/solarSystem.ts）。JSON ではなくその場で作る。
  *   - comet-hyakutake-1996・comet-neowise-2020（ADR 0032）：太陽・地球・彗星の位置と速度は JPL Horizons のベクトル
  *     （1996-03-25 00:00 TDB・2020-07-15 20:00 TDB）。観測地の地方恒星時は地球の自転の位相で選んだ（scripts/genCometPresets.ts）。
+ *   - urashima-proxima・urashima-vega（ADR 0102）：地球から宇宙船が固有加速度 1g で目的地へ行って帰る（rails の trip、
+ *     中間点で加速から減速へ）。距離はプロキシマ・ケンタウリ 4.2465 光年（Gaia DR3 の年周視差 768.07 mas）、
+ *     ベガ 25.04 光年（Hipparcos 新版の 130.23 mas、van Leeuwen 2007, A&A 474, 653）。向きは赤道 J2000 の赤経・赤緯（SIMBAD）。
+ *     太陽と地球は 1 AU の円軌道（重心が原点）。出発は 2030-01-01 UTC。
  *   - binary-transfer-disk・binary-transfer-direct（ADR 0076）：円軌道の連星で、あふれる側の半径がロッシュ・ローブ（Eggleton 1983）の 1.02 倍。
  *     disk は赤色巨星（MIST 1 M☉、半径 20 R☉）→ BH 12.4 M☉（GRS 1915+105 に似た組、周期 約 33 日、円盤ができる。q ≈ 0.08 で安定）、
  *     direct は準巨星（1 M☉、半径 2.6 R☉）→ 主系列 5 M☉（アルゴル型に似た組、周期 約 1.5 日、流れが表面に当たる）。
@@ -123,6 +129,8 @@ export const SANDBOX_PRESET_IDS = [
   'neutron-star-binary',
   'binary-transfer-disk',
   'binary-transfer-direct',
+  'urashima-proxima',
+  'urashima-vega',
   'kerr-high-spin-shadow',
   'kerr-relativistic-jet',
   'kerr-extreme-time-dilation',
@@ -177,6 +185,7 @@ export const SANDBOX_PRESET_GROUPS: readonly { id: string; ids: readonly Sandbox
     ids: ['bh-precession', 'bh-gw-chirp', 'bh-tde', 'bh-companion', 'bh-infall', 'bh-planet-surface', 'bh-time-clocks', 'kerr-relativistic-jet', 'kerr-extreme-time-dilation'],
   },
   { id: 'compact', ids: ['neutron-star-binary', 'binary-transfer-disk', 'binary-transfer-direct', 'ns-surface', 'pulsar-lensing', 'white-dwarf', 'brown-dwarf'] },
+  { id: 'relativity', ids: ['urashima-proxima', 'urashima-vega'] },
   { id: 'other', ids: ['empty'] },
 ];
 export const DEFAULT_SANDBOX_PRESET_ID: SandboxPresetId = 'sun-earth';
@@ -223,6 +232,8 @@ const RAW: Record<Exclude<SandboxPresetId, 'solar-system'>, unknown> = {
   'comet-fragment-impact': cometFragmentImpact,
   'binary-transfer-disk': binaryTransferDisk,
   'binary-transfer-direct': binaryTransferDirect,
+  'urashima-proxima': urashimaProxima,
+  'urashima-vega': urashimaVega,
   empty,
 };
 

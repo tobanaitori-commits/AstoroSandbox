@@ -11,7 +11,8 @@
  * を UTF-8 にして base64url（=なし）にする。数は有効数字 10 桁。単位系は scene.ts と同じ太陽単位（位置 R☉、速度 R☉/t₀、質量 M☉）。
  * 読み取りは parseScene を通す（範囲に収め、知らない種類・壊れた要素は捨てる）。壊れた符号は null。例外は投げない。
  */
-import { COMET_SPLIT_KEYS, PLANET_ATMO_KEYS, PLANET_MAG_KEYS, PLANET_RING_KEYS, RING_DEFAULTS, type BodyClass } from './bodies';
+import { COMET_SPLIT_KEYS, PLANET_ATMO_KEYS, PLANET_MAG_KEYS, PLANET_RING_KEYS, type BodyClass } from './bodies';
+import { ringDefaults } from '../physics/ringSystems';
 import { parseScene, serializeScene, type SceneDoc } from './scene';
 
 /** これより長い符号は読まない（URL の長さの目安。天体 32 個でも約 6,000 文字） */
@@ -87,7 +88,7 @@ const PARAMS_V8: Record<BodyClass, readonly string[]> = {
   star: ['initialMass', 'ageYr', 'massLost'],
 };
 
-/** 種類ごとのパラメータの並び（v9：惑星の環の一般化パラメータ。書いていない値は RING_DEFAULTS） */
+/** 種類ごとのパラメータの並び（v9：惑星の環の一般化パラメータ。書いていない値は環の種類の既定値、ADR 0095） */
 const PARAMS_V9: Record<BodyClass, readonly string[]> = {
   ...PARAMS_V8,
   planet: [...PARAMS_V8.planet, ...PLANET_RING_KEYS],
@@ -104,8 +105,6 @@ const PARAMS: Record<BodyClass, readonly string[]> = {
   ...PARAMS_V10,
   planet: [...PARAMS_V9.planet, ...PLANET_ATMO_KEYS, ...PLANET_MAG_KEYS],
 };
-
-const PLANET_RING_DEFAULT_ARRAY = [RING_DEFAULTS.inner, RING_DEFAULTS.outer, RING_DEFAULTS.opacity, RING_DEFAULTS.ice] as const;
 
 const r10 = (x: number) => Number(x.toPrecision(10));
 
@@ -141,7 +140,9 @@ export function encodeSceneCode(doc: SceneDoc): string {
             return r10(rec[k] ?? (k === 'atmoComp' || k === 'magMode' ? 0 : -1));
           }
           if (i >= PARAMS_V8.planet.length) {
-            return r10(rec[k] ?? PLANET_RING_DEFAULT_ARRAY[i - PARAMS_V8.planet.length]);
+            // 書いていない環の値は環の種類の既定値（ADR 0095。読むときに clampSpec が既定値と同じ値を落とす）
+            const d = ringDefaults(spec.ring > 0 ? spec.ring : 1);
+            return r10(rec[k] ?? [d.inner, d.outer, d.opacity, d.ice][i - PARAMS_V8.planet.length]);
           }
         }
         return r10(rec[k] ?? 0);

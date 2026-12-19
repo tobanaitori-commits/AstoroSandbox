@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BROWN_DWARF, EARTH_RADIUS_KM, GAS_GIANT, JUPITER_RADIUS_KM, WHITE_DWARF, gasGiantProperties, keplerAngularVelocity } from '../src/physics/compactCatalog';
-import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBody, closeCameraRange, inViewCone, scopeCloseZoom, closeKindOf, closeViewParams, prewarmRegimeOrder, rockyEyeHeight, rockyStandPose, standKindOf } from '../src/render/sandbox/closeRouting';
+import { CLOSE_ENTER_RADII, CLOSE_LEAVE_RADII, GAS_GIANT_MIN_MASS, chooseCloseBody, closeCameraRange, closeOverlayWanted, inViewCone, scopeCloseZoom, closeKindOf, closeViewParams, prewarmPlan, rockyEyeHeight, rockyStandPose, standKindOf } from '../src/render/sandbox/closeRouting';
 import { GAS_GIANT_TIME_SCALE } from '../src/render/compact/compactScene';
 import { EARTH_ATMOSPHERE, MARS_ATMOSPHERE, TITAN_HAZE_ATMOSPHERE, resolveAtmosphereParams } from '../src/physics/atmosphereScattering';
 import { AURORA_MODE_CODE, AURORA_PALETTE_CODE } from '../src/physics/aurora';
@@ -390,21 +390,52 @@ describe('一般化された大気と非地球オーロラ', () => {
   });
 });
 
-describe('prewarmRegimeOrder（裏の先回りコンパイルの順、ADR 0053 追記 2）', () => {
-  it('puts the regimes of Earth-like planets first, then the rest in world order, without duplicates', () => {
+describe('prewarmPlan（裏の先回りコンパイルの順、ADR 0053 追記 2・ADR 0054 追記 3）', () => {
+  const rocky = (regime: string, land: number) => ({ space: { view: 'rocky', regime, land: 0 }, stand: { view: 'rocky', regime, land } });
+  it('puts Earth-like planets first, then the other rocky planets, then gas giants (space, then cloud tops), then the rest', () => {
     expect(
-      prewarmRegimeOrder([
-        { regime: 'thin', earth: false },
-        { regime: 'runaway', earth: false },
-        { regime: 'temperate', earth: true },
-        { regime: 'thin', earth: false },
-        { regime: 'airless', earth: false },
+      prewarmPlan([
+        { cls: 'star', earth: false, space: { view: 'sun', regime: null, land: 0 }, stand: { view: 'sun', regime: null, land: 0 } },
+        { cls: 'planet', earth: false, ...rocky('thin', 0) },
+        { cls: 'planet', earth: false, space: { view: 'gas_giant', regime: null, land: 0 }, stand: { view: 'rocky', regime: 'gas', land: 0 } },
+        { cls: 'planet', earth: true, ...rocky('temperate', 5) },
+        { cls: 'planet', earth: false, ...rocky('thin', 0) },
+        { cls: 'planet', earth: false, space: { view: 'gas_giant', regime: null, land: 0 }, stand: { view: 'rocky', regime: 'ice', land: 0 } },
+        { cls: 'moon', earth: false, space: null, stand: null },
       ]),
-    ).toEqual(['temperate', 'thin', 'runaway', 'airless']);
+    ).toEqual([
+      { kind: 'rockySpace', regime: 'temperate' },
+      { kind: 'rockyStand', regime: 'temperate', land: 5 },
+      { kind: 'rockySpace', regime: 'thin' },
+      { kind: 'rockyStand', regime: 'thin', land: 0 },
+      { kind: 'compact', view: 'gas_giant' },
+      { kind: 'rockyStand', regime: 'gas', land: 0 },
+      { kind: 'rockyStand', regime: 'ice', land: 0 },
+      { kind: 'sun' },
+    ]);
   });
 
-  it('keeps world order when there is no Earth, and returns nothing for an empty world', () => {
-    expect(prewarmRegimeOrder([{ regime: 'icy', earth: false }, { regime: 'thin', earth: false }])).toEqual(['icy', 'thin']);
-    expect(prewarmRegimeOrder([])).toEqual([]);
+  it('does not prepare the from-space rocky look of a gas giant (it is drawn by the gas giant shader from space)', () => {
+    const plan = prewarmPlan([{ cls: 'planet', earth: false, space: { view: 'gas_giant', regime: null, land: 0 }, stand: { view: 'rocky', regime: 'gas', land: 0 } }]);
+    expect(plan.some((p) => p.kind === 'rockySpace')).toBe(false);
+  });
+
+  it('returns nothing for an empty world', () => {
+    expect(prewarmPlan([])).toEqual([]);
+  });
+});
+
+// 宇宙から天体に寄ったときの背景（ユーザーの指摘 2026-12-19「マウスホイールで近づいていると突然、背後のほかの天体の表示がおかしくなる」）：
+// 近接描画の背景のキューブマップ（0.18〜0.35°/画素）に焼いたほかの天体が、画面で数画素の四角に引き伸ばされ、光のにじみで四角い光になった。
+// 望遠鏡のとき（ADR 0092）と同じく、宇宙から見るときはいつも背景をふだんの描画（画面の解像度）にして天体だけを重ねる
+describe('closeOverlayWanted', () => {
+  it('宇宙から見る惑星は望遠鏡でなくても重ねる', () => {
+    expect(closeOverlayWanted({ standing: false, kind: 'rocky', capture: false })).toBe(true);
+    expect(closeOverlayWanted({ standing: false, kind: 'gas_giant', capture: false })).toBe(true);
+  });
+  it('地表に立つとき・恒星の近接描画・書き出しはキューブマップの背景のまま', () => {
+    expect(closeOverlayWanted({ standing: true, kind: 'rocky', capture: false })).toBe(false);
+    expect(closeOverlayWanted({ standing: false, kind: 'sun', capture: false })).toBe(false);
+    expect(closeOverlayWanted({ standing: false, kind: 'rocky', capture: true })).toBe(false);
   });
 });

@@ -33,6 +33,6 @@
   },
   "display": {
     "toneMapping": "scientific",
-    "earthCompare": true
+    "sizeRuler": { "ref": "earth", "at": "body" }
   }
 }

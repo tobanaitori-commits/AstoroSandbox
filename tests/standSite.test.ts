@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STAND_SITE, LANDSCAPES, STAND_SITE_RANGES, clampStandSite, landscapeIndex, parseStandSite, withLandscape } from '../src/world/standSite';
+import { CITY_EYE_ABOVE_ROOF_M, CITY_ROOF_M, DEFAULT_STAND_SITE, LANDSCAPES, STAND_SITE_RANGES, clampStandSite, landscapeEyeAltitudeM, landscapeIndex, parseStandSite, withLandscape } from '../src/world/standSite';
+import { rockySurfaceFragment } from '../src/render/rocky/rockyShaders';
 import { rockyEyeHeight, rockyStandPose, ROCKY_EYE_M, ROCKY_STAND_LAT_DEG } from '../src/render/sandbox/closeRouting';
 import { standSiteBody } from '../src/render/rocky/cloudAmount';
 import { parseScene } from '../src/world/scene';
@@ -80,16 +81,15 @@ describe('シーンに地点を書く', () => {
 
 describe('地上の風景（地平線・水平線・高原と湖畔・森林・高地天文台・都市、ADR 0068）', () => {
   it('風景の一覧と、シェーダーへ渡す番号', () => {
-    expect(LANDSCAPES).toEqual(['horizon', 'ocean', 'lake', 'forest', 'observatory', 'city']);
+    expect(LANDSCAPES).toEqual(['horizon', 'ocean', 'lake', 'forest', 'city']);
     expect(landscapeIndex(undefined)).toBe(0);
     expect(landscapeIndex('city')).toBe(3);
-    expect(landscapeIndex('observatory')).toBe(4);
     expect(landscapeIndex('ocean')).toBe(5);
   });
   it('読み込み：知らない風景は書かない（地平線）、知っている風景は残す。古い名前は読み替える', () => {
     expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'ocean' })!.landscape).toBe('ocean');
     expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'lake' })!.landscape).toBe('lake');
-    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'observatory' })!.landscape).toBe('observatory');
+    expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'observatory' })!.landscape).toBeUndefined(); // 高地天文台は削った → 地平線（ADR 0097）
     expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'lava' })!.landscape).toBeUndefined();
     expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'plain' })!.landscape).toBeUndefined();
     expect(parseStandSite({ latDeg: 0, lonDeg: 0, altitudeM: 50, landscape: 'sea' })!.landscape).toBe('ocean');
@@ -101,7 +101,6 @@ describe('地上の風景（地平線・水平線・高原と湖畔・森林・�
     const s = { latDeg: 35, lonDeg: 0, altitudeM: 50 };
     expect(withLandscape(s, 'forest')).toEqual({ ...s, landscape: 'forest' });
     expect(withLandscape(s, 'ocean')).toEqual({ ...s, landscape: 'ocean' });
-    expect(withLandscape(s, 'observatory')).toEqual({ ...s, landscape: 'observatory' });
     expect(withLandscape({ ...s, landscape: 'lake' }, 'horizon')).toEqual(s);
   });
   it('JSON と共有コードで残る（地平線は書かない）', () => {
@@ -117,9 +116,29 @@ describe('地上の風景（地平線・水平線・高原と湖畔・森林・�
     expect(decodeSceneCode(encodeSceneCode(doc))!.site).toEqual(doc.site);
     const oceanDoc = parseScene({ ...raw, site: { latDeg: 35, lonDeg: 139, altitudeM: 50, landscape: 'ocean' } })!;
     expect(decodeSceneCode(encodeSceneCode(oceanDoc))!.site).toEqual(oceanDoc.site);
-    const obsDoc = parseScene({ ...raw, site: { latDeg: 19.82, lonDeg: -155.47, altitudeM: 4205, landscape: 'observatory' } })!;
+    const obsDoc = parseScene({ ...raw, site: { latDeg: 19.82, lonDeg: -155.47, altitudeM: 4205, landscape: 'forest' } })!;
     expect(decodeSceneCode(encodeSceneCode(obsDoc))!.site).toEqual(obsDoc.site);
     const plain = parseScene({ ...raw, site: { latDeg: 10, lonDeg: 20, altitudeM: 50 } })!;
     expect(decodeSceneCode(encodeSceneCode(plain))!.site).toEqual({ latDeg: 10, lonDeg: 20, altitudeM: 50 });
+  });
+});
+
+// 都市はビルの屋上に立つ（ユーザーの指摘 2026-12-19「手前に違和感」、ADR 0099）
+describe('都市の屋上', () => {
+  it('都市では目の高さが屋上 + 1.7 m より下にならない。ほかの風景は高度のまま', () => {
+    expect(CITY_ROOF_M).toBe(90);
+    expect(CITY_EYE_ABOVE_ROOF_M).toBe(1.7);
+    expect(landscapeEyeAltitudeM(50, 'city')).toBeCloseTo(91.7, 6);
+    expect(landscapeEyeAltitudeM(500, 'city')).toBe(500);
+    expect(landscapeEyeAltitudeM(50, 'lake')).toBe(50);
+    expect(landscapeEyeAltitudeM(50, undefined)).toBe(50);
+  });
+  it('都市の地面のプログラムに屋上と手すり壁（高さはシェーダーと同じ）', () => {
+    const src = rockySurfaceFragment('temperate', 'features', 3);
+    expect(src).toContain('bool cityRoof(vec2 rh, float rv, float hKm, out CityHit hit)');
+    expect(src).toContain(`const float CITY_ROOF = ${(CITY_ROOF_M / 1000).toFixed(4)};`);
+    expect(src).toContain('cityRoof(rh, rv, hKm, th)');
+    // 屋上のビルの区画にはほかのビルを立てない（中央の 4 区画）
+    expect(src).toContain('const float CITY_INNER = 0.10;');
   });
 });

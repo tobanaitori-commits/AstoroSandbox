@@ -57,12 +57,14 @@ export function standSiteBody(latDeg: number, lonDeg = 0): [number, number, numb
 
 /**
  * 緯度 φ [rad] ごとの雲の多さの片寄り（雲の模様のしきい値に足す）。熱帯収束帯（北緯約 6°）・中緯度の嵐の通り道（約 55°）で多く、
- * 亜熱帯の高気圧の帯（約 24°）で少ない。帯状平均の雲量（ISCCP、Rossow & Schiffer 1999, BAMS 80, 2261。MODIS も同じ形）の形を写した値 [APPROXIMATION]
+ * 亜熱帯の高気圧の帯（約 22°）で少ない。帯状平均の雲量（ISCCP、Rossow & Schiffer 1999, BAMS 80, 2261。MODIS も同じ形）の形を写した値 [APPROXIMATION]。
+ * 観測の雲量は赤道で約 65%、亜熱帯で約 50%、緯度 55〜60° で約 80% と差は緩やか。前は ±0.12（雲になるしきい値の幅 0.13 とほぼ同じ）で、
+ * 亜熱帯の雲がほぼ消え、赤道と高緯度にだけ雲がまとまっていた（ユーザーの指摘 2026-12-20、ADR 0106）
  */
 export function cloudLatitudeBias(lat: number): number {
   const d = (180 / Math.PI) * lat;
   const g = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
-  return 0.12 * g(d, 6, 8) - 0.12 * g(Math.abs(d), 24, 9) + 0.1 * g(Math.abs(d), 55, 12);
+  return 0.05 * g(d, 6, 8) - 0.045 * g(Math.abs(d), 22, 9) + 0.08 * g(Math.abs(d), 57, 16);
 }
 
 /**
@@ -137,6 +139,13 @@ export const GLSL_CLOUD_AMOUNT = /* glsl */ `
 uniform float uCloudAmount;
 // 入道雲の出やすさ（0〜1、convectionStrength。地球型だけ、ほかは 0）と雲頂 [km]（ADR 0065 追記）
 uniform float uConvect;
+// 天気の選択（ADR 0094、weather.ts）：層状の雲の覆い方・光学的厚さ、雨の消散係数 [1/km]・筋の濃さ、雷雨、雨の筋の時計 [s]（実時間）
+uniform float uOvercast;
+uniform float uOvercastTau;
+uniform float uRainBeta;
+uniform float uRainStreak;
+uniform float uStorm;
+uniform float uRainClock;
 const float CB_TOP = ${CB_TOP_KM.toFixed(1)};
 const float CB_CELL = ${CB_CELL_KM.toFixed(1)};
 const float CB_TOWER_PROB = ${CB_TOWER_PROB.toFixed(3)};
@@ -157,7 +166,7 @@ float cloudAmountLocal(float c, vec3 q) {
 float cloudLatitudeBias(float lat) {
   float d = 57.29578 * lat;
   float ad = abs(d);
-  return 0.12 * exp(-pow((d - 6.0) / 8.0, 2.0)) - 0.12 * exp(-pow((ad - 24.0) / 9.0, 2.0)) + 0.1 * exp(-pow((ad - 55.0) / 12.0, 2.0));
+  return 0.05 * exp(-pow((d - 6.0) / 8.0, 2.0)) - 0.045 * exp(-pow((ad - 22.0) / 9.0, 2.0)) + 0.08 * exp(-pow((ad - 57.0) / 16.0, 2.0));
 }
 int cloudMarchSteps(float pathKm) {
   return clamp(int(floor(pathKm / 0.35 + 0.5)), 16, 64);

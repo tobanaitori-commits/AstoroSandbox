@@ -71,7 +71,7 @@ export function SceneGallery({
   onChallenge: (c: Challenge) => void;
 }) {
   const { detail } = useUiPrefs();
-  const entries = experimentEntries(detail === 'detailed');
+  const entries = experimentEntries(detail === 'study');
   const desc = (key: string) => splitNote(t(key)).head;
   return (
     <Modal title={t('ui.gallery.title')} onClose={onClose} closeLabel={t('ui.gallery.close')} wide>

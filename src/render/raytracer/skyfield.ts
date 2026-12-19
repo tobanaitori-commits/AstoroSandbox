@@ -13,6 +13,7 @@ import { GLSL_SKY_CATALOG, MW_IMAGE_MAX } from './skyCatalogGpu';
 import { GALACTIC_FROM_EQUATORIAL, MW_IMAGE_ROTATION } from '../../physics/starCatalog';
 import { SKY_TUNE_CONTRAST_MAX, SKY_TUNE_CONTRAST_REF } from './skyTune';
 import { MW_LIFT_A, MW_TINT_HIGH, MW_TINT_LOW } from './nightLook';
+import { BLACKBODY_LUT_TMAX } from '../../physics/blackbody';
 
 /** GLSL の float リテラル（整数値にも小数点を付ける） */
 function f(x: number): string {
@@ -50,9 +51,19 @@ float p1StarTemperature(float h) {
   return mix(7400.0, 26000.0, pow((h - 0.86) / 0.14, 1.6));
 }
 
+// 動く観測者の星空（ADR 0102 追記）：使う側が 1 にすると、可視の色温度の移しを黒体の表の上限（${BLACKBODY_LUT_TMAX} K）より上まで
+// レイリー・ジーンズ（可視の明るさ ∝ T）で延ばし、天の川（背景）の明るさを g³ の近似ではなく 5500 K の黒体の比 B(gT)/B(T) で移す。
+// 光速に近い宇宙船の前方は g が数十〜数万になり、どちらの近似も外れるため。0 のとき（BH の場面など）は今までどおり
+float gSkyBoost = 0.0;
+vec3 p1BlackbodyRgbX(float T) {
+  if (T <= ${f(BLACKBODY_LUT_TMAX)}) return p1BlackbodyFull(T).rgb;
+  return p1BlackbodyFull(${f(BLACKBODY_LUT_TMAX)}).rgb * (T / ${f(BLACKBODY_LUT_TMAX)});
+}
+
 // 星の放射（可視：rgb、帯域：スカラー）。flux は静止系での相対フラックス。
 vec3 p1StarEmission(float T, float g, int band) {
   float Tobs = g * T;
+  if (band == 0 && gSkyBoost > 0.5) return p1BlackbodyRgbX(Tobs) / max(p1BlackbodyFull(T).a, 1e-6) / (g * g);
   if (band == 0) {
     vec4 bb = p1BlackbodyFull(Tobs);
     vec4 bb0 = p1BlackbodyFull(T);
@@ -364,7 +375,11 @@ vec3 p1Sky(vec3 dir, float footprint, float pixelAngle, float g, int band, vec4 
   if (band == 0 && uMwOn > 0.5 && cover < 1.0) bg = max(bg + p1MilkyWayDetail(dir, max(footprint, pixelAngle)) * exp2(uSkyTune.z) * (1.0 - cover), vec3(0.0));
   // 星雲の発光（ADR 0067）：明るい星雲を足し込みで持ち上げる（1 + k 倍）[ILLUSTRATIVE]
   bg += dso * (1.0 + uNightSky2.x);
-  if (band == 0) {
+  if (gSkyBoost > 0.5) {
+    // 比輝度は I_ν/ν³ が不変なので、黒体の背景は温度が g 倍の同じ希釈の黒体（I′_ν(ν) = g³ I_ν(ν/g) = κ B_ν(ν; gT)）
+    if (band == 0) bg *= p1BlackbodyRgbX(5500.0 * g) / max(p1BlackbodyFull(5500.0).rgb, vec3(1e-6));
+    else bg *= p1PlanckRatio(uBandTheta, 5500.0 * g, 5500.0);
+  } else if (band == 0) {
     vec3 shift = p1BlackbodyChroma(5500.0 * g) / max(p1BlackbodyChroma(5500.0), vec3(1e-4)) * (g * g * g);
     bg *= shift;
   } else {

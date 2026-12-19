@@ -187,6 +187,10 @@ export class SunScene {
   private siteKey = '';
 
   private readonly overview = new THREE.Group();
+  /** 外から見る形の根（裏の先回りコンパイル、ADR 0054 追記 3） */
+  get overviewRoot(): THREE.Object3D {
+    return this.overview;
+  }
 
   /** 外から見る形（overview）の材質（天体ごとの準備の印、ユーザーの要望 2026-12-19） */
   overviewMaterials(): THREE.Material[] {
